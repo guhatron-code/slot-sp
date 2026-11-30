@@ -117,6 +117,8 @@ pub enum QuickRow {
     GbcScale,
     #[cfg(feature = "snes")]
     SnesScale,
+    #[cfg(feature = "snes")]
+    ScreenSnes,
     GbcStretch,
     Scale,
     Stretch,
@@ -152,7 +154,7 @@ pub enum QuickRow {
 
 impl QuickRow {
     pub const ALL: [QuickRow;
-        135 + cfg!(feature = "nds") as usize + cfg!(feature = "snes") as usize] = [
+        135 + cfg!(feature = "nds") as usize + 2 * cfg!(feature = "snes") as usize] = [
         QuickRow::FastForward,
         QuickRow::FastForwardSound,
         QuickRow::Screen,
@@ -261,6 +263,8 @@ impl QuickRow {
         QuickRow::GbcScale,
         #[cfg(feature = "snes")]
         QuickRow::SnesScale,
+        #[cfg(feature = "snes")]
+        QuickRow::ScreenSnes,
         QuickRow::GbcStretch,
         QuickRow::Scale,
         QuickRow::Stretch,
@@ -412,11 +416,21 @@ impl QuickRow {
         QuickRow::ScSunlightUp,
     ];
 
+    #[cfg(not(feature = "snes"))]
     pub const SCREEN: [QuickRow; 4] = [
         QuickRow::ScreenGeneral,
         QuickRow::ScreenGba,
         QuickRow::ScreenGbc,
         QuickRow::ScreenGb,
+    ];
+
+    #[cfg(feature = "snes")]
+    pub const SCREEN: [QuickRow; 5] = [
+        QuickRow::ScreenGeneral,
+        QuickRow::ScreenGba,
+        QuickRow::ScreenGbc,
+        QuickRow::ScreenGb,
+        QuickRow::ScreenSnes,
     ];
 
     pub const SCREEN_GENERAL: [QuickRow; 4] = [
@@ -512,6 +526,8 @@ impl QuickRow {
             | QuickRow::ScreenGba
             | QuickRow::ScreenGbc
             | QuickRow::ScreenGb => &QuickRow::SCREEN,
+            #[cfg(feature = "snes")]
+            QuickRow::ScreenSnes => &QuickRow::SCREEN,
             QuickRow::Brightness
             | QuickRow::BlueLight
             | QuickRow::Saturation
@@ -616,6 +632,8 @@ impl QuickRow {
             QuickRow::GbaShader => Some(QuickRow::ScreenGba),
             QuickRow::GbcShader => Some(QuickRow::ScreenGbc),
             QuickRow::GbShader => Some(QuickRow::ScreenGb),
+            #[cfg(feature = "snes")]
+            QuickRow::SnesScale => Some(QuickRow::ScreenSnes),
             QuickRow::FastForward => Some(QuickRow::Game),
             QuickRow::PlayScreen => Some(QuickRow::Settings),
             QuickRow::Shader => Some(QuickRow::PlayScreen),
@@ -676,6 +694,8 @@ impl QuickRow {
             QuickRow::ScreenGba => Some(QuickRow::SCREEN_GBA[0]),
             QuickRow::ScreenGbc => Some(QuickRow::SCREEN_GBC[0]),
             QuickRow::ScreenGb => Some(QuickRow::SCREEN_GB[0]),
+            #[cfg(feature = "snes")]
+            QuickRow::ScreenSnes => Some(QuickRow::SCREEN_SNES[0]),
             _ => None,
         }
     }
@@ -809,6 +829,8 @@ impl QuickRow {
             QuickRow::ScreenGba => "Game Boy Advance",
             QuickRow::ScreenGbc => "Game Boy Color",
             QuickRow::ScreenGb => "Game Boy",
+            #[cfg(feature = "snes")]
+            QuickRow::ScreenSnes => "Super Nintendo",
             QuickRow::GbBezel => "Bezel",
             QuickRow::GbcBezel => "Bezel",
             QuickRow::GbaScale | QuickRow::GbScale | QuickRow::GbcScale | QuickRow::Scale => {
@@ -833,6 +855,10 @@ impl QuickRow {
     pub fn opens(self) -> bool {
         #[cfg(feature = "nds")]
         if self == QuickRow::FetchBoxArt {
+            return true;
+        }
+        #[cfg(feature = "snes")]
+        if self == QuickRow::ScreenSnes {
             return true;
         }
         matches!(

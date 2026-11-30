@@ -61,6 +61,14 @@ pub fn open_core(
     if core == Core::Dsperate {
         return open_ds(root, &paths);
     }
+    #[cfg(feature = "snes")]
+    if core == Core::Snes9x {
+        report_missing(core, &paths);
+        return Opened {
+            core: Box::new(MockCore::with_size(256, 224)),
+            named: false,
+        };
+    }
     match open_named(root, core, platform, serial, colour, palette, link, &paths) {
         Some(core) => Opened { core, named: true },
         None => {
@@ -198,6 +206,8 @@ pub fn colour_option(
     match which {
         #[cfg(feature = "nds")]
         Core::Dsperate => None,
+        #[cfg(feature = "snes")]
+        Core::Snes9x => None,
         Core::Mgba => Some((
             "mgba_color_correction",
             if on && platform == Platform::Gb {
@@ -254,6 +264,8 @@ pub fn blending_off(which: Core) -> (&'static str, &'static str) {
         Core::Gambatte => ("gambatte_mix_frames", "disabled"),
         #[cfg(feature = "nds")]
         Core::Dsperate => ("dsperate_blending", "off"),
+        #[cfg(feature = "snes")]
+        Core::Snes9x => ("snes9x_blending", "off"),
     }
 }
 

@@ -73,6 +73,7 @@ pub struct EmuHandle {
     join: Option<JoinHandle<()>>,
     rumble: Rumble,
     link: Link,
+    size: (u32, u32),
 }
 
 enum Cmd {
@@ -246,11 +247,16 @@ impl EmuHandle {
             join,
             rumble,
             link,
+            size: (w, h),
         }
     }
 
     pub fn rumble(&self) -> &Rumble {
         &self.rumble
+    }
+
+    pub fn video_size(&self) -> (u32, u32) {
+        self.size
     }
 
     pub fn net(&self) -> &Link {
@@ -1026,7 +1032,8 @@ impl Worker {
                 let _ = reply.send(core.save_ram());
             }
             Cmd::Thumb(reply) => {
-                let _ = reply.send(crate::thumb::png(core.video_xrgb8888()));
+                let (w, h) = core.video_size();
+                let _ = reply.send(crate::thumb::png(core.video_xrgb8888(), w, h));
             }
             Cmd::BeginLink(client_id, t) => {
                 self.shared.link_lost.store(false, Ordering::Relaxed);

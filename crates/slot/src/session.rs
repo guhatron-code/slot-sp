@@ -182,6 +182,10 @@ impl Session {
         })
     }
 
+    pub fn video_size(&self) -> Option<(u32, u32)> {
+        self.emu.as_ref().map(EmuHandle::video_size)
+    }
+
     pub fn frame(&self) -> Option<FrameRef> {
         self.emu.as_ref().and_then(|e| e.latest_frame())
     }

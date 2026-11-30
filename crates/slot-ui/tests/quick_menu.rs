@@ -121,9 +121,21 @@ fn the_rows_run_in_the_order_the_user_chose() {
         QuickRow::SHELF_KEYS.map(QuickRow::label),
         ["Previous Shelf", "Next Shelf", "Favorite", "Remove Recent"]
     );
+    #[cfg(not(feature = "snes"))]
     assert_eq!(
         QuickRow::SCREEN.map(QuickRow::label),
         ["General", "Game Boy Advance", "Game Boy Color", "Game Boy"]
+    );
+    #[cfg(feature = "snes")]
+    assert_eq!(
+        QuickRow::SCREEN.map(QuickRow::label),
+        [
+            "General",
+            "Game Boy Advance",
+            "Game Boy Color",
+            "Game Boy",
+            "Super Nintendo"
+        ]
     );
     assert_eq!(
         QuickRow::SCREEN_GENERAL.map(QuickRow::label),
@@ -209,6 +221,8 @@ fn the_rows_run_in_the_order_the_user_chose() {
             QuickRow::ScreenGeneral,
             QuickRow::UndoSave,
             QuickRow::UndoLoad,
+            #[cfg(feature = "snes")]
+            QuickRow::ScreenSnes,
             QuickRow::Guide,
             QuickRow::Network,
             QuickRow::Wifi,

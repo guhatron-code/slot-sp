@@ -534,6 +534,8 @@ struct Clocks {
 struct ShelfLook {
     slot: [[TexId; 2]; 2],
     ds_slot: Option<[[TexId; 2]; 2]>,
+    #[cfg(feature = "snes")]
+    snes_slot: [[TexId; 2]; 2],
     plugged: [TexId; 2],
     bolt: [TexId; 2],
     port: [Option<TexId>; 2],
@@ -829,6 +831,21 @@ impl Frontend {
         };
         #[cfg(not(feature = "nds"))]
         let ds_slot = None;
+        #[cfg(feature = "snes")]
+        let snes_slot = {
+            let mut upload =
+                |bytes: &[u8]| compositor.create_texture(slot_ui::SLOT_W, slot_ui::SLOT_H, bytes);
+            [
+                [
+                    upload(slot_ui::snes_slot_back()),
+                    upload(slot_ui::snes_slot_front()),
+                ],
+                [
+                    upload(slot_ui::snes_slot_back_light()),
+                    upload(slot_ui::snes_slot_front_light()),
+                ],
+            ]
+        };
         let plugged = [
             compositor.create_texture(slot_ui::SLOT_W, slot_ui::SLOT_H, slot_ui::slot_plugged()),
             compositor.create_texture(
@@ -858,6 +875,8 @@ impl Frontend {
         self.look = Some(ShelfLook {
             slot,
             ds_slot,
+            #[cfg(feature = "snes")]
+            snes_slot,
             plugged,
             bolt,
             port: [None, None],
@@ -931,6 +950,11 @@ impl Frontend {
         if let Some(ds) = self.look.as_ref().and_then(|look| look.ds_slot) {
             let ds = ds[usize::from(light)];
             self.session.app_mut().set_ds_slot_faces(ds[0], ds[1]);
+        }
+        #[cfg(feature = "snes")]
+        if let Some(snes) = self.look.as_ref().map(|look| look.snes_slot) {
+            let snes = snes[usize::from(light)];
+            self.session.app_mut().set_snes_slot_faces(snes[0], snes[1]);
         }
         self.session.app_mut().set_plugged_face(plugged);
         if let Some(tex) = self.look.as_ref().map(|look| look.plugged[1]) {
@@ -1261,6 +1285,11 @@ impl Frontend {
         compositor.set_shake(self.session.app().screen_shake());
         compositor.set_screen_power(self.session.app().screen_power());
         compositor.set_screen_footer(self.session.app().screen_footer());
+        let (w, h) = self
+            .session
+            .video_size()
+            .unwrap_or((slot_gfx::SRC_W, slot_gfx::SRC_H));
+        compositor.set_game_source_size(w, h);
         compositor.set_game_source_rect(self.session.app().source_rect());
         compositor.set_game_layout(self.session.app().game_layout());
         compositor.set_placeholder_bezel(self.session.app().placeholder_bezel());
@@ -1272,7 +1301,8 @@ impl Frontend {
         }
         if let Some([r, g, b]) = self.session.app().blank_panel() {
             self.picture_is(Picture::Blank, compositor);
-            let px = (slot_gfx::SRC_W * slot_gfx::SRC_H) as usize;
+            let (w, h) = compositor.game_source_size();
+            let px = (w * h) as usize;
             compositor.upload_game(&[b, g, r, 0xff].repeat(px));
         } else if let Some(frame) = (!crate::ds_view::seated(&self.session))
             .then(|| self.session.frame())

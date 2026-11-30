@@ -16,7 +16,7 @@ fn a_thumbnail_keeps_the_frames_colours() {
     for px in frame.chunks_exact_mut(4) {
         px.copy_from_slice(&[0x20, 0x40, 0xd0, 0xff]);
     }
-    let encoded = thumb::png(&frame).expect("encode");
+    let encoded = thumb::png(&frame, GBA_W, GBA_H).expect("encode");
     let (rgb, w, h) = decode(&encoded);
     assert_eq!((w, h), (GBA_W, GBA_H));
     assert_eq!(&rgb[..3], &[0xd0, 0x40, 0x20]);
@@ -24,6 +24,23 @@ fn a_thumbnail_keeps_the_frames_colours() {
 
 #[test]
 fn a_short_frame_is_not_a_thumbnail() {
-    assert!(thumb::png(&[]).is_none());
-    assert!(thumb::png(&vec![0u8; (GBA_W * GBA_H * 4) as usize - 4]).is_none());
+    assert!(thumb::png(&[], GBA_W, GBA_H).is_none());
+    assert!(thumb::png(&vec![0u8; (GBA_W * GBA_H * 4) as usize - 4], GBA_W, GBA_H).is_none());
+}
+
+#[test]
+fn a_game_boy_thumbnail_is_byte_identical_to_the_fixed_size_one() {
+    use sha2::Digest;
+    let frame: Vec<u8> = (0..(GBA_W * GBA_H) as usize)
+        .flat_map(|i| [i as u8, (i >> 8) as u8, (i * 7) as u8, 0xff])
+        .collect();
+    let encoded = thumb::png(&frame, GBA_W, GBA_H).expect("encode");
+    let hex: String = sha2::Sha256::digest(&encoded)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(
+        hex,
+        "f0c366e9746e68de01fde3a8c043b0de4f46d522b54eedd90b7c443ec3d46799"
+    );
 }

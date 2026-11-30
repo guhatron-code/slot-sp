@@ -29,7 +29,9 @@ pub(super) fn ok() -> Reply {
 fn served() -> impl Iterator<Item = Platform> {
     #[cfg(feature = "nds")]
     return Platform::ALL.into_iter().filter(|p| *p != Platform::Nds);
-    #[cfg(not(feature = "nds"))]
+    #[cfg(feature = "snes")]
+    return Platform::ALL.into_iter().filter(|p| *p != Platform::Snes);
+    #[cfg(not(any(feature = "nds", feature = "snes")))]
     Platform::ALL.into_iter()
 }
 

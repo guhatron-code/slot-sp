@@ -50,6 +50,15 @@ pub fn picture_for(
     if platform == Platform::Nds {
         return (Sizing::Fit, WHOLE_TEXTURE);
     }
+    #[cfg(feature = "snes")]
+    if platform == Platform::Snes {
+        let sizing = match scale {
+            Scale::Integer => Sizing::Integer,
+            Scale::FullScreen => Sizing::Panel,
+            Scale::Fit | Scale::SpFrame => Sizing::Fit,
+        };
+        return (sizing, WHOLE_TEXTURE);
+    }
     let (w, h) = platform.picture();
     let x = SRC_W.saturating_sub(w) as f32 / 2.0 / SRC_W as f32;
     let y = SRC_H.saturating_sub(h) as f32 / 2.0 / SRC_H as f32;

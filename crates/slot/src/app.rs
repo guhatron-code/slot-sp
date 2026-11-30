@@ -761,6 +761,8 @@ pub struct App {
     quick_palette_faces: Option<[(TexId, u32, u32); 2]>,
     quick_bezel_faces: [Option<[(TexId, u32, u32); 2]>; 3],
     quick_overlay_faces: [Option<[(TexId, u32, u32); 2]>; 4],
+    #[cfg(feature = "snes")]
+    overlay_snes: Option<String>,
     overlay_cache: std::sync::Mutex<Vec<OverlayScan>>,
     game_bezel: Option<TexId>,
     bezel_column: Vec<u8>,
@@ -811,6 +813,8 @@ pub struct App {
     two_panels: bool,
     bottom_lit: Option<bool>,
     ds_slot_faces: Option<(TexId, TexId)>,
+    #[cfg(feature = "snes")]
+    snes_slot_faces: Option<(TexId, TexId)>,
     box_art: Option<BoxArtFaces>,
     ds_landed: Option<f64>,
     card_writes: Arc<crate::card_log::CardWrites>,
@@ -1296,6 +1300,8 @@ impl App {
             quick_palette_faces: None,
             quick_bezel_faces: [None, None, None],
             quick_overlay_faces: [None; 4],
+            #[cfg(feature = "snes")]
+            overlay_snes: None,
             overlay_cache: std::sync::Mutex::new(Vec::new()),
             game_bezel: None,
             bezel_column: Vec::new(),
@@ -1346,6 +1352,8 @@ impl App {
             two_panels: false,
             bottom_lit: None,
             ds_slot_faces: None,
+            #[cfg(feature = "snes")]
+            snes_slot_faces: None,
             box_art: None,
             ds_landed: None,
             card_writes,
@@ -2733,6 +2741,17 @@ impl App {
                 QuickRow::Shader,
             ]);
         }
+        #[cfg(feature = "snes")]
+        if self.playing_platform() == Platform::Snes {
+            hidden.extend([
+                QuickRow::Rewind,
+                QuickRow::Shader,
+                QuickRow::ColourCorrection,
+                QuickRow::Bezel,
+                QuickRow::Stretch,
+                QuickRow::Overlay,
+            ]);
+        }
         if !self.left_stick {
             hidden.push(QuickRow::LeftStick);
         }
@@ -2832,6 +2851,10 @@ impl App {
         let hardware = match self.playing_platform().hardware() {
             #[cfg(feature = "nds")]
             Platform::Nds => Platform::Gba,
+            #[cfg(feature = "snes")]
+            Platform::Snes if row == QuickRow::Scale => return QuickRow::SnesScale,
+            #[cfg(feature = "snes")]
+            Platform::Snes => Platform::Gba,
             p => p,
         };
         match (row, hardware) {
@@ -2873,6 +2896,8 @@ impl App {
             QuickRow::GbaScale => Some(scale_value(self.resolved_scale(Platform::Gba))),
             QuickRow::GbScale => Some(scale_value(self.resolved_scale(Platform::Gb))),
             QuickRow::GbcScale => Some(scale_value(self.resolved_scale(Platform::Gbc))),
+            #[cfg(feature = "snes")]
+            QuickRow::SnesScale => Some(scale_value(self.resolved_scale(Platform::Snes))),
             QuickRow::GbStretch => Some(stretch_value(self.resolved_stretch(Platform::Gb))),
             QuickRow::GbcStretch => Some(stretch_value(self.resolved_stretch(Platform::Gbc))),
             QuickRow::GbaBlending => Some(blending_value(self.state.blending_gba)),
@@ -3045,6 +3070,8 @@ impl App {
             | QuickRow::ControlsInGame => None,
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt => None,
+            #[cfg(feature = "snes")]
+            QuickRow::ScreenSnes => None,
         }
     }
 
@@ -3306,6 +3333,10 @@ impl App {
 
     fn bezel_choices(&self, platform: Platform) -> Vec<BezelPick> {
         let mut choices = vec![BezelPick::None];
+        #[cfg(feature = "snes")]
+        if platform == Platform::Snes {
+            return choices;
+        }
         if platform.hardware() != Platform::Gba {
             choices.push(BezelPick::Default);
         }
@@ -3327,6 +3358,8 @@ impl App {
             Platform::Gba | Platform::Gbav => &mut self.state.bezel_gba,
             #[cfg(feature = "nds")]
             Platform::Nds => &mut self.state.bezel_gba,
+            #[cfg(feature = "snes")]
+            Platform::Snes => &mut self.state.bezel_gba,
             Platform::Gb => &mut self.state.bezel_gb,
             Platform::Gbc => &mut self.state.bezel_gbc,
         }
@@ -3337,6 +3370,8 @@ impl App {
             Platform::Gba | Platform::Gbav => &self.state.bezel_gba,
             #[cfg(feature = "nds")]
             Platform::Nds => &self.state.bezel_gba,
+            #[cfg(feature = "snes")]
+            Platform::Snes => &self.state.bezel_gba,
             Platform::Gb => &self.state.bezel_gb,
             Platform::Gbc => &self.state.bezel_gbc,
         };
@@ -3393,6 +3428,8 @@ impl App {
             Platform::Gba | Platform::Gbav => &mut self.state.overlay_gba,
             #[cfg(feature = "nds")]
             Platform::Nds => &mut self.state.overlay_nds,
+            #[cfg(feature = "snes")]
+            Platform::Snes => &mut self.overlay_snes,
             Platform::Gb => &mut self.state.overlay_gb,
             Platform::Gbc => &mut self.state.overlay_gbc,
         }
@@ -3403,6 +3440,8 @@ impl App {
             Platform::Gba | Platform::Gbav => &self.state.overlay_gba,
             #[cfg(feature = "nds")]
             Platform::Nds => &self.state.overlay_nds,
+            #[cfg(feature = "snes")]
+            Platform::Snes => &self.overlay_snes,
             Platform::Gb => &self.state.overlay_gb,
             Platform::Gbc => &self.state.overlay_gbc,
         };
@@ -3778,6 +3817,12 @@ impl App {
                 hidden.push(row);
             }
         }
+        #[cfg(feature = "snes")]
+        if self.scale_choices(Platform::Snes).len() < 2 {
+            hidden.extend([QuickRow::SnesScale, QuickRow::ScreenSnes]);
+        }
+        #[cfg(feature = "snes")]
+        hidden.push(QuickRow::CheckUpdates);
         for (row, platform) in [
             (QuickRow::GbStretch, Platform::Gb),
             (QuickRow::GbcStretch, Platform::Gbc),
@@ -3919,6 +3964,11 @@ impl App {
         self.ds_slot_faces = Some((back, front));
     }
 
+    #[cfg(feature = "snes")]
+    pub fn set_snes_slot_faces(&mut self, back: TexId, front: TexId) {
+        self.snes_slot_faces = Some((back, front));
+    }
+
     fn top_slot_faces(&self) -> Option<(TexId, TexId)> {
         match self.two_panels {
             true => self.ds_slot_faces.or(self.slot_faces),
@@ -3934,6 +3984,14 @@ impl App {
             .is_some_and(|(c, _)| c.platform == Platform::Nds)
         {
             return self.top_slot_faces();
+        }
+        #[cfg(feature = "snes")]
+        if self
+            .shelf()
+            .find(stem)
+            .is_some_and(|(c, _)| c.platform == Platform::Snes)
+        {
+            return self.snes_slot_faces.or(self.slot_faces);
         }
         let _ = stem;
         self.slot_faces
@@ -4165,6 +4223,8 @@ impl App {
             Platform::Gba | Platform::Gbav => self.state.scale_gba,
             #[cfg(feature = "nds")]
             Platform::Nds => self.state.scale_gba,
+            #[cfg(feature = "snes")]
+            Platform::Snes => self.state.scale_snes,
             Platform::Gb => self.state.scale_gb,
             Platform::Gbc => self.state.scale_gbc,
         }
@@ -4177,6 +4237,8 @@ impl App {
             Platform::Gba | Platform::Gbav => Stretch::Classic,
             #[cfg(feature = "nds")]
             Platform::Nds => Stretch::Classic,
+            #[cfg(feature = "snes")]
+            Platform::Snes => Stretch::Classic,
         }
     }
 
@@ -4189,6 +4251,14 @@ impl App {
         #[cfg(feature = "nds")]
         if platform == Platform::Nds {
             return slot_gfx::game_layout(self.panel, platform.picture(), sizing);
+        }
+        #[cfg(feature = "snes")]
+        if platform == Platform::Snes {
+            let picture = match sizing {
+                Sizing::Integer => platform.picture(),
+                _ => SNES_SHOWN,
+            };
+            return slot_gfx::game_layout(self.panel, picture, sizing);
         }
         let picture = match source == WHOLE_TEXTURE {
             true => (slot_gfx::SRC_W, slot_gfx::SRC_H),
@@ -4226,6 +4296,8 @@ impl App {
     fn scale_candidates(platform: Platform) -> &'static [Scale] {
         match platform.hardware() {
             Platform::Gba => &[Scale::Fit, Scale::Integer, Scale::FullScreen],
+            #[cfg(feature = "snes")]
+            Platform::Snes => &[Scale::Fit, Scale::Integer, Scale::FullScreen],
             _ => &[Scale::SpFrame, Scale::Integer, Scale::Fit],
         }
     }
@@ -4249,6 +4321,10 @@ impl App {
 
     pub fn stretch_choices(&self, platform: Platform) -> Vec<Stretch> {
         if platform.hardware() == Platform::Gba {
+            return Vec::new();
+        }
+        #[cfg(feature = "snes")]
+        if platform == Platform::Snes {
             return Vec::new();
         }
         let mut seen = Vec::new();
@@ -4314,6 +4390,8 @@ impl App {
             Platform::Gba | Platform::Gbav => self.state.scale_gba = to,
             #[cfg(feature = "nds")]
             Platform::Nds => self.state.scale_gba = to,
+            #[cfg(feature = "snes")]
+            Platform::Snes => self.state.scale_snes = to,
             Platform::Gb => self.state.scale_gb = to,
             Platform::Gbc => self.state.scale_gbc = to,
         }
@@ -4760,10 +4838,18 @@ impl App {
         if self.playing_platform() == Platform::Nds {
             return false;
         }
+        #[cfg(feature = "snes")]
+        if self.playing_platform() == Platform::Snes {
+            return false;
+        }
         self.state.rewind
     }
 
     pub fn picture_rect(&self) -> [f32; 4] {
+        #[cfg(feature = "snes")]
+        if self.platform == Platform::Snes {
+            return [0.0, 0.0, 1.0, 1.0];
+        }
         let (w, h) = self.platform.picture();
         let (sw, sh) = (slot_gfx::SRC_W as f32, slot_gfx::SRC_H as f32);
         let (x, y) = ((sw - w as f32) / 2.0, (sh - h as f32) / 2.0);
@@ -4972,6 +5058,8 @@ impl App {
             Platform::Gba | Platform::Gbav => self.gba_shader(),
             #[cfg(feature = "nds")]
             Platform::Nds => Shader::Off,
+            #[cfg(feature = "snes")]
+            Platform::Snes => Shader::Off,
             Platform::Gb => self.state.shader_gb,
             Platform::Gbc => self.state.shader_gbc,
         }
@@ -5002,6 +5090,8 @@ impl App {
             Platform::Gba | Platform::Gbav => self.state.colour_correction_gba,
             #[cfg(feature = "nds")]
             Platform::Nds => false,
+            #[cfg(feature = "snes")]
+            Platform::Snes => false,
             Platform::Gb => self.state.colour_correction_gb,
             Platform::Gbc => self.state.colour_correction_gbc,
         }
@@ -5012,6 +5102,8 @@ impl App {
             Platform::Gba | Platform::Gbav => self.state.blending_gba,
             #[cfg(feature = "nds")]
             Platform::Nds => Blending::Off,
+            #[cfg(feature = "snes")]
+            Platform::Snes => Blending::Off,
             Platform::Gb => self.state.blending_gb,
             Platform::Gbc => self.state.blending_gbc,
         }
@@ -6679,6 +6771,15 @@ impl App {
             | QuickRow::ScReset
             | QuickRow::ScGuide
             | QuickRow::LidOff => {}
+            #[cfg(feature = "snes")]
+            QuickRow::ScreenSnes => {
+                if let Some(row) = row.child() {
+                    let row = row.shown(&self.hidden_rows())[0];
+                    self.phase = Phase::QuickMenu { row };
+                }
+            }
+            #[cfg(feature = "snes")]
+            QuickRow::SnesScale => {}
         }
     }
 
@@ -6750,6 +6851,12 @@ impl App {
             };
             self.state.set_gb_colors(to);
             self.palette_pending = Some(to);
+            self.persist();
+            return;
+        }
+        #[cfg(feature = "snes")]
+        if row == QuickRow::SnesScale {
+            self.cycle_scale(Platform::Snes, right);
             self.persist();
             return;
         }
@@ -7016,6 +7123,8 @@ impl App {
             | QuickRow::Server => return,
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt => return,
+            #[cfg(feature = "snes")]
+            QuickRow::SnesScale | QuickRow::ScreenSnes => return,
         }
         self.persist();
     }
@@ -7034,6 +7143,8 @@ impl App {
             Platform::Gba | Platform::Gbav => (&mut self.state.shader_gba, gba_shaders),
             #[cfg(feature = "nds")]
             Platform::Nds => (&mut self.state.shader_gba, gba_shaders),
+            #[cfg(feature = "snes")]
+            Platform::Snes => return,
             Platform::Gb => (&mut self.state.shader_gb, &Shader::GB[..]),
             Platform::Gbc => (&mut self.state.shader_gbc, &Shader::GB[..]),
         };
@@ -7089,6 +7200,8 @@ impl App {
                 Platform::Gba | Platform::Gbav => QuickRow::GbaColourCorrection,
                 #[cfg(feature = "nds")]
                 Platform::Nds => QuickRow::GbaColourCorrection,
+                #[cfg(feature = "snes")]
+                Platform::Snes => return true,
                 Platform::Gb => QuickRow::GbColourCorrection,
                 Platform::Gbc => QuickRow::GbcColourCorrection,
             };
@@ -13105,6 +13218,8 @@ impl App {
                     slot_ui::LABEL_H,
                 ],
             ),
+            #[cfg(feature = "snes")]
+            Platform::Snes => return,
             #[cfg(feature = "nds")]
             Platform::Nds => (
                 1.0,
@@ -13641,6 +13756,9 @@ impl App {
     }
 
     fn open_check_for_updates(&mut self) {
+        if cfg!(feature = "snes") {
+            return;
+        }
         if self.update_offered() {
             self.check_for_update();
         }
@@ -16272,6 +16390,9 @@ fn free_stamp(taken: &[String], now: i64) -> String {
     stamp
 }
 
+#[cfg(feature = "snes")]
+const SNES_SHOWN: (u32, u32) = (640, 480);
+
 const OVERLAY_RESCAN: std::time::Duration = std::time::Duration::from_secs(1);
 
 struct OverlayScan {
@@ -16288,6 +16409,8 @@ pub fn overlay_slot(platform: Platform) -> usize {
         Platform::Gbc => 2,
         #[cfg(feature = "nds")]
         Platform::Nds => 3,
+        #[cfg(feature = "snes")]
+        Platform::Snes => 3,
     }
 }
 
@@ -16296,6 +16419,8 @@ fn bezel_slot(platform: Platform) -> usize {
         Platform::Gba | Platform::Gbav => 0,
         #[cfg(feature = "nds")]
         Platform::Nds => 0,
+        #[cfg(feature = "snes")]
+        Platform::Snes => 0,
         Platform::Gb => 1,
         Platform::Gbc => 2,
     }
