@@ -74,6 +74,23 @@ tasks:
         cargo nextest run --workspace --features slot/romm,slot/nds --no-fail-fast
         -E '(kind(lib) & (package(slot) | package(slot-ui) | package(slot-store))) | {{.NDS_TESTS}}'
 
+  test:snes:
+    desc: >-
+      Run the SNES build's tests: every test file that mentions the snes feature, and the unit tests of the
+      crates that have it, built with snes on
+    env:
+      SLOT_SILENT: '1'
+    vars:
+      SNES_TESTS:
+        sh: >-
+          git grep -l 'feature = "snes"' -- 'crates/*/tests/*.rs'
+          | sed -E 's#crates/([^/]+)/tests/(.+)\.rs#(package(\1) \& binary(\2))#'
+          | paste -sd'|' -
+    cmds:
+      - >-
+        cargo nextest run --workspace --features slot/romm,slot/snes --no-fail-fast
+        -E '(kind(lib) & (package(slot) | package(slot-ui) | package(slot-store))) | {{.SNES_TESTS}}'
+
   test:one:
     desc: Run tests matching FILTER, eg task test:one FILTER=gesture
     requires:
@@ -113,6 +130,12 @@ tasks:
     cmds:
       - cargo clippy --keep-going --workspace --all-targets --features slot/nds -- -D warnings
       - cargo clippy --keep-going -p slot --no-default-features --features device,nds -- -D warnings
+
+  lint:snes:
+    desc: Clippy the SNES code, host and device, which the other lints never compile
+    cmds:
+      - cargo clippy --keep-going --workspace --all-targets --features slot/snes -- -D warnings
+      - cargo clippy --keep-going -p slot --no-default-features --features device,snes -- -D warnings
 
   tag:
     desc: >-
@@ -282,6 +305,20 @@ tasks:
       - mkdir -p "$SLOT_ROOT/System/web"
       - cp -R web/dist/. "$SLOT_ROOT/System/web/"
       - cargo run --release -p slot
+
+  run:snes:
+    desc: >-
+      Run slot. with Super Nintendo support on the Mac, against SLOT_ROOT, defaults to
+      ./sdcard. SNES games go in $SLOT_ROOT/Games/SNES and run on the Mac build of Snes9x
+    deps: [ core, core:snes9x:host, web ]
+    env:
+      SLOT_ROOT: '{{.SLOT_ROOT | default "./sdcard"}}'
+      SLOT_SILENT: '0'
+      SLOT_WIFI: '1'
+    cmds:
+      - mkdir -p "$SLOT_ROOT/System/web"
+      - cp -R web/dist/. "$SLOT_ROOT/System/web/"
+      - cargo run --release -p slot --features snes
 
   run:bare:
     desc: Run with no title bar or border, for screenshots and screen capture
@@ -622,6 +659,19 @@ tasks:
       - file target-device/device-ds/slot | grep -q aarch64
       - 'echo "built target-device/device-ds/slot"'
 
+  build:device:snes:
+    desc: Build for the H700 with Super Nintendo support, the device build plus the snes feature, copied to target-device/device-snes/slot
+    cmds:
+      - task: device:sh
+        vars:
+          CMD: >-
+            cargo build --profile device --target-dir target-device
+            -p slot --no-default-features --features device,snes
+      - mkdir -p target-device/device-snes
+      - cp target-device/device/slot target-device/device-snes/slot
+      - file target-device/device-snes/slot | grep -q aarch64
+      - 'echo "built target-device/device-snes/slot"'
+
   bench:device:
     desc: Build core_bench, slot-retro's headless core benchmark, for the H700. It never ships
     cmds:
@@ -653,6 +703,57 @@ tasks:
       - cp vendor/mgba_libretro.so {{.OUT}}/System/
       - cp vendor/gpsp_libretro.so {{.OUT}}/System/
       - cp vendor/gambatte_libretro.so {{.OUT}}/System/
+      - cp vendor/fsck.exfat {{.OUT}}/System/
+      - cp -r licenses {{.OUT}}/System/licenses
+      - cp vendor/exfatprogs-{{.EXFATPROGS_VERSION}}.tar.gz {{.OUT}}/System/licenses/
+      - |
+        set -euo pipefail
+        sha="$(cat vendor/gpsp-src.sha)"
+        cp vendor/gpsp-src.tar.gz "{{.OUT}}/System/licenses/gpsp-${sha}.tar.gz"
+        cp vendor/gpsp-src.meta "{{.OUT}}/System/licenses/gpsp-${sha}.meta"
+        for p in cores/gpsp/*.patch; do
+          cp "$p" "{{.OUT}}/System/licenses/gpsp-$(basename "$p")"
+        done
+      - |
+        set -euo pipefail
+        sha="$(cat vendor/gambatte-src.sha)"
+        cp vendor/gambatte-src.tar.gz "{{.OUT}}/System/licenses/gambatte-${sha}.tar.gz"
+        cp vendor/gambatte-src.meta "{{.OUT}}/System/licenses/gambatte-${sha}.meta"
+        for p in cores/gambatte/*.patch; do
+          cp "$p" "{{.OUT}}/System/licenses/gambatte-$(basename "$p")"
+        done
+      - |
+        set -euo pipefail
+        commit="$(grep '^commit=' vendor/mgba_libretro.so.meta | cut -d= -f2)"
+        cp vendor/mgba_libretro.so.meta "{{.OUT}}/System/licenses/mgba-${commit}.meta"
+        for p in cores/mgba/*.patch; do
+          cp "$p" "{{.OUT}}/System/licenses/mgba-$(basename "$p")"
+        done
+      - 'echo "device tree ready at {{.OUT}}, copy its contents to SD2"'
+
+  dist:device:snes:
+    desc: Build the SD2 tree for an H700 device with Super Nintendo support, OUT defaults to ./dist-device-snes
+    deps: [ core:device, core:gpsp, core:gambatte, core:snes9x, fsck:exfat, build:device:snes, web ]
+    vars:
+      OUT: '{{.OUT | default "dist-device-snes"}}'
+    cmds:
+      - rm -rf {{.OUT}}
+      - task: device:sh
+        vars:
+          CMD: ./target-device/device-snes/slot --init-root {{.OUT}}
+      - cp target-device/device-snes/slot {{.OUT}}/System/slot
+      - cp -R card/System/* {{.OUT}}/System/
+      - cp -R web/dist {{.OUT}}/System/web
+      - for d in Bezels Labels Wallpapers; do cp card/$d/README.txt {{.OUT}}/$d/; done
+      - file vendor/mgba_libretro.so | grep -q aarch64
+      - file vendor/gpsp_libretro.so | grep -q aarch64
+      - file vendor/gambatte_libretro.so | grep -q aarch64
+      - cp vendor/mgba_libretro.so {{.OUT}}/System/
+      - cp vendor/gpsp_libretro.so {{.OUT}}/System/
+      - cp vendor/gambatte_libretro.so {{.OUT}}/System/
+      - file vendor/snes9x_libretro.so | grep -q aarch64
+      - cp vendor/snes9x_libretro.so {{.OUT}}/System/
+      - mkdir -p {{.OUT}}/Games/SNES
       - cp vendor/fsck.exfat {{.OUT}}/System/
       - cp -r licenses {{.OUT}}/System/licenses
       - cp vendor/exfatprogs-{{.EXFATPROGS_VERSION}}.tar.gz {{.OUT}}/System/licenses/
