@@ -76,13 +76,13 @@ enum Shape {
 }
 
 #[cfg(feature = "snes")]
-pub const SNES_LABEL_X: u32 = 34;
+pub const SNES_LABEL_X: u32 = 49;
 #[cfg(feature = "snes")]
-pub const SNES_LABEL_Y: u32 = 30;
+pub const SNES_LABEL_Y: u32 = 16;
 #[cfg(feature = "snes")]
-pub const SNES_LABEL_W: u32 = 200;
+pub const SNES_LABEL_W: u32 = 170;
 #[cfg(feature = "snes")]
-pub const SNES_LABEL_H: u32 = 110;
+pub const SNES_LABEL_H: u32 = 64;
 #[cfg(feature = "snes")]
 const SNES_LABEL: (u32, u32, u32, u32) = (SNES_LABEL_X, SNES_LABEL_Y, SNES_LABEL_W, SNES_LABEL_H);
 
@@ -859,12 +859,25 @@ fn paste_ink(s: &Spec, face: &mut CartFace, colour: [u8; 3], coverage: &[u8]) {
     }
 }
 
+/// How much of the label shows at `(x, y)` in its box: all of it, but for the Super Nintendo
+/// label, whose corners are rounded to sit in the bay.
+fn label_corner(s: &Spec, x: u32, y: u32) -> u32 {
+    #[cfg(feature = "snes")]
+    if s.mould == Mould::Snes {
+        let (_, _, lw, lh) = s.label;
+        let cover = bitmaps::snes_cover(x, y, lw as f32, lh as f32, 4.0, 4.0);
+        return (cover * 255.0).round() as u32;
+    }
+    let _ = (s, x, y);
+    255
+}
+
 fn paste_label(s: &Spec, face: &mut CartFace, label: &[u8]) {
     let (lx, ly, lw, lh) = s.label;
     for y in 0..lh {
         for x in 0..lw {
             let src = ((y * lw + x) * 4) as usize;
-            let a = label[src + 3] as u32;
+            let a = label[src + 3] as u32 * label_corner(s, x, y) / 255;
             if a == 0 {
                 continue;
             }

@@ -63,7 +63,7 @@ pub use bitmaps::{
 #[cfg(feature = "snes")]
 pub use bitmaps::{
     snes_cart, snes_cart_mask, snes_slot_back, snes_slot_back_light, snes_slot_front,
-    snes_slot_front_light, SNES_CART_H, SNES_CART_W, SNES_MOUTH_W,
+    snes_slot_front_light, SNES_BAY, SNES_CART_H, SNES_CART_W, SNES_MOUTH_W,
 };
 pub use board::{
     bare_board_face, baseos_cart_face, board_at, board_face, board_from, board_from_shaped,

@@ -17,11 +17,11 @@ pub const GB_H: u32 = 901;
 pub const DS_W: u32 = 1024;
 #[cfg(feature = "nds")]
 pub const DS_H: u32 = 1104;
-/// The same 200:110 shape as the Super Nintendo cart's label box.
+/// The same 170:64 shape as the Super Nintendo cart's label box.
 #[cfg(feature = "snes")]
 pub const SNES_W: u32 = 1280;
 #[cfg(feature = "snes")]
-pub const SNES_H: u32 = 704;
+pub const SNES_H: u32 = 482;
 
 pub fn size(platform: Platform) -> (u32, u32) {
     match platform {

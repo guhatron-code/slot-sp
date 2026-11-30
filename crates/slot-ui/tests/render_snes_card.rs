@@ -3,11 +3,12 @@
 use slot_store::{Cart, Platform};
 use slot_ui::{
     cart_box, cart_face, cart_face_with, label_size, seated_box, snes_cart, snes_cart_mask,
-    writes_by_hand, SNES_CART_H, SNES_CART_W, SNES_LABEL_H, SNES_LABEL_W, SNES_LABEL_X,
+    writes_by_hand, SNES_BAY, SNES_CART_H, SNES_CART_W, SNES_LABEL_H, SNES_LABEL_W, SNES_LABEL_X,
     SNES_LABEL_Y,
 };
 
-const PANEL: [u8; 3] = [0xB7, 0xB7, 0xBE];
+const PAPER: [u8; 3] = [0xC9, 0xCA, 0xD0];
+const SLAB: [u8; 3] = [0x98, 0x99, 0xA4];
 
 fn snes_cart_of(title: &str) -> Cart {
     Cart {
@@ -30,11 +31,31 @@ fn save(name: &str, rgba: &[u8], w: u32, h: u32) {
     let Ok(dir) = std::env::var("SCRATCH_PNG_DIR") else {
         return;
     };
-    let f = std::fs::File::create(std::path::Path::new(&dir).join(name)).unwrap();
-    let mut e = png::Encoder::new(std::io::BufWriter::new(f), w, h);
-    e.set_color(png::ColorType::Rgba);
-    e.set_depth(png::BitDepth::Eight);
-    e.write_header().unwrap().write_image_data(rgba).unwrap();
+    let write = |file: String, rgba: &[u8], w: u32, h: u32| {
+        let f = std::fs::File::create(std::path::Path::new(&dir).join(file)).unwrap();
+        let mut e = png::Encoder::new(std::io::BufWriter::new(f), w, h);
+        e.set_color(png::ColorType::Rgba);
+        e.set_depth(png::BitDepth::Eight);
+        e.write_header().unwrap().write_image_data(rgba).unwrap();
+    };
+    write(format!("{name}.png"), rgba, w, h);
+    let mut big = Vec::with_capacity(rgba.len() * 9);
+    for y in 0..h * 3 {
+        for x in 0..w * 3 {
+            let i = (((y / 3) * w + x / 3) * 4) as usize;
+            big.extend_from_slice(&rgba[i..i + 4]);
+        }
+    }
+    write(format!("{name}@3x.png"), &big, w * 3, h * 3);
+}
+
+fn at(rgba: &[u8], x: u32, y: u32) -> [u8; 3] {
+    let i = ((y * 268 + x) * 4) as usize;
+    [rgba[i], rgba[i + 1], rgba[i + 2]]
+}
+
+fn luma(p: [u8; 3]) -> i32 {
+    p.iter().map(|c| *c as i32).sum()
 }
 
 #[test]
@@ -44,15 +65,56 @@ fn the_snes_cart_is_268_by_212_and_opaque_in_the_middle() {
     let mask = snes_cart_mask();
     assert_eq!(mask.len(), 268 * 212);
     assert_eq!(mask[106 * 268 + 134], 255);
-    assert_eq!(mask[0], 0, "the top corner is rounded");
-    assert!(mask[211 * 268] < 255, "the bottom corner is rounded");
+    assert!(mask[0] < 255, "the corner is not a full pixel");
+    assert_eq!(
+        mask[4 * 268 + 4],
+        255,
+        "but the box is square just inside it"
+    );
+    assert!(mask[211 * 268 + 267] < 255 && mask[267] < 255);
+    assert_eq!(mask[2 * 268 + 134], 255, "the top edge is flat");
     assert_eq!(cart_box(Platform::Snes), (268, 212));
 }
 
 #[test]
 fn the_body_is_grey() {
-    let i = (180 * 268 + 134) * 4;
-    assert!(near(&snes_cart()[i..i + 4], [0xC9, 0xC9, 0xCF], 6));
+    // On the centre slab, between the label bay and the lower recess.
+    assert!(near(&at(snes_cart(), 134, 110), SLAB, 6));
+}
+
+#[test]
+fn the_side_columns_are_grooved() {
+    let p = snes_cart();
+    let y = 212 * 2 / 6;
+    let groove = luma(at(p, 18, y));
+    assert!(groove < luma(at(p, 18, y - 6)), "no dark groove at y={y}");
+    assert!(groove < luma(at(p, 18, y + 6)));
+    let right = luma(at(p, 250, y));
+    assert!(right < luma(at(p, 250, y - 6)));
+}
+
+#[test]
+fn the_lower_recess_is_darker_than_the_slab() {
+    let p = snes_cart();
+    assert!(luma(at(p, 134, 190)) < luma(at(p, 134, 110)) - 20);
+    assert!(
+        luma(at(p, 134, 190)) < luma(at(p, 18, 190)),
+        "darker than the side column too"
+    );
+}
+
+#[test]
+fn the_label_box_lies_inside_the_label_bay() {
+    let (bx, by, bw, bh) = SNES_BAY;
+    assert!(SNES_LABEL_X > bx && SNES_LABEL_Y > by);
+    assert!(SNES_LABEL_X + SNES_LABEL_W < bx + bw && SNES_LABEL_Y + SNES_LABEL_H < by + bh);
+    let r = SNES_LABEL_W as f32 / SNES_LABEL_H as f32;
+    assert!((2.5..=3.0).contains(&r), "label aspect {r}");
+    let (hw, hh) = slot_ui::house_label::size(Platform::Snes);
+    assert!(
+        (hw as f32 / hh as f32 - r).abs() < 0.02,
+        "house label {hw}x{hh}"
+    );
 }
 
 #[test]
@@ -67,14 +129,14 @@ fn an_unlabelled_snes_cart_gets_a_generated_label() {
     assert_eq!((face.w, face.h), (268, 212));
     let drawn = (SNES_LABEL_Y..SNES_LABEL_Y + SNES_LABEL_H)
         .flat_map(|y| (SNES_LABEL_X..SNES_LABEL_X + SNES_LABEL_W).map(move |x| (x, y)))
-        .filter(|&(x, y)| !near(&face.rgba[((y * 268 + x) * 4) as usize..], PANEL, 2))
+        .filter(|&(x, y)| !near(&face.rgba[((y * 268 + x) * 4) as usize..], PAPER, 2))
         .count();
     assert!(
         drawn as u32 > SNES_LABEL_W * SNES_LABEL_H / 2,
         "only {drawn} label pixels were drawn"
     );
     assert!(!writes_by_hand(&cart), "a SNES cart is never handwritten");
-    save("snes-cart-unlabelled.png", &face.rgba, face.w, face.h);
+    save("snes-cart-unlabelled", &face.rgba, face.w, face.h);
 }
 
 #[test]
@@ -92,6 +154,7 @@ fn a_labelled_snes_cart_shows_the_label() {
 }
 
 #[test]
+#[ignore = "writes a preview PNG when SCRATCH_PNG_DIR is set"]
 fn a_labelled_snes_cart_for_the_eye() {
     // Set SCRATCH_PNG_DIR to write snes-cart-labelled.png: a title-card label like a real one.
     let cart = snes_cart_of("Super Mario Kart");
@@ -114,7 +177,7 @@ fn a_labelled_snes_cart_for_the_eye() {
         }
     }
     let face = cart_face_with(&cart, Some(art));
-    save("snes-cart-labelled.png", &face.rgba, face.w, face.h);
+    save("snes-cart-labelled", &face.rgba, face.w, face.h);
 }
 
 #[test]
