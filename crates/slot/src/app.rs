@@ -6808,8 +6808,8 @@ impl App {
             | QuickRow::LidOff => {}
             #[cfg(feature = "snes")]
             QuickRow::ScreenSnes => {
-                if let Some(row) = row.child() {
-                    let row = row.shown(&self.hidden_rows())[0];
+                let hidden = self.hidden_rows();
+                if let Some(row) = row.child().and_then(|r| r.shown(&hidden).first().copied()) {
                     self.phase = Phase::QuickMenu { row };
                 }
             }

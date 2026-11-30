@@ -589,7 +589,7 @@ pub fn snes_cart() -> &'static [u8] {
                 let half = 2.2 * (1.0 - dy as f32 / len) + 0.2;
                 let y = (ry + 3 + dy) as i32;
                 for dx in -4i32..=4 {
-                    let d = dx as f32 + 0.5 - 0.5;
+                    let d = dx as f32;
                     let dark = (half + 0.5 - d.abs()).clamp(0.0, 1.0);
                     c.blend(gx as i32 + dx, y, ink::SLOT, dark * 0.75);
                     let lit = (1.0 - (d - half).abs()).clamp(0.0, 1.0);

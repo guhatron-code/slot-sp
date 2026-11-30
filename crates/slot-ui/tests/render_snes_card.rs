@@ -50,7 +50,7 @@ fn save(name: &str, rgba: &[u8], w: u32, h: u32) {
 }
 
 fn at(rgba: &[u8], x: u32, y: u32) -> [u8; 3] {
-    let i = ((y * 268 + x) * 4) as usize;
+    let i = ((y * SNES_CART_W + x) * 4) as usize;
     [rgba[i], rgba[i + 1], rgba[i + 2]]
 }
 
@@ -242,5 +242,33 @@ fn a_receding_snes_cart_is_not_backed_by_the_gba_shadow() {
     assert!(
         !backed(Platform::Snes),
         "the GBA silhouette was stretched under a SNES cart"
+    );
+}
+
+#[test]
+fn a_snes_cart_keeps_its_own_plastic_whatever_the_shell_colour() {
+    use slot_store::{Outline, ShellChoice, ShellFinish};
+    let shelled = |colour: [u8; 3]| Cart {
+        shell: Some(ShellChoice {
+            outline: Outline::Auto,
+            colour,
+            finish: ShellFinish::Solid,
+        }),
+        ..snes_cart_of("Kart")
+    };
+    let (lw, lh) = label_size(&snes_cart_of("Kart"));
+    let art = || {
+        Some(
+            (0..lw * lh)
+                .flat_map(|_| [255, 0, 255, 255])
+                .collect::<Vec<u8>>(),
+        )
+    };
+    let red = cart_face_with(&shelled([0xe0, 0x20, 0x20]), art());
+    let blue = cart_face_with(&shelled([0x20, 0x40, 0xe0]), art());
+    assert_eq!((red.w, red.h), (SNES_CART_W, SNES_CART_H));
+    assert!(
+        red.rgba == blue.rgba,
+        "the shell colour tinted the SNES cart"
     );
 }

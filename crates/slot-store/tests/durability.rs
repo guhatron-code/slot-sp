@@ -523,6 +523,14 @@ fn state_naming_an_unknown_platform_still_loads() {
     write_slot_state(d.path(), &SlotState::default()).unwrap();
     let path = d.path().join("Config/slot.state");
     let text = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        text.lines().any(|l| l == "cart="),
+        "no empty cart= line to name the cart in:\n{text}"
+    );
+    assert!(
+        text.lines().any(|l| l == "cart_platform="),
+        "no empty cart_platform= line to name the platform in:\n{text}"
+    );
     let text = text
         .replace("cart=\n", "cart=Kart\n")
         .replace("cart_platform=\n", "cart_platform=snes\n");

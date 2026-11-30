@@ -95,3 +95,13 @@ fn reading_a_snes_header_leaves_the_title_alone() {
     assert_eq!(cart.title, before);
     assert_ne!(cart.title, "GBTITLE");
 }
+
+#[test]
+fn every_platform_is_listed_once_with_a_folder_of_its_own() {
+    for (i, a) in Platform::ALL.iter().enumerate() {
+        for b in &Platform::ALL[i + 1..] {
+            assert_ne!(a, b, "{a:?} is listed twice");
+            assert_ne!(a.dir_name(), b.dir_name(), "{a:?} and {b:?} share a folder");
+        }
+    }
+}

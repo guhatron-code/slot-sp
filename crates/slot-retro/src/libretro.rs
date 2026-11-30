@@ -1939,6 +1939,105 @@ mod tests {
         assert_eq!(unsafe { with_host(|h| h.video.clone()) }.unwrap(), want);
     }
 
+    /// An RGB565 frame whose every pixel differs from its neighbours, and its XRGB8888 conversion.
+    fn coded_565(w: usize, h: usize, pitch_px: usize) -> Vec<u16> {
+        let mut frame = vec![0xdeadu16; pitch_px * h];
+        for y in 0..h {
+            for x in 0..w {
+                let (r, g, b) = (x & 0x1f, (y ^ (x >> 5)) & 0x3f, ((x >> 3) + y) & 0x1f);
+                frame[y * pitch_px + x] = ((r << 11) | (g << 5) | b) as u16;
+            }
+        }
+        frame
+    }
+
+    fn xrgb_of_565(p: u16) -> [u8; 4] {
+        let (r, g, b) = (
+            (p >> 11) as u8 & 0x1f,
+            (p >> 5) as u8 & 0x3f,
+            p as u8 & 0x1f,
+        );
+        [
+            (b << 3) | (b >> 2),
+            (g << 2) | (g >> 4),
+            (r << 3) | (r >> 2),
+            0,
+        ]
+    }
+
+    const CORNERS_AND_CENTRE: [(usize, usize); 5] =
+        [(0, 0), (255, 0), (0, 223), (255, 223), (128, 112)];
+
+    #[test]
+    fn a_512x448_rgb565_frame_is_halved_and_converted() {
+        let mut host = host_with_canvas(256, 224);
+        host.format = PixelFormat::Rgb565;
+        let _active = Active::bind(&mut host);
+        let frame = coded_565(512, 448, 512);
+        unsafe { video_refresh(frame.as_ptr() as *const c_void, 512, 448, 512 * 2) };
+        let video = unsafe { with_host(|h| h.video.clone()) }.unwrap();
+
+        assert_eq!(video.len(), 256 * 224 * 4);
+        for (x, y) in CORNERS_AND_CENTRE {
+            assert_eq!(
+                pixel(&video, 256, x, y),
+                xrgb_of_565(frame[2 * y * 512 + 2 * x]),
+                "canvas ({x}, {y}) is not source ({}, {})",
+                2 * x,
+                2 * y
+            );
+        }
+    }
+
+    #[test]
+    fn a_512x448_xrgb8888_frame_with_a_padded_pitch_is_halved() {
+        let mut host = host_with_canvas(256, 224);
+        let _active = Active::bind(&mut host);
+        let (w, h, pitch) = (512usize, 448usize, 512 * 4 + 64);
+        let tight = coded(w, h);
+        let mut frame = vec![0xeeu8; pitch * h];
+        for y in 0..h {
+            frame[y * pitch..y * pitch + w * 4].copy_from_slice(&tight[y * w * 4..(y + 1) * w * 4]);
+        }
+        unsafe { video_refresh(frame.as_ptr() as *const c_void, w as u32, h as u32, pitch) };
+        let video = unsafe { with_host(|h| h.video.clone()) }.unwrap();
+
+        for (x, y) in CORNERS_AND_CENTRE {
+            assert_eq!(
+                pixel(&video, 256, x, y),
+                pixel(&tight, w, 2 * x, 2 * y),
+                "canvas ({x}, {y}) is not source ({}, {})",
+                2 * x,
+                2 * y
+            );
+        }
+        assert!(
+            !video.chunks_exact(4).any(|p| p == [0xee; 4]),
+            "the pitch padding reached the picture"
+        );
+    }
+
+    #[test]
+    fn a_256x224_rgb565_frame_with_a_padded_pitch_converts_row_by_row() {
+        let mut host = host_with_canvas(256, 224);
+        host.format = PixelFormat::Rgb565;
+        let _active = Active::bind(&mut host);
+        let pitch_px = 256 + 32;
+        let frame = coded_565(256, 224, pitch_px);
+        unsafe { video_refresh(frame.as_ptr() as *const c_void, 256, 224, pitch_px * 2) };
+        let video = unsafe { with_host(|h| h.video.clone()) }.unwrap();
+
+        for y in 0..224 {
+            for x in 0..256 {
+                assert_eq!(
+                    pixel(&video, 256, x, y),
+                    xrgb_of_565(frame[y * pitch_px + x]),
+                    "canvas ({x}, {y})"
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_size_change_mid_stream_leaves_no_stale_pixels() {
         let mut host = host_with_canvas(256, 224);
@@ -1961,8 +2060,22 @@ mod tests {
         );
     }
 
+    /// Tests that hold a stub core take turns, so one never sees the flag another's stub holds.
+    #[cfg(unix)]
+    static STUB_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// A core whose every entry point does nothing. Like a real open it takes the one-core-at-a-time flag,
+    /// which its drop gives back, so it can never free the flag for a second real core.
     #[cfg(unix)]
     fn stub_core() -> LibretroCore {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while LIVE.swap(true, Ordering::SeqCst) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "another core stayed open"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         unsafe extern "C" fn nothing() {}
         unsafe extern "C" fn version() -> c_uint {
             API_VERSION
@@ -2033,6 +2146,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn xy_pass_through_is_off_unless_asked() {
+        let _one = STUB_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let core = stub_core();
         assert!(!core.takes_xy());
         assert_eq!(core.video_size(), (240, 160));
@@ -2043,5 +2157,21 @@ mod tests {
         assert_eq!(core.video_size(), (256, 224));
         assert_eq!(core.video_xrgb8888().len(), 256 * 224 * 4);
         assert!(core.video_xrgb8888().iter().all(|&b| b == 0));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stub_core_holds_the_one_core_flag_until_it_drops() {
+        let _one = STUB_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let core = stub_core();
+        assert!(
+            LIVE.load(Ordering::SeqCst),
+            "the stub did not take the flag"
+        );
+        drop(core);
+        assert!(
+            !LIVE.load(Ordering::SeqCst),
+            "dropping the stub kept the flag"
+        );
     }
 }
