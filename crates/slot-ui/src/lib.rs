@@ -60,6 +60,11 @@ pub use bitmaps::{
     ds_slot_back, ds_slot_back_light, ds_slot_front, ds_slot_front_light, DS_CART_H, DS_CART_W,
     DS_MOUTH_W,
 };
+#[cfg(feature = "snes")]
+pub use bitmaps::{
+    snes_cart, snes_cart_mask, snes_slot_back, snes_slot_back_light, snes_slot_front,
+    snes_slot_front_light, SNES_CART_H, SNES_CART_W, SNES_MOUTH_W,
+};
 pub use board::{
     bare_board_face, baseos_cart_face, board_at, board_face, board_from, board_from_shaped,
     board_in, board_x, board_zoom, chip_face, chip_face_text, chip_shadow_face, gb_chip_face,
@@ -80,6 +85,8 @@ pub use cart::{
 };
 #[cfg(feature = "nds")]
 pub use cart::{DS_LABEL_H, DS_LABEL_W, DS_LABEL_X, DS_LABEL_Y};
+#[cfg(feature = "snes")]
+pub use cart::{SNES_LABEL_H, SNES_LABEL_W, SNES_LABEL_X, SNES_LABEL_Y};
 pub use checkbox::count_badge_face;
 pub use clock::{
     clock_label, date_time_text, hhmm, time_text, ClockFaceSet, ClockFaces, ClockPicker, ClockRow,

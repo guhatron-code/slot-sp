@@ -71,7 +71,20 @@ enum Shape {
     Gb(GbShell),
     #[cfg(feature = "nds")]
     Ds,
+    #[cfg(feature = "snes")]
+    Snes,
 }
+
+#[cfg(feature = "snes")]
+pub const SNES_LABEL_X: u32 = 34;
+#[cfg(feature = "snes")]
+pub const SNES_LABEL_Y: u32 = 30;
+#[cfg(feature = "snes")]
+pub const SNES_LABEL_W: u32 = 200;
+#[cfg(feature = "snes")]
+pub const SNES_LABEL_H: u32 = 110;
+#[cfg(feature = "snes")]
+const SNES_LABEL: (u32, u32, u32, u32) = (SNES_LABEL_X, SNES_LABEL_Y, SNES_LABEL_W, SNES_LABEL_H);
 
 #[cfg(feature = "nds")]
 pub const DS_LABEL_X: u32 = 15;
@@ -89,6 +102,8 @@ pub fn folder_gb_shell(cart: &Cart) -> Option<GbShell> {
         Platform::Gba | Platform::Gbav => None,
         #[cfg(feature = "nds")]
         Platform::Nds => None,
+        #[cfg(feature = "snes")]
+        Platform::Snes => None,
         Platform::Gb | Platform::Gbc => Some(match cart.shell.map(|c| c.outline) {
             Some(Outline::Notched) => GbShell::Notched,
             Some(Outline::Rounded) => GbShell::Rounded,
@@ -114,6 +129,8 @@ pub fn shelf_shape(cart: &Cart) -> (Option<GbShell>, bool) {
         (Platform::Gba | Platform::Gbav, _) => None,
         #[cfg(feature = "nds")]
         (Platform::Nds, _) => None,
+        #[cfg(feature = "snes")]
+        (Platform::Snes, _) => None,
         (_, Some(Outline::Notched)) => Some(GbShell::Notched),
         (_, Some(Outline::Rounded)) => Some(GbShell::Rounded),
         _ => match slot_store::header_index::peek_gb_header(&cart.rom).flatten() {
@@ -130,6 +147,8 @@ pub fn gb_shell_of(cart: &Cart) -> Option<GbShell> {
         Platform::Gba | Platform::Gbav => None,
         #[cfg(feature = "nds")]
         Platform::Nds => None,
+        #[cfg(feature = "snes")]
+        Platform::Snes => None,
         Platform::Gb | Platform::Gbc => Some(match cart.shell.map(|c| c.outline) {
             Some(Outline::Notched) => GbShell::Notched,
             Some(Outline::Rounded) => GbShell::Rounded,
@@ -159,6 +178,10 @@ fn shape_of(cart: &Cart) -> Shape {
     #[cfg(feature = "nds")]
     if cart.platform == Platform::Nds {
         return Shape::Ds;
+    }
+    #[cfg(feature = "snes")]
+    if cart.platform == Platform::Snes {
+        return Shape::Snes;
     }
     match gb_shell_of(cart) {
         None => Shape::Gba,
@@ -202,6 +225,15 @@ fn spec(shape: Shape) -> Spec {
             mould: Mould::Ds,
             paint: bitmaps::ds_cart(),
         },
+        #[cfg(feature = "snes")]
+        Shape::Snes => Spec {
+            w: bitmaps::SNES_CART_W,
+            h: bitmaps::SNES_CART_H,
+            label: SNES_LABEL,
+            mask: bitmaps::snes_cart_mask(),
+            mould: Mould::Snes,
+            paint: bitmaps::snes_cart(),
+        },
     }
 }
 
@@ -217,6 +249,11 @@ pub fn seated_box(platform: Platform) -> (u32, u32) {
             (SEATED_H * bitmaps::DS_CART_W + bitmaps::DS_CART_H / 2) / bitmaps::DS_CART_H,
             SEATED_H,
         ),
+        #[cfg(feature = "snes")]
+        Platform::Snes => (
+            (SEATED_H * bitmaps::SNES_CART_W + bitmaps::SNES_CART_H / 2) / bitmaps::SNES_CART_H,
+            SEATED_H,
+        ),
         Platform::Gb | Platform::Gbc => (SEATED_W, GB_SEATED_H),
     }
 }
@@ -226,6 +263,8 @@ pub fn cart_box(platform: Platform) -> (u32, u32) {
         Platform::Gba | Platform::Gbav => Shape::Gba,
         #[cfg(feature = "nds")]
         Platform::Nds => Shape::Ds,
+        #[cfg(feature = "snes")]
+        Platform::Snes => Shape::Snes,
         Platform::Gb | Platform::Gbc => Shape::Gb(GbShell::Notched),
     });
     (s.w, s.h)
@@ -358,6 +397,10 @@ fn handwritten(s: &Spec, cart: &Cart) -> Option<CartFace> {
     if cart.platform == Platform::Nds {
         return None;
     }
+    #[cfg(feature = "snes")]
+    if cart.platform == Platform::Snes {
+        return None;
+    }
     let (mut face, written) = hand_parts(s, cart)?;
     paste_ink(s, &mut face, written.colour, &written.ink);
     clip_to_silhouette(s, &mut face);
@@ -367,6 +410,10 @@ fn handwritten(s: &Spec, cart: &Cart) -> Option<CartFace> {
 pub fn writes_by_hand(cart: &Cart) -> bool {
     #[cfg(feature = "nds")]
     if cart.platform == Platform::Nds {
+        return false;
+    }
+    #[cfg(feature = "snes")]
+    if cart.platform == Platform::Snes {
         return false;
     }
     cart.label.is_none() && crate::hand::hand_font().is_some()
@@ -384,6 +431,10 @@ pub fn hand_reveal(cart: &Cart, frames: u32) -> Option<HandReveal> {
     let s = spec(shape_of(cart));
     #[cfg(feature = "nds")]
     if cart.platform == Platform::Nds {
+        return None;
+    }
+    #[cfg(feature = "snes")]
+    if cart.platform == Platform::Snes {
         return None;
     }
     let (mut blank, written) = hand_parts(&s, cart)?;
@@ -481,6 +532,8 @@ pub fn neutral_shell(mould: Mould, clear: bool) -> Vec<u8> {
         Mould::Rounded => Shape::Gb(GbShell::Rounded),
         #[cfg(feature = "nds")]
         Mould::Ds => Shape::Ds,
+        #[cfg(feature = "snes")]
+        Mould::Snes => Shape::Snes,
     };
     let s = spec(shape);
     assert_eq!(
@@ -546,6 +599,8 @@ fn dress(s: &Spec, rgba: &mut [u8]) {
         Mould::Rounded => "GAME BOY COLOR",
         #[cfg(feature = "nds")]
         Mould::Ds => "NINTENDO DS",
+        #[cfg(feature = "snes")]
+        Mould::Snes => "SUPER NINTENDO",
     };
     stamp_console(rgba, s.w, s.h, title, y0);
 }
@@ -645,7 +700,7 @@ fn shell_face_of(s: &Spec, shell: &Shell, bare: bool) -> CartFace {
         for x in 0..s.w {
             let on_label = !bare && (lx..lx + lw).contains(&x) && (ly..ly + lh).contains(&y);
             let i = ((y * s.w + x) * 4) as usize;
-            if !on_label {
+            if !on_label && !keeps_own_colour(s.mould) {
                 for c in 0..3 {
                     rgba[i + c] = overlay(rgba[i + c], shell.colour[c]);
                 }
@@ -683,6 +738,16 @@ fn shell_face_of(s: &Spec, shell: &Shell, bare: bool) -> CartFace {
         w: s.w,
         h: s.h,
     }
+}
+
+/// The Super Nintendo cart is drawn in its own plastic, which the game's colour does not tint.
+fn keeps_own_colour(mould: Mould) -> bool {
+    #[cfg(feature = "snes")]
+    if mould == Mould::Snes {
+        return true;
+    }
+    let _ = mould;
+    false
 }
 
 fn fleck(x: u32, y: u32) -> bool {

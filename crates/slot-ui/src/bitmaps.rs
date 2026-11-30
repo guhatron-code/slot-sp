@@ -11,6 +11,8 @@ pub enum Mould {
     Rounded,
     #[cfg(feature = "nds")]
     Ds,
+    #[cfg(feature = "snes")]
+    Snes,
 }
 
 pub const GBA_CART_W: u32 = 360;
@@ -203,14 +205,19 @@ pub fn chip() -> &'static [u8] {
     load(CHIP_PNG, CHIP_W, CHIP_H, &P)
 }
 
-#[cfg(feature = "nds")]
+#[cfg(any(feature = "nds", feature = "snes"))]
 const MOUTH_SPAN: (usize, usize) = (232, 488);
 #[cfg(feature = "nds")]
 const MOUTH_CUTS: [(usize, usize); 2] = [(276, 329), (391, 445)];
 #[cfg(feature = "nds")]
 pub const DS_MOUTH_W: u32 = 149;
+/// Two 32 px stretches taken from inside the DS cuts, which are known to be plain.
+#[cfg(feature = "snes")]
+const MOUTH_CUTS: [(usize, usize); 2] = [(290, 322), (398, 430)];
+#[cfg(feature = "snes")]
+pub const SNES_MOUTH_W: u32 = 192;
 
-#[cfg(feature = "nds")]
+#[cfg(any(feature = "nds", feature = "snes"))]
 fn narrowed(src: &[u8]) -> Vec<u8> {
     let w = SLOT_W as usize;
     let (left, right) = MOUTH_SPAN;
@@ -258,6 +265,30 @@ pub fn ds_slot_back_light() -> &'static [u8] {
 
 #[cfg(feature = "nds")]
 pub fn ds_slot_front_light() -> &'static [u8] {
+    static P: OnceLock<Vec<u8>> = OnceLock::new();
+    P.get_or_init(|| narrowed(slot_front_light()))
+}
+
+#[cfg(feature = "snes")]
+pub fn snes_slot_back() -> &'static [u8] {
+    static P: OnceLock<Vec<u8>> = OnceLock::new();
+    P.get_or_init(|| narrowed(slot_back()))
+}
+
+#[cfg(feature = "snes")]
+pub fn snes_slot_front() -> &'static [u8] {
+    static P: OnceLock<Vec<u8>> = OnceLock::new();
+    P.get_or_init(|| narrowed(slot_front()))
+}
+
+#[cfg(feature = "snes")]
+pub fn snes_slot_back_light() -> &'static [u8] {
+    static P: OnceLock<Vec<u8>> = OnceLock::new();
+    P.get_or_init(|| narrowed(slot_back_light()))
+}
+
+#[cfg(feature = "snes")]
+pub fn snes_slot_front_light() -> &'static [u8] {
     static P: OnceLock<Vec<u8>> = OnceLock::new();
     P.get_or_init(|| narrowed(slot_front_light()))
 }
@@ -382,6 +413,121 @@ pub fn ds_cart() -> &'static [u8] {
     })
 }
 
+#[cfg(feature = "snes")]
+pub const SNES_CART_W: u32 = 268;
+#[cfg(feature = "snes")]
+pub const SNES_CART_H: u32 = 212;
+#[cfg(feature = "snes")]
+const SNES_TOP_R: f32 = 26.0;
+#[cfg(feature = "snes")]
+const SNES_BOTTOM_R: f32 = 8.0;
+#[cfg(feature = "snes")]
+const SNES_BODY: [u8; 3] = [0xC9, 0xC9, 0xCF];
+#[cfg(feature = "snes")]
+const SNES_EDGE: [u8; 3] = [0xA9, 0xA9, 0xB0];
+#[cfg(feature = "snes")]
+const SNES_BEVEL: [u8; 3] = [0xDD, 0xDD, 0xE2];
+#[cfg(feature = "snes")]
+const SNES_PANEL: [u8; 3] = [0xB7, 0xB7, 0xBE];
+#[cfg(feature = "snes")]
+const SNES_RIDGE: [u8; 3] = [0xB0, 0xB0, 0xB7];
+#[cfg(feature = "snes")]
+const SNES_PANEL_R: f32 = 6.0;
+
+/// Coverage of a rounded rectangle whose top corners have radius `top` and bottom corners
+/// `bottom`, at the pixel `(x, y)` of a `w` by `h` box.
+#[cfg(feature = "snes")]
+fn snes_cover(x: u32, y: u32, w: f32, h: f32, top: f32, bottom: f32) -> f32 {
+    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+    let r = if py < h / 2.0 { top } else { bottom };
+    let cx = px.clamp(r, w - r);
+    let cy = if py < h / 2.0 {
+        py.max(top)
+    } else {
+        py.min(h - bottom)
+    };
+    let d = ((px - cx).powi(2) + (py - cy).powi(2)).sqrt();
+    (r + 0.5 - d).clamp(0.0, 1.0)
+}
+
+#[cfg(feature = "snes")]
+pub fn snes_cart_mask() -> &'static [u8] {
+    static MASK: OnceLock<Vec<u8>> = OnceLock::new();
+    MASK.get_or_init(|| {
+        let (w, h) = (SNES_CART_W as f32, SNES_CART_H as f32);
+        let mut out = Vec::with_capacity((SNES_CART_W * SNES_CART_H) as usize);
+        for y in 0..SNES_CART_H {
+            for x in 0..SNES_CART_W {
+                let cover = snes_cover(x, y, w, h, SNES_TOP_R, SNES_BOTTOM_R);
+                out.push((cover * 255.0).round() as u8);
+            }
+        }
+        out
+    })
+}
+
+#[cfg(feature = "snes")]
+pub fn snes_cart() -> &'static [u8] {
+    static PAINT: OnceLock<Vec<u8>> = OnceLock::new();
+    PAINT.get_or_init(|| {
+        let (w, h) = (SNES_CART_W as usize, SNES_CART_H as usize);
+        let mask = snes_cart_mask();
+        let solid = |x: i32, y: i32| {
+            x >= 0
+                && y >= 0
+                && (x as usize) < w
+                && (y as usize) < h
+                && mask[y as usize * w + x as usize] >= 128
+        };
+        let (lx, ly) = (crate::cart::SNES_LABEL_X, crate::cart::SNES_LABEL_Y);
+        let (lw, lh) = (crate::cart::SNES_LABEL_W, crate::cart::SNES_LABEL_H);
+        let mut out = Vec::with_capacity(w * h * 4);
+        for y in 0..h {
+            for x in 0..w {
+                let (xi, yi) = (x as i32, y as i32);
+                let cover = mask[y * w + x];
+                let mut rgb = SNES_BODY;
+                let ridge =
+                    (152..198).contains(&y) && ((20..30).contains(&x) || (238..248).contains(&x));
+                if ridge {
+                    rgb = SNES_RIDGE;
+                }
+                if (lx as usize..(lx + lw) as usize).contains(&x)
+                    && (ly as usize..(ly + lh) as usize).contains(&y)
+                {
+                    let c = snes_cover(
+                        x as u32 - lx,
+                        y as u32 - ly,
+                        lw as f32,
+                        lh as f32,
+                        SNES_PANEL_R,
+                        SNES_PANEL_R,
+                    );
+                    if c > 0.0 {
+                        for k in 0..3 {
+                            rgb[k] = (SNES_PANEL[k] as f32 * c + rgb[k] as f32 * (1.0 - c)).round()
+                                as u8;
+                        }
+                    }
+                }
+                // The two rows under the top edge are lit.
+                if solid(xi, yi) && (1..=3).any(|d| !solid(xi, yi - d)) {
+                    rgb = SNES_BEVEL;
+                }
+                let rim = solid(xi, yi)
+                    && [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                        .iter()
+                        .any(|(dx, dy)| !solid(xi + dx, yi + dy));
+                if rim {
+                    rgb = SNES_EDGE;
+                }
+                out.extend_from_slice(&[rgb[0], rgb[1], rgb[2], cover]);
+            }
+        }
+        out
+    })
+}
+
 pub fn shell_asset(mould: Mould, clear: bool) -> &'static [u8] {
     static GBA: OnceLock<Vec<u8>> = OnceLock::new();
     static GB: OnceLock<Vec<u8>> = OnceLock::new();
@@ -398,6 +544,8 @@ pub fn shell_asset(mould: Mould, clear: bool) -> &'static [u8] {
         (Mould::Rounded, true) => (GBC_CLEAR_PNG, GB_CART_W, GB_CART_H, &GBC_CLEAR),
         #[cfg(feature = "nds")]
         (Mould::Ds, _) => return ds_cart(),
+        #[cfg(feature = "snes")]
+        (Mould::Snes, _) => return snes_cart(),
     };
     load(bytes, w, h, slot)
 }

@@ -78,3 +78,20 @@ fn scanning_lists_snes_roms_and_ignores_the_rest() {
     stems.sort();
     assert_eq!(stems, ["Kart", "Zelda"]);
 }
+
+#[test]
+fn reading_a_snes_header_leaves_the_title_alone() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("Games/SNES");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut rom = vec![0u8; 0x200];
+    rom[0x134..0x13c].copy_from_slice(b"GBTITLE\0");
+    std::fs::write(dir.join("Kart.sfc"), rom).unwrap();
+    let mut cart = slot_store::scan_platform(d.path(), Platform::Snes)
+        .unwrap()
+        .remove(0);
+    let before = cart.title.clone();
+    cart.read_header();
+    assert_eq!(cart.title, before);
+    assert_ne!(cart.title, "GBTITLE");
+}

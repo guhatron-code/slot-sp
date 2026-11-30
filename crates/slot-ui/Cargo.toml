@@ -7,6 +7,7 @@ license.workspace = true
 
 [features]
 nds = ["slot-store/nds"]
+snes = ["slot-store/snes"]
 
 [dependencies]
 fontdue = { workspace = true }

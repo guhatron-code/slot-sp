@@ -115,6 +115,8 @@ pub enum QuickRow {
     GbScale,
     GbStretch,
     GbcScale,
+    #[cfg(feature = "snes")]
+    SnesScale,
     GbcStretch,
     Scale,
     Stretch,
@@ -149,7 +151,8 @@ pub enum QuickRow {
 }
 
 impl QuickRow {
-    pub const ALL: [QuickRow; 135 + cfg!(feature = "nds") as usize] = [
+    pub const ALL: [QuickRow;
+        135 + cfg!(feature = "nds") as usize + cfg!(feature = "snes") as usize] = [
         QuickRow::FastForward,
         QuickRow::FastForwardSound,
         QuickRow::Screen,
@@ -256,6 +259,8 @@ impl QuickRow {
         QuickRow::GbScale,
         QuickRow::GbStretch,
         QuickRow::GbcScale,
+        #[cfg(feature = "snes")]
+        QuickRow::SnesScale,
         QuickRow::GbcStretch,
         QuickRow::Scale,
         QuickRow::Stretch,
@@ -430,6 +435,9 @@ impl QuickRow {
         QuickRow::GbaScale,
     ];
 
+    #[cfg(feature = "snes")]
+    pub const SCREEN_SNES: [QuickRow; 1] = [QuickRow::SnesScale];
+
     pub const SCREEN_GBC: [QuickRow; 7] = [
         QuickRow::GbcShader,
         QuickRow::GbcOverlay,
@@ -556,6 +564,8 @@ impl QuickRow {
             | QuickRow::About
             | QuickRow::Nickname => &QuickRow::SYSTEM,
             QuickRow::WifiPower | QuickRow::Networks => &QuickRow::WIFI,
+            #[cfg(feature = "snes")]
+            QuickRow::SnesScale => &QuickRow::SCREEN_SNES,
             QuickRow::FetchArt | QuickRow::Romm | QuickRow::Server => &QuickRow::NETWORK,
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt => &QuickRow::NETWORK,
@@ -804,6 +814,8 @@ impl QuickRow {
             QuickRow::GbaScale | QuickRow::GbScale | QuickRow::GbcScale | QuickRow::Scale => {
                 "Scale"
             }
+            #[cfg(feature = "snes")]
+            QuickRow::SnesScale => "Scale",
             QuickRow::GbStretch | QuickRow::GbcStretch | QuickRow::Stretch => "Stretch",
             QuickRow::GbaBlending
             | QuickRow::GbcBlending

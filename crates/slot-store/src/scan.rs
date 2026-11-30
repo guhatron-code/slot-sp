@@ -26,6 +26,8 @@ impl Cart {
                     self.code = code;
                 }
             }
+            #[cfg(feature = "snes")]
+            Platform::Snes => {}
             _ => {
                 if let Some(title) = crate::gb::title(&self.rom) {
                     self.title = title;

@@ -17,12 +17,19 @@ pub const GB_H: u32 = 901;
 pub const DS_W: u32 = 1024;
 #[cfg(feature = "nds")]
 pub const DS_H: u32 = 1104;
+/// The same 200:110 shape as the Super Nintendo cart's label box.
+#[cfg(feature = "snes")]
+pub const SNES_W: u32 = 1280;
+#[cfg(feature = "snes")]
+pub const SNES_H: u32 = 704;
 
 pub fn size(platform: Platform) -> (u32, u32) {
     match platform {
         Platform::Gba | Platform::Gbav => (W, H),
         #[cfg(feature = "nds")]
         Platform::Nds => (DS_W, DS_H),
+        #[cfg(feature = "snes")]
+        Platform::Snes => (SNES_W, SNES_H),
         Platform::Gb | Platform::Gbc => (GB_W, GB_H),
     }
 }
