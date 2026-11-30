@@ -4420,6 +4420,8 @@ impl App {
     pub fn picture_fills(&self) -> bool {
         match self.playing_platform().hardware() {
             Platform::Gba => self.picture().0 == Sizing::Panel && self.game_layout().panel,
+            #[cfg(feature = "snes")]
+            Platform::Snes => self.picture().0 == Sizing::Panel && self.game_layout().panel,
             _ => self.video_mode == VideoMode::Stretch,
         }
     }
@@ -4830,6 +4832,10 @@ impl App {
     }
 
     pub fn may_rewind(&self) -> bool {
+        #[cfg(feature = "snes")]
+        if self.playing_platform() == Platform::Snes {
+            return false;
+        }
         self.state.rewind && !self.link_active()
     }
 
@@ -13756,10 +13762,11 @@ impl App {
     }
 
     fn open_check_for_updates(&mut self) {
-        if cfg!(feature = "snes") {
-            return;
-        }
-        if self.update_offered() {
+        #[cfg(feature = "snes")]
+        let offered = false;
+        #[cfg(not(feature = "snes"))]
+        let offered = self.update_offered();
+        if offered {
             self.check_for_update();
         }
     }

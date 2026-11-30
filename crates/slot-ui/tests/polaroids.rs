@@ -203,3 +203,65 @@ fn a_shot_stamp_with_milliseconds_reads_as_relative_time() {
         "2 min ago"
     );
 }
+
+fn write_rows(path: &Path, w: u32, h: u32, top: [u8; 3], mid: [u8; 3], bottom: [u8; 3]) {
+    let file = std::fs::File::create(path).expect("create png");
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+    enc.set_color(png::ColorType::Rgb);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc.write_header().expect("png header");
+    let pixels: Vec<u8> = (0..h)
+        .flat_map(|y| {
+            let rgb = match y {
+                0..=7 => top,
+                y if y >= h - 8 => bottom,
+                _ => mid,
+            };
+            std::iter::repeat_n(rgb, w as usize).flatten()
+        })
+        .collect();
+    writer.write_image_data(&pixels).expect("png data");
+}
+
+#[test]
+fn a_photo_taller_than_the_frame_keeps_its_top_and_bottom_rows() {
+    let d = tempfile::tempdir().expect("tempdir");
+    let e = entry(d.path(), "2026-12-01_10-00-00");
+    write_rows(&e.thumb, 256, 224, [250, 0, 0], [0, 250, 0], [0, 0, 250]);
+    let face = photo_face(&e);
+    assert_eq!((face.w, face.h), (PHOTO_W, PHOTO_H));
+    let mid = PHOTO_W / 2;
+    let column: Vec<[u8; 3]> = (0..PHOTO_H).map(|y| pixel(&face, mid, y)).collect();
+    assert!(
+        column.iter().any(|p| p[0] > 200 && p[1] < 40),
+        "the top rows were cropped away"
+    );
+    assert!(
+        column.iter().any(|p| p[2] > 200 && p[1] < 40),
+        "the bottom rows were cropped away"
+    );
+    assert_eq!(
+        pixel(&face, 0, PHOTO_H / 2),
+        [0x3a, 0x3a, 0x3e],
+        "the side bars are not the blank colour"
+    );
+}
+
+#[test]
+fn a_photo_the_shape_of_the_frame_is_covered_exactly_as_before() {
+    let d = tempfile::tempdir().expect("tempdir");
+    let e = entry(d.path(), "2026-12-01_10-00-00");
+    write_rows(
+        &e.thumb,
+        PHOTO_W,
+        PHOTO_H,
+        [250, 0, 0],
+        [0, 250, 0],
+        [0, 0, 250],
+    );
+    let face = photo_face(&e);
+    assert_eq!(
+        face.rgba,
+        slot_ui::cover(&e.thumb, PHOTO_W, PHOTO_H).expect("cover")
+    );
+}

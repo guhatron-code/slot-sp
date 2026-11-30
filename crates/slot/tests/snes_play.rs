@@ -64,6 +64,7 @@ fn a_snes_game_fast_forwards_but_does_not_rewind() {
     let (_d, a) = playing_snes();
     assert!(a.may_fast_forward(), "a SNES game cannot fast forward");
     assert!(!a.records_rewind(), "a SNES game still records rewind");
+    assert!(!a.may_rewind(), "a SNES game still rewinds");
 }
 
 #[test]
@@ -168,7 +169,6 @@ fn a_snes_thumbnail_is_256_by_224_and_the_states_screen_takes_it() {
     use slot_power::SimPlatform;
     use slot_store::{Core, StateRing};
 
-    std::env::remove_var("SLOT_CORE");
     let thumb = slot::thumb::png(&vec![0x40; 256 * 224 * 4], 256, 224).expect("encode");
     let d = snes_root(&["Zzz"]);
     StateRing::new(d.path(), Platform::Snes, Core::Snes9x, "Kart")
@@ -198,6 +198,11 @@ fn a_snes_thumbnail_is_256_by_224_and_the_states_screen_takes_it() {
         f.app().phase()
     );
     assert_eq!(f.app().playing_platform(), Platform::Snes);
+    assert!(
+        !f.app().palette_live(),
+        "a SNES game took the Game Boy palette"
+    );
+    assert!(f.app().in_game_hidden().contains(&QuickRow::Palette));
     f.compose(&mut c);
     assert_eq!(c.game_source_size(), (256, 224));
 
@@ -252,4 +257,11 @@ fn a_snes_game_has_no_bezel_whatever_the_gba_one_is() {
             assert!(!a.sp_frame());
         }
     }
+}
+
+#[test]
+fn a_stale_stretch_mode_does_not_make_a_snes_picture_fill() {
+    let (_d, mut a) = playing_snes();
+    a.set_video_mode(slot::video_mode::VideoMode::Stretch);
+    assert!(!a.picture_fills());
 }

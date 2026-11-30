@@ -199,6 +199,10 @@ pub fn palette_for(
     rom: &Path,
     link: Option<u8>,
 ) -> Option<GbColors> {
+    #[cfg(feature = "snes")]
+    if platform == Platform::Snes {
+        return None;
+    }
     (link.is_none() && platform.hardware() != Platform::Gba && dmg_only(rom)).then_some(chosen)
 }
 
@@ -289,11 +293,15 @@ pub fn blending_off(which: Core) -> (&'static str, &'static str) {
         #[cfg(feature = "nds")]
         Core::Dsperate => ("dsperate_blending", "off"),
         #[cfg(feature = "snes")]
-        Core::Snes9x => ("snes9x_blending", "off"),
+        Core::Snes9x => ("", ""),
     }
 }
 
 pub fn apply_blending_off(core: &mut LibretroCore, which: Core) {
+    #[cfg(feature = "snes")]
+    if which == Core::Snes9x {
+        return;
+    }
     let (key, value) = blending_off(which);
     core.set_option(key, value);
 }

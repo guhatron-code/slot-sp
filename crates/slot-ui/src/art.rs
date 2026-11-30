@@ -5,6 +5,32 @@ pub fn cover(path: &Path, w: u32, h: u32) -> Option<Vec<u8>> {
     cover_rgba(&src, sw, sh, w, h)
 }
 
+/// Like `cover` when the source already has the target's shape; otherwise the whole
+/// picture is scaled to fit inside `w`x`h` and the bars are painted `pad`.
+pub fn fit(path: &Path, w: u32, h: u32, pad: [u8; 3]) -> Option<Vec<u8>> {
+    let (src, sw, sh) = decode(path)?;
+    if sw as u64 * h as u64 == sh as u64 * w as u64 {
+        return cover_rgba(&src, sw, sh, w, h);
+    }
+    if sw == 0 || sh == 0 {
+        return None;
+    }
+    let s = (w as f32 / sw as f32).min(h as f32 / sh as f32);
+    let fw = ((sw as f32 * s).round() as u32).clamp(1, w);
+    let fh = ((sh as f32 * s).round() as u32).clamp(1, h);
+    let inner = cover_rgba(&src, sw, sh, fw, fh)?;
+    let mut out: Vec<u8> = std::iter::repeat_n([pad[0], pad[1], pad[2], 255], (w * h) as usize)
+        .flatten()
+        .collect();
+    let (x0, y0) = ((w - fw) / 2, (h - fh) / 2);
+    for y in 0..fh {
+        let from = (y * fw * 4) as usize;
+        let to = (((y0 + y) * w + x0) * 4) as usize;
+        out[to..to + (fw * 4) as usize].copy_from_slice(&inner[from..from + (fw * 4) as usize]);
+    }
+    Some(out)
+}
+
 pub fn cover_bytes(bytes: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
     let (src, sw, sh) = decode_png_bytes(bytes)?;
     cover_rgba(&src, sw, sh, w, h)
