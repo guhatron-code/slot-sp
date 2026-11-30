@@ -29,7 +29,11 @@ pub struct PhotoFace {
 }
 
 pub fn photo_face(entry: &StateEntry) -> PhotoFace {
-    let rgba = art::fit(&entry.thumb, PHOTO_W, PHOTO_H, BLANK).unwrap_or_else(|| {
+    #[cfg(feature = "snes")]
+    let photo = art::fit(&entry.thumb, PHOTO_W, PHOTO_H, BLANK);
+    #[cfg(not(feature = "snes"))]
+    let photo = art::cover(&entry.thumb, PHOTO_W, PHOTO_H);
+    let rgba = photo.unwrap_or_else(|| {
         std::iter::repeat_n(
             [BLANK[0], BLANK[1], BLANK[2], 255],
             (PHOTO_W * PHOTO_H) as usize,

@@ -223,6 +223,7 @@ fn write_rows(path: &Path, w: u32, h: u32, top: [u8; 3], mid: [u8; 3], bottom: [
     writer.write_image_data(&pixels).expect("png data");
 }
 
+#[cfg(feature = "snes")]
 #[test]
 fn a_photo_taller_than_the_frame_keeps_its_top_and_bottom_rows() {
     let d = tempfile::tempdir().expect("tempdir");
@@ -264,4 +265,19 @@ fn a_photo_the_shape_of_the_frame_is_covered_exactly_as_before() {
         face.rgba,
         slot_ui::cover(&e.thumb, PHOTO_W, PHOTO_H).expect("cover")
     );
+}
+
+#[cfg(not(feature = "snes"))]
+#[test]
+fn without_snes_every_photo_is_covered_exactly_as_before() {
+    for (w, h) in [(160, 144), (256, 224), (PHOTO_W, PHOTO_H)] {
+        let d = tempfile::tempdir().expect("tempdir");
+        let e = entry(d.path(), "2026-12-01_10-00-00");
+        write_rows(&e.thumb, w, h, [250, 0, 0], [0, 250, 0], [0, 0, 250]);
+        assert_eq!(
+            photo_face(&e).rgba,
+            slot_ui::cover(&e.thumb, PHOTO_W, PHOTO_H).expect("cover"),
+            "{w}x{h}"
+        );
+    }
 }

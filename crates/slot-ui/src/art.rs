@@ -5,6 +5,7 @@ pub fn cover(path: &Path, w: u32, h: u32) -> Option<Vec<u8>> {
     cover_rgba(&src, sw, sh, w, h)
 }
 
+#[cfg(feature = "snes")]
 /// Like `cover` when the source already has the target's shape; otherwise the whole
 /// picture is scaled to fit inside `w`x`h` and the bars are painted `pad`.
 pub fn fit(path: &Path, w: u32, h: u32, pad: [u8; 3]) -> Option<Vec<u8>> {

@@ -1032,7 +1032,10 @@ impl Worker {
                 let _ = reply.send(core.save_ram());
             }
             Cmd::Thumb(reply) => {
+                #[cfg(feature = "snes")]
                 let (w, h) = core.video_size();
+                #[cfg(not(feature = "snes"))]
+                let (w, h) = (slot_retro::GBA_W, slot_retro::GBA_H);
                 let _ = reply.send(crate::thumb::png(core.video_xrgb8888(), w, h));
             }
             Cmd::BeginLink(client_id, t) => {
