@@ -404,6 +404,8 @@ impl Blending {
             Core::Mgba | Core::Gpsp | Core::Gambatte => &Blending::ALL,
             #[cfg(feature = "nds")]
             Core::Dsperate => &[Blending::Off],
+            #[cfg(feature = "snes")]
+            Core::Snes9x => &[Blending::Off],
         }
     }
 
@@ -484,6 +486,8 @@ pub struct SlotState {
     pub scale_gba: Scale,
     pub scale_gb: Scale,
     pub scale_gbc: Scale,
+    #[cfg(feature = "snes")]
+    pub scale_snes: Scale,
     pub stretch_gb: Stretch,
     pub stretch_gbc: Stretch,
     pub blending_gba: Blending,
@@ -673,6 +677,8 @@ impl Default for SlotState {
             scale_gba: Scale::Fit,
             scale_gb: Scale::SpFrame,
             scale_gbc: Scale::SpFrame,
+            #[cfg(feature = "snes")]
+            scale_snes: Scale::Fit,
             stretch_gb: Stretch::Classic,
             stretch_gbc: Stretch::Classic,
             blending_gba: Blending::Off,
@@ -822,6 +828,8 @@ pub fn write_slot_state(root: &Path, s: &SlotState) -> std::io::Result<()> {
     text.push_str(&format!("scale_gba={}\n", s.scale_gba.name()));
     text.push_str(&format!("scale_gb={}\n", s.scale_gb.name()));
     text.push_str(&format!("scale_gbc={}\n", s.scale_gbc.name()));
+    #[cfg(feature = "snes")]
+    text.push_str(&format!("scale_snes={}\n", s.scale_snes.name()));
     text.push_str(&format!("stretch_gb={}\n", s.stretch_gb.name()));
     text.push_str(&format!("stretch_gbc={}\n", s.stretch_gbc.name()));
     text.push_str(&format!("blending_gba={}\n", s.blending_gba.key()));
@@ -914,6 +922,8 @@ fn parse(text: &str) -> Option<SlotState> {
     let mut scale_gba = None;
     let mut scale_gb = None;
     let mut scale_gbc = None;
+    #[cfg(feature = "snes")]
+    let mut scale_snes = None;
     let mut stretch_gb = None;
     let mut stretch_gbc = None;
     let mut blending_gba = None;
@@ -984,6 +994,8 @@ fn parse(text: &str) -> Option<SlotState> {
             "scale_gba" => scale_gba = Scale::parse(value),
             "scale_gb" => scale_gb = Scale::parse(value),
             "scale_gbc" => scale_gbc = Scale::parse(value),
+            #[cfg(feature = "snes")]
+            "scale_snes" => scale_snes = Scale::parse(value),
             "stretch_gb" => stretch_gb = Stretch::parse(value),
             "stretch_gbc" => stretch_gbc = Stretch::parse(value),
             "blending_gba" => blending_gba = Blending::parse(value),
@@ -1067,6 +1079,8 @@ fn parse(text: &str) -> Option<SlotState> {
         scale_gba: scale_gba.unwrap_or(fallback.scale_gba),
         scale_gb: scale_gb.unwrap_or(fallback.scale_gb),
         scale_gbc: scale_gbc.unwrap_or(fallback.scale_gbc),
+        #[cfg(feature = "snes")]
+        scale_snes: scale_snes.unwrap_or(fallback.scale_snes),
         stretch_gb: stretch_gb.unwrap_or(fallback.stretch_gb),
         stretch_gbc: stretch_gbc.unwrap_or(fallback.stretch_gbc),
         blending_gba: blending_gba.unwrap_or(fallback.blending_gba),

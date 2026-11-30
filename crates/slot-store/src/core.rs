@@ -13,13 +13,17 @@ pub enum Core {
     Gambatte,
     #[cfg(feature = "nds")]
     Dsperate,
+    #[cfg(feature = "snes")]
+    Snes9x,
 }
 
 impl Core {
-    #[cfg(not(feature = "nds"))]
+    #[cfg(not(any(feature = "nds", feature = "snes")))]
     pub const ALL: [Core; 3] = [Core::Mgba, Core::Gpsp, Core::Gambatte];
     #[cfg(feature = "nds")]
     pub const ALL: [Core; 4] = [Core::Mgba, Core::Gpsp, Core::Gambatte, Core::Dsperate];
+    #[cfg(feature = "snes")]
+    pub const ALL: [Core; 4] = [Core::Mgba, Core::Gpsp, Core::Gambatte, Core::Snes9x];
 
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -28,6 +32,8 @@ impl Core {
             Core::Gambatte => "gambatte",
             #[cfg(feature = "nds")]
             Core::Dsperate => "dsperate",
+            #[cfg(feature = "snes")]
+            Core::Snes9x => "snes9x",
         }
     }
 
@@ -42,6 +48,8 @@ impl Core {
             Core::Gambatte => "Gambatte",
             #[cfg(feature = "nds")]
             Core::Dsperate => "DSperate",
+            #[cfg(feature = "snes")]
+            Core::Snes9x => "Snes9x",
         }
     }
 
@@ -52,6 +60,8 @@ impl Core {
             "gambatte" => Some(Core::Gambatte),
             #[cfg(feature = "nds")]
             "dsperate" => Some(Core::Dsperate),
+            #[cfg(feature = "snes")]
+            "snes9x" => Some(Core::Snes9x),
             _ => None,
         }
     }
@@ -60,11 +70,15 @@ impl Core {
         match self {
             #[cfg(feature = "nds")]
             _ if platform == Platform::Nds => self == Core::Dsperate,
+            #[cfg(feature = "snes")]
+            _ if platform == Platform::Snes => self == Core::Snes9x,
             Core::Mgba => true,
             Core::Gpsp => platform.hardware() == Platform::Gba,
             Core::Gambatte => matches!(platform, Platform::Gb | Platform::Gbc),
             #[cfg(feature = "nds")]
             Core::Dsperate => false,
+            #[cfg(feature = "snes")]
+            Core::Snes9x => false,
         }
     }
 
@@ -74,6 +88,8 @@ impl Core {
             Platform::Gb | Platform::Gbc => [Core::Mgba, Core::Gambatte],
             #[cfg(feature = "nds")]
             Platform::Nds => [Core::Dsperate, Core::Dsperate],
+            #[cfg(feature = "snes")]
+            Platform::Snes => [Core::Snes9x, Core::Snes9x],
         }
     }
 }
@@ -97,6 +113,8 @@ pub fn core_for_platform(root: &Path, stem: &str, platform: Platform, gb_core: C
             Platform::Gb | Platform::Gbc if gb_core.runs(platform) => gb_core,
             #[cfg(feature = "nds")]
             Platform::Nds => Core::Dsperate,
+            #[cfg(feature = "snes")]
+            Platform::Snes => Core::Snes9x,
             _ => Core::Mgba,
         })
 }

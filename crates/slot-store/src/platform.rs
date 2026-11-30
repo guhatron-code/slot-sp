@@ -9,10 +9,12 @@ pub enum Platform {
     Gbav,
     #[cfg(feature = "nds")]
     Nds,
+    #[cfg(feature = "snes")]
+    Snes,
 }
 
 impl Platform {
-    #[cfg(not(feature = "nds"))]
+    #[cfg(not(any(feature = "nds", feature = "snes")))]
     pub const ALL: [Platform; 4] = [Platform::Gba, Platform::Gbav, Platform::Gbc, Platform::Gb];
     #[cfg(feature = "nds")]
     pub const ALL: [Platform; 5] = [
@@ -21,6 +23,14 @@ impl Platform {
         Platform::Gbav,
         Platform::Gbc,
         Platform::Gb,
+    ];
+    #[cfg(feature = "snes")]
+    pub const ALL: [Platform; 5] = [
+        Platform::Gba,
+        Platform::Gbav,
+        Platform::Gbc,
+        Platform::Gb,
+        Platform::Snes,
     ];
 
     pub fn name(self) -> &'static str {
@@ -31,6 +41,8 @@ impl Platform {
             Platform::Gbav => "Game Boy Advance Video",
             #[cfg(feature = "nds")]
             Platform::Nds => "Nintendo DS",
+            #[cfg(feature = "snes")]
+            Platform::Snes => "Super Nintendo",
         }
     }
 
@@ -42,6 +54,8 @@ impl Platform {
             Platform::Gbav => "GBAV",
             #[cfg(feature = "nds")]
             Platform::Nds => "NDS",
+            #[cfg(feature = "snes")]
+            Platform::Snes => "SNES",
         }
     }
 
@@ -58,6 +72,8 @@ impl Platform {
             Platform::Gb | Platform::Gbc => &["gb", "gbc"],
             #[cfg(feature = "nds")]
             Platform::Nds => &["nds"],
+            #[cfg(feature = "snes")]
+            Platform::Snes => &["sfc", "smc"],
         }
     }
 
@@ -67,6 +83,8 @@ impl Platform {
             Platform::Gb | Platform::Gbc => (160, 144),
             #[cfg(feature = "nds")]
             Platform::Nds => (256, 192),
+            #[cfg(feature = "snes")]
+            Platform::Snes => (256, 224),
         }
     }
 

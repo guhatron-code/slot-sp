@@ -5,6 +5,9 @@ macro_rules! eprintln {
     }};
 }
 
+#[cfg(all(feature = "snes", feature = "nds"))]
+compile_error!("the snes and nds features cannot be combined");
+
 mod atomic;
 mod bindings;
 pub mod cart_shell;

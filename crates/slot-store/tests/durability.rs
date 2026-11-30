@@ -518,6 +518,40 @@ fn ds_build() -> Option<Platform> {
 }
 
 #[test]
+fn state_naming_an_unknown_platform_still_loads() {
+    let d = tmp_root();
+    write_slot_state(d.path(), &SlotState::default()).unwrap();
+    let path = d.path().join("Config/slot.state");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let text = text
+        .replace("cart=\n", "cart=Kart\n")
+        .replace("cart_platform=\n", "cart_platform=snes\n");
+    std::fs::write(&path, format!("{text}scale_snes=integer\n")).unwrap();
+    let s = read_slot_state(d.path());
+    #[cfg(feature = "snes")]
+    let want = Some(Platform::Snes);
+    #[cfg(not(feature = "snes"))]
+    let want = None;
+    assert_eq!(s.cart_platform, want);
+    assert_eq!(s.cart.as_deref(), Some("Kart"));
+    #[cfg(feature = "snes")]
+    assert_eq!(s.scale_snes, Scale::Integer);
+    #[cfg(feature = "snes")]
+    let s = SlotState {
+        scale_snes: SlotState::default().scale_snes,
+        ..s
+    };
+    assert_eq!(
+        SlotState {
+            cart: None,
+            cart_platform: None,
+            ..s
+        },
+        SlotState::default()
+    );
+}
+
+#[test]
 fn an_unreadable_platform_reads_as_a_card_that_never_said() {
     let d = tmp_root();
     let known = "cart=Tetris\nbrightness=3\nblue_light=1\nvolume=40\nmuted=0\nclock_set=1\nutc_offset_min=0\n";
