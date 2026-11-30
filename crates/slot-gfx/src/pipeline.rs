@@ -16,6 +16,8 @@ const FULL: [f32; 4] = [0.0, 0.0, OUT_W as f32, OUT_H as f32];
 pub struct GamePass {
     prog: gl::types::GLuint,
     game: [gl::types::GLuint; 2],
+    size: (u32, u32),
+    u_src: gl::types::GLint,
     at: usize,
     held: usize,
     blend: FrameBlend,
@@ -46,9 +48,7 @@ pub struct GamePass {
 impl GamePass {
     pub fn new() -> Result<Self, GfxError> {
         let prog = crate::shaders::program(RECT_VERT, GAME_FRAG)?;
-        let game = [0, 1].map(|_| {
-            crate::gl::texture(SRC_W, SRC_H, gl::NEAREST, gl::CLAMP_TO_EDGE, gl::BGRA, None)
-        });
+        let game = game_textures(SRC_W, SRC_H);
         let paper = crate::gl::texture(
             1,
             1,
@@ -57,15 +57,12 @@ impl GamePass {
             crate::gl::gray_format(),
             Some(&[255]),
         );
-        let (u_rect, u_bright, u_uv, u_mode, u_paper_size, u_pic, u_fbo, u_origin);
+        let (u_rect, u_bright, u_uv, u_mode, u_paper_size, u_pic, u_fbo, u_origin, u_src);
         unsafe {
             gl::UseProgram(prog);
             gl::Uniform1i(crate::gl::uniform_location(prog, "u_game"), 0);
-            gl::Uniform2f(
-                crate::gl::uniform_location(prog, "u_src"),
-                SRC_W as f32,
-                SRC_H as f32,
-            );
+            u_src = crate::gl::uniform_location(prog, "u_src");
+            gl::Uniform2f(u_src, SRC_W as f32, SRC_H as f32);
             gl::Uniform2f(
                 crate::gl::uniform_location(prog, "u_target"),
                 OUT_W as f32,
@@ -84,6 +81,8 @@ impl GamePass {
         Ok(GamePass {
             prog,
             game,
+            size: (SRC_W, SRC_H),
+            u_src,
             at: 0,
             held: 0,
             blend: FrameBlend::Off,
@@ -224,8 +223,31 @@ impl GamePass {
         self.src = rect;
     }
 
+    pub fn source_size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// Reallocates the game and ghost textures for frames of `w` x `h`. Blending reads the
+    /// previous frame, and after a resize there is none.
+    pub fn set_source_size(&mut self, w: u32, h: u32) {
+        if (w, h) == self.size {
+            return;
+        }
+        unsafe { gl::DeleteTextures(2, self.game.as_ptr()) };
+        self.game = game_textures(w, h);
+        self.ghost.resize(w, h);
+        self.size = (w, h);
+        self.at = 0;
+        self.held = 0;
+        unsafe {
+            gl::UseProgram(self.prog);
+            gl::Uniform2f(self.u_src, w as f32, h as f32);
+        }
+    }
+
     pub fn upload(&mut self, xrgb8888: &[u8], quad: &Quad) {
-        if xrgb8888.len() < (SRC_W * SRC_H * 4) as usize {
+        let (w, h) = self.size;
+        if xrgb8888.len() < (w * h * 4) as usize {
             return;
         }
         let last = self.game[self.at];
@@ -240,8 +262,8 @@ impl GamePass {
                 0,
                 0,
                 0,
-                SRC_W as i32,
-                SRC_H as i32,
+                w as i32,
+                h as i32,
                 gl::BGRA,
                 gl::UNSIGNED_BYTE,
                 xrgb8888.as_ptr() as *const std::ffi::c_void,
@@ -257,7 +279,7 @@ impl GamePass {
     pub fn draw(&self, quad: &Quad) {
         let src = match self.effect {
             ScreenEffect::Grid if self.layout == FULL => {
-                whole_scale_source(self.src, self.fbo_scale)
+                whole_scale_source(self.src, self.fbo_scale, self.size)
             }
             _ => self.src,
         };
@@ -318,9 +340,13 @@ fn placed_in(frame: (f32, f32, f32, f32), layout: [f32; 4]) -> (f32, f32, f32, f
     (lx + x * sx, ly + y * sy, w * sx, h * sy)
 }
 
-fn whole_scale_source(src: [f32; 4], fbo: [f32; 2]) -> [f32; 4] {
-    let (x, w) = whole_scale(src[0], src[2], SRC_W as f32, OUT_W as f32 * fbo[0]);
-    let (y, h) = whole_scale(src[1], src[3], SRC_H as f32, OUT_H as f32 * fbo[1]);
+fn game_textures(w: u32, h: u32) -> [gl::types::GLuint; 2] {
+    [0, 1].map(|_| crate::gl::texture(w, h, gl::NEAREST, gl::CLAMP_TO_EDGE, gl::BGRA, None))
+}
+
+fn whole_scale_source(src: [f32; 4], fbo: [f32; 2], size: (u32, u32)) -> [f32; 4] {
+    let (x, w) = whole_scale(src[0], src[2], size.0 as f32, OUT_W as f32 * fbo[0]);
+    let (y, h) = whole_scale(src[1], src[3], size.1 as f32, OUT_H as f32 * fbo[1]);
     [x, y, w, h]
 }
 

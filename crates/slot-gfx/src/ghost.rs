@@ -38,28 +38,14 @@ pub(crate) struct Ghost {
     fbo: [gl::types::GLuint; 2],
     shown: usize,
     primed: bool,
+    size: (u32, u32),
 }
 
 impl Ghost {
     pub fn new() -> Result<Self, crate::surface::GfxError> {
         let prog = crate::shaders::program(crate::shaders::BLIT_VERT, crate::shaders::GHOST_FRAG)?;
-        let tex = [0, 1].map(|_| {
-            crate::gl::texture(SRC_W, SRC_H, gl::NEAREST, gl::CLAMP_TO_EDGE, gl::RGBA, None)
-        });
-        let mut fbo = [0; 2];
+        let (tex, fbo) = targets(SRC_W, SRC_H);
         unsafe {
-            gl::GenFramebuffers(2, fbo.as_mut_ptr());
-            for (f, t) in fbo.iter().zip(tex) {
-                gl::BindFramebuffer(gl::FRAMEBUFFER, *f);
-                gl::FramebufferTexture2D(
-                    gl::FRAMEBUFFER,
-                    gl::COLOR_ATTACHMENT0,
-                    gl::TEXTURE_2D,
-                    t,
-                    0,
-                );
-            }
-            gl::BindFramebuffer(gl::FRAMEBUFFER, 0);
             gl::UseProgram(prog);
             gl::Uniform1i(crate::gl::uniform_location(prog, "u_tex"), 0);
             gl::Uniform1i(crate::gl::uniform_location(prog, "u_prev"), 1);
@@ -79,7 +65,19 @@ impl Ghost {
             fbo,
             shown: 0,
             primed: false,
+            size: (SRC_W, SRC_H),
         })
+    }
+
+    pub fn resize(&mut self, w: u32, h: u32) {
+        unsafe {
+            gl::DeleteFramebuffers(2, self.fbo.as_ptr());
+            gl::DeleteTextures(2, self.tex.as_ptr());
+        }
+        (self.tex, self.fbo) = targets(w, h);
+        self.size = (w, h);
+        self.shown = 0;
+        self.primed = false;
     }
 
     pub fn reset(&mut self) {
@@ -109,7 +107,7 @@ impl Ghost {
             gl::GetIntegerv(gl::FRAMEBUFFER_BINDING, &mut fb);
             gl::GetIntegerv(gl::VIEWPORT, view.as_mut_ptr());
             gl::BindFramebuffer(gl::FRAMEBUFFER, self.fbo[next]);
-            gl::Viewport(0, 0, SRC_W as i32, SRC_H as i32);
+            gl::Viewport(0, 0, self.size.0 as i32, self.size.1 as i32);
             gl::UseProgram(self.prog);
             gl::Uniform2f(self.u_keep, keep[0], keep[1]);
             gl::ActiveTexture(gl::TEXTURE1);
@@ -127,6 +125,23 @@ impl Ghost {
     pub fn texture(&self) -> Option<gl::types::GLuint> {
         self.primed.then_some(self.tex[self.shown])
     }
+}
+
+fn targets(w: u32, h: u32) -> ([gl::types::GLuint; 2], [gl::types::GLuint; 2]) {
+    let tex =
+        [0, 1].map(|_| crate::gl::texture(w, h, gl::NEAREST, gl::CLAMP_TO_EDGE, gl::RGBA, None));
+    let mut fbo = [0; 2];
+    unsafe {
+        let mut bound = 0;
+        gl::GetIntegerv(gl::FRAMEBUFFER_BINDING, &mut bound);
+        gl::GenFramebuffers(2, fbo.as_mut_ptr());
+        for (f, t) in fbo.iter().zip(tex) {
+            gl::BindFramebuffer(gl::FRAMEBUFFER, *f);
+            gl::FramebufferTexture2D(gl::FRAMEBUFFER, gl::COLOR_ATTACHMENT0, gl::TEXTURE_2D, t, 0);
+        }
+        gl::BindFramebuffer(gl::FRAMEBUFFER, bound as gl::types::GLuint);
+    }
+    (tex, fbo)
 }
 
 impl Drop for Ghost {
