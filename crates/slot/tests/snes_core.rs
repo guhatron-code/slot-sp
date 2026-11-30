@@ -146,3 +146,64 @@ fn a_superfx_game_runs_with_picture_sound_and_states() {
         1800,
     );
 }
+
+#[test]
+fn snes9x_is_told_its_options_and_every_one_is_a_real_choice() {
+    let _g = common::core_lock();
+    let dylib = host_core();
+    if !dylib.exists() {
+        eprintln!("no host Snes9x in vendor/, skipping");
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let core = slot::core::open_snes9x(&dylib, d.path()).expect("open Snes9x");
+    assert_eq!(core.option("snes9x_hires_blend").as_deref(), Some("merge"));
+    let declared = core.declared_options();
+    assert!(
+        declared
+            .get("snes9x_hires_blend")
+            .is_some_and(|values| values.iter().any(|v| v == "merge")),
+        "Snes9x does not offer snes9x_hires_blend=merge: {:?}",
+        declared.get("snes9x_hires_blend")
+    );
+    assert!(
+        !declared.contains_key("snes9x_frameskip"),
+        "the pinned Snes9x grew a frameskip option: tell it auto"
+    );
+}
+
+const YOSHI: &str = "Super Mario World 2 - Yoshi's Island (USA) (Rev 1).sfc";
+
+#[test]
+fn a_snes_battery_save_carries_into_a_fresh_core() {
+    let _g = common::core_lock();
+    let dylib = host_core();
+    let rom = card_rom(YOSHI);
+    if !dylib.exists() || !rom.exists() {
+        eprintln!("no host Snes9x or no Yoshi's Island on the card, skipping");
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let mut written = {
+        let mut opened = open_with(&dylib, d.path());
+        opened.core.load(&rom).expect("Snes9x refused the cart");
+        opened.core.run_frame(ButtonMask::default());
+        let sram = opened
+            .core
+            .save_ram()
+            .expect("Yoshi's Island has no battery save");
+        assert!(!sram.is_empty(), "the battery save is empty");
+        sram
+    };
+    let at = written.len() / 2;
+    written[at] ^= 0x5a;
+    let mut opened = open_with(&dylib, d.path());
+    opened.core.load(&rom).expect("Snes9x refused the cart");
+    opened
+        .core
+        .load_save_ram(&written)
+        .expect("the battery save would not load");
+    let read = opened.core.save_ram().expect("the battery save went away");
+    assert_eq!(read.len(), written.len());
+    assert_eq!(read[at], written[at], "the changed byte did not come back");
+}

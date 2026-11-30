@@ -260,10 +260,11 @@ tasks:
         echo "fetched {{.SNES9X_HOST}}"
 
   core:update:
-    desc: Rebuild mGBA and re-fetch gpSP and Gambatte for this host even if they are already vendored
+    desc: Rebuild mGBA and re-fetch gpSP, Gambatte and Snes9x for this host even if they are already vendored
     cmds:
-      - rm -f {{.CORE}} {{.CORE}}.meta {{.GPSP_HOST}} {{.GAMBATTE_HOST}}
+      - rm -f {{.CORE}} {{.CORE}}.meta {{.GPSP_HOST}} {{.GAMBATTE_HOST}} {{.SNES9X_HOST}}
       - task: core
+      - task: core:snes9x:host
 
   icons:
     desc: Re-fetch the nerd font symbols used by the HUD

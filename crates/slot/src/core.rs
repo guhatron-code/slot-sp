@@ -104,16 +104,22 @@ pub const SNES_W: u32 = 256;
 #[cfg(feature = "snes")]
 pub const SNES_H: u32 = 224;
 
+/// Snes9x from one dylib, told its options before it loads, drawing into a 256x224 canvas and taking X and Y.
+#[cfg(feature = "snes")]
+pub fn open_snes9x(dylib: &Path, root: &Path) -> Result<LibretroCore, slot_retro::CoreError> {
+    let (bios, saves) = (root::bios_dir(root), root::saves_dir(root));
+    LibretroCore::open_preset(dylib, &bios, &saves, init_options(Core::Snes9x))
+        .map(|core| core.with_canvas(SNES_W, SNES_H).with_xy(true))
+}
+
 #[cfg(feature = "snes")]
 fn open_snes(root: &Path, paths: &[PathBuf]) -> Opened {
-    let bios = root::bios_dir(root);
-    let saves = root::saves_dir(root);
     for path in paths.iter().filter(|p| p.exists()) {
-        match LibretroCore::open_preset(path, &bios, &saves, init_options(Core::Snes9x)) {
+        match open_snes9x(path, root) {
             Ok(opened) => {
                 eprintln!("slot: core {}", path.display());
                 return Opened {
-                    core: Box::new(opened.with_canvas(SNES_W, SNES_H).with_xy(true)),
+                    core: Box::new(opened),
                     named: true,
                 };
             }
@@ -332,6 +338,11 @@ fn init_options(core: Core) -> &'static [(&'static str, &'static str)] {
             ("gambatte_gb_bootloader", "enabled"),
             ("gambatte_rumble_level", "10"),
         ],
+        // The pinned Snes9x has no frameskip option: it skips drawing through the frontend's
+        // audio/video-enable answer instead. Merge halves a 512-wide hi-res frame to 256 by averaging
+        // pixel pairs, so the transparency hi-res games fake survives the 256x224 canvas.
+        #[cfg(feature = "snes")]
+        Core::Snes9x => &[("snes9x_hires_blend", "merge")],
         _ => &[],
     }
 }
