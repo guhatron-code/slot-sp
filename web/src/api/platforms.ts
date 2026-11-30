@@ -7,12 +7,21 @@ export const PLATFORM_NAMES: Record<string, string> = {
   GBAV: 'Game Boy Advance Video',
   GB: 'Game Boy',
   GBC: 'Game Boy Color',
+  SNES: 'Super Nintendo',
 }
 
 export const HOME_TAGS = ['GB', 'GBC', 'GBA'] as const
 
 export const VIDEO_TAG = 'GBAV'
 export const VIDEO_HOME = 'GBA'
+
+// The dashboard's cards: the three stock ones always, in their order, then any other folder the server lists
+// (a SNES build lists SNES). The video folder lives under GBA, so it never gets a card of its own.
+export function homeTags(served: readonly string[]): string[] {
+  const home: readonly string[] = HOME_TAGS
+  const extra = served.filter((tag, i) => tag !== VIDEO_TAG && !home.includes(tag) && served.indexOf(tag) === i)
+  return [...home, ...extra]
+}
 
 export function platformRoute(tag: string, query: LocationQueryRaw = {}) {
   return tag === VIDEO_TAG

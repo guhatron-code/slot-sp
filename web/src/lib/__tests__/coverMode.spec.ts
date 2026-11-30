@@ -11,6 +11,10 @@ describe('cart shape', () => {
     expect(cartAspect('GB')).toBeCloseTo(312 / 337, 6)
     expect(cartAspect('GBC')).toBeCloseTo(312 / 337, 6)
   })
+
+  it('is 268 by 212 for the SNES folder', () => {
+    expect(cartAspect('SNES')).toBeCloseTo(268 / 212, 6)
+  })
 })
 
 describe('pageSizeFor', () => {

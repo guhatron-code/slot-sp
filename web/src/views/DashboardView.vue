@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { HOME_TAGS, platformIcon, platformName } from '@/api/platforms'
+import { HOME_TAGS, homeTags, platformIcon, platformName } from '@/api/platforms'
+import { getTags } from '@/api/client'
 import { Wallpaper, Power } from 'lucide-vue-next'
 import ToolsTab from '@/components/tools/ToolsTab.vue'
 
@@ -20,6 +21,16 @@ watch(() => props.tab, t => {
   if (t && !VALID_TABS.includes(t)) router.replace('/dashboard/games')
 }, { immediate: true })
 
+const shownTags = ref<string[]>([...HOME_TAGS])
+onMounted(async () => {
+  try {
+    shownTags.value = homeTags(await getTags())
+  } catch {
+    // Keep the stock cards when the tag list cannot be read.
+  }
+})
+const gridCols = computed(() => (shownTags.value.length === 4 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'))
+
 function openPlatform(tag: string) {
   router.push({ name: 'platform', params: { tag } })
 }
@@ -34,9 +45,9 @@ const cardClass = 'text-left cursor-pointer rounded-xl border border-border bg-c
 <template>
   <div class="mx-auto max-w-[1600px] p-6 pb-0 space-y-6 min-h-[calc(100vh-61px)] flex flex-col">
     <template v-if="activeTab === 'content'">
-      <div class="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-4 content-start">
+      <div :class="['flex-1 grid grid-cols-1 gap-4 content-start', gridCols]">
         <button
-          v-for="tag in HOME_TAGS"
+          v-for="tag in shownTags"
           :key="tag"
           type="button"
           :class="[cardClass, 'flex flex-col items-center gap-5 px-6 py-8 sm:py-14']"

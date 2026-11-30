@@ -1,8 +1,11 @@
 const GBA_CART = 360 / 212
 const GB_CART = 312 / 337
+const SNES_CART = 268 / 212
 
 export function cartAspect(tag: string): number {
-  return tag === 'GB' || tag === 'GBC' ? GB_CART : GBA_CART
+  if (tag === 'GB' || tag === 'GBC') return GB_CART
+  if (tag === 'SNES') return SNES_CART
+  return GBA_CART
 }
 
 export const MIN_PAGE_SIZE = 20
