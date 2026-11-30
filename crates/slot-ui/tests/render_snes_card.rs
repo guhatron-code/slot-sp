@@ -149,3 +149,35 @@ fn the_snes_slot_mouth_hugs_the_seated_cart() {
         }
     }
 }
+
+#[test]
+fn a_receding_snes_cart_is_not_backed_by_the_gba_shadow() {
+    use slot_ui::{Canvas, Draw, Shelf, TexId};
+    let backed = |platform: Platform| {
+        let carts = ["Kart", "Zelda", "Metroid"]
+            .map(|t| Cart {
+                platform,
+                ..snes_cart_of(t)
+            })
+            .to_vec();
+        let mut s = Shelf::new(carts);
+        for _ in 0..600 {
+            s.update(1.0 / 60.0);
+        }
+        s.set_faces((0..3).map(|i| TexId::from_raw(20 + i)).collect());
+        let gba = TexId::from_raw(98);
+        s.set_shadow(gba);
+        let mut out = Vec::new();
+        s.draw_row(Canvas::FRAMED, None, 0.0, 0.3, 1.0, &mut out);
+        out.iter()
+            .any(|d| matches!(*d, Draw::Tex { tex, .. } if tex == gba))
+    };
+    assert!(
+        backed(Platform::Gba),
+        "control: a receding GBA row is backed"
+    );
+    assert!(
+        !backed(Platform::Snes),
+        "the GBA silhouette was stretched under a SNES cart"
+    );
+}

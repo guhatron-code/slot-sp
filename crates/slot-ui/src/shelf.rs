@@ -724,7 +724,7 @@ impl Shelf {
                 turn_about(&mut out[start..], centre, deg);
                 continue;
             }
-            if alpha < 1.0 && !is_ds(cart.platform) {
+            if alpha < 1.0 && !has_own_shape(cart.platform) {
                 let backing = match self.shell(i) {
                     None => self.shadow,
                     Some(GbShell::Notched) => self.gb_shadow,
@@ -816,14 +816,17 @@ fn recede_alpha(face_alpha: f32) -> f32 {
     (face_alpha / SIDE_ALPHA).clamp(0.0, 1.0)
 }
 
-fn is_ds(platform: slot_store::Platform) -> bool {
+/// Whether the platform's cart has its own outline, which the GBA-shaped shadow backing would
+/// not fit.
+fn has_own_shape(platform: slot_store::Platform) -> bool {
     #[cfg(feature = "nds")]
-    {
-        platform == slot_store::Platform::Nds
+    if platform == slot_store::Platform::Nds {
+        return true;
     }
-    #[cfg(not(feature = "nds"))]
-    {
-        let _ = platform;
-        false
+    #[cfg(feature = "snes")]
+    if platform == slot_store::Platform::Snes {
+        return true;
     }
+    let _ = platform;
+    false
 }
