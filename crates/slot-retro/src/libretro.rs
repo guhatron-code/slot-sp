@@ -24,6 +24,7 @@ enum PixelFormat {
 
 struct Host {
     video: Vec<u8>,
+    canvas: (u32, u32),
     format: PixelFormat,
     audio: Vec<i16>,
     inputs: [u16; 2],
@@ -318,23 +319,43 @@ unsafe extern "C" fn video_refresh(
         return;
     }
     with_host(|h| {
-        let cols = width.min(GBA_W) as usize;
-        let rows = height.min(GBA_H) as usize;
-        let ox = (GBA_W as usize - cols) / 2;
-        let oy = (GBA_H as usize - rows) / 2;
-        if cols != GBA_W as usize || rows != GBA_H as usize {
+        let (cw, ch) = (h.canvas.0 as usize, h.canvas.1 as usize);
+        let (width, height) = (width as usize, height as usize);
+        let fx = (width / cw).max(1);
+        let fy = (height / ch).max(1);
+        let (shown_w, shown_h) = (width / fx, height / fy);
+        let cols = shown_w.min(cw);
+        let rows = shown_h.min(ch);
+        let ox = (cw - cols) / 2;
+        let oy = (ch - rows) / 2;
+        let sx = (shown_w - cols) / 2;
+        let sy = (shown_h - rows) / 2;
+        if cols != cw || rows != ch {
             h.video.fill(0);
         }
         for y in 0..rows {
-            let src = (data as *const u8).add(y * pitch);
-            let row = ((y + oy) * GBA_W as usize + ox) * 4;
+            let src = (data as *const u8).add((y + sy) * fy * pitch);
+            let row = ((y + oy) * cw + ox) * 4;
             match h.format {
+                PixelFormat::Xrgb8888 if fx == 1 => {
+                    ptr::copy_nonoverlapping(
+                        src.add(sx * 4),
+                        h.video.as_mut_ptr().add(row),
+                        cols * 4,
+                    );
+                }
                 PixelFormat::Xrgb8888 => {
-                    ptr::copy_nonoverlapping(src, h.video.as_mut_ptr().add(row), cols * 4);
+                    for x in 0..cols {
+                        ptr::copy_nonoverlapping(
+                            src.add((x + sx) * fx * 4),
+                            h.video.as_mut_ptr().add(row + x * 4),
+                            4,
+                        );
+                    }
                 }
                 PixelFormat::Rgb565 => {
                     for x in 0..cols {
-                        let p = ptr::read_unaligned((src as *const u16).add(x));
+                        let p = ptr::read_unaligned((src as *const u16).add((x + sx) * fx));
                         let r = ((p >> 11) & 0x1f) as u8;
                         let g = ((p >> 5) & 0x3f) as u8;
                         let b = (p & 0x1f) as u8;
@@ -391,6 +412,7 @@ pub struct LibretroCore {
     av: AvInfo,
     loaded: bool,
     state_size: Option<(usize, usize)>,
+    xy: bool,
     _lib: Library,
 }
 
@@ -420,6 +442,18 @@ impl LibretroCore {
         }
         Self::open_inner(dylib, system_dir, save_dir, preset)
             .inspect_err(|_| LIVE.store(false, Ordering::SeqCst))
+    }
+
+    pub fn with_canvas(mut self, w: u32, h: u32) -> Self {
+        assert!(w > 0 && h > 0, "a {w}x{h} canvas holds no picture");
+        self.host.canvas = (w, h);
+        self.host.video = vec![0; w as usize * h as usize * 4];
+        self
+    }
+
+    pub fn with_xy(mut self, pass: bool) -> Self {
+        self.xy = pass;
+        self
     }
 
     pub fn reported_system_dir(&self) -> String {
@@ -485,6 +519,7 @@ impl LibretroCore {
         }
         let mut host = Box::new(Host {
             video: vec![0; VIDEO_BYTES],
+            canvas: (GBA_W, GBA_H),
             format: PixelFormat::Xrgb8888,
             audio: Vec::new(),
             inputs: [0; 2],
@@ -524,6 +559,7 @@ impl LibretroCore {
             },
             loaded: false,
             state_size: None,
+            xy: false,
             _lib: lib,
         })
     }
@@ -641,6 +677,14 @@ impl RetroCore for LibretroCore {
         unsafe { report_audio_status(skip) };
     }
 
+    fn video_size(&self) -> (u32, u32) {
+        self.host.canvas
+    }
+
+    fn takes_xy(&self) -> bool {
+        self.xy
+    }
+
     fn video_xrgb8888(&self) -> &[u8] {
         &self.host.video
     }
@@ -749,6 +793,7 @@ mod tests {
     fn host_with(options: HashMap<String, CString>, options_dirty: bool) -> Box<Host> {
         Box::new(Host {
             video: vec![0; VIDEO_BYTES],
+            canvas: (GBA_W, GBA_H),
             format: PixelFormat::Xrgb8888,
             audio: Vec::new(),
             inputs: [0; 2],
@@ -1753,5 +1798,250 @@ mod tests {
             &[100u8, 50, 100 ^ 50],
             "the picture was blanked or moved where a duplicate should have kept it"
         );
+    }
+
+    fn host_with_canvas(w: u32, h: u32) -> Box<Host> {
+        let mut host = host_with(HashMap::new(), false);
+        host.canvas = (w, h);
+        host.video = vec![0; (w * h * 4) as usize];
+        host
+    }
+
+    /// Every pixel distinct up to 4096x4096: x and y in the low bytes, their high nibbles in the third.
+    fn coded(w: usize, h: usize) -> Vec<u8> {
+        let mut px = vec![0u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                let o = (y * w + x) * 4;
+                px[o] = x as u8;
+                px[o + 1] = y as u8;
+                px[o + 2] = ((x >> 8) | ((y >> 8) << 4)) as u8;
+                px[o + 3] = 0x5a;
+            }
+        }
+        px
+    }
+
+    fn pixel(buf: &[u8], w: usize, x: usize, y: usize) -> &[u8] {
+        let o = (y * w + x) * 4;
+        &buf[o..o + 4]
+    }
+
+    fn shown(w: u32, h: u32, frame: &[u8]) -> Vec<u8> {
+        unsafe {
+            video_refresh(frame.as_ptr() as *const c_void, w, h, w as usize * 4);
+            with_host(|h| h.video.clone()).unwrap()
+        }
+    }
+
+    #[test]
+    fn a_256x224_frame_fills_a_256x224_canvas() {
+        let mut host = host_with_canvas(256, 224);
+        let _active = Active::bind(&mut host);
+        let frame = gradient(256, 224);
+
+        assert_eq!(shown(256, 224, &frame), frame);
+    }
+
+    #[test]
+    fn a_512x448_frame_is_halved_on_both_axes() {
+        let mut host = host_with_canvas(256, 224);
+        let _active = Active::bind(&mut host);
+        let frame = coded(512, 448);
+        let video = shown(512, 448, &frame);
+
+        assert_eq!(video.len(), 256 * 224 * 4);
+        for (x, y) in [(0, 0), (255, 0), (0, 223), (255, 223), (128, 112)] {
+            assert_eq!(
+                pixel(&video, 256, x, y),
+                pixel(&frame, 512, 2 * x, 2 * y),
+                "canvas ({x}, {y}) is not source ({}, {})",
+                2 * x,
+                2 * y
+            );
+        }
+    }
+
+    #[test]
+    fn a_512x224_frame_is_halved_across_only() {
+        let mut host = host_with_canvas(256, 224);
+        let _active = Active::bind(&mut host);
+        let frame = coded(512, 224);
+        let video = shown(512, 224, &frame);
+
+        for (x, y) in [(0, 0), (255, 0), (0, 223), (255, 223), (128, 112)] {
+            assert_eq!(
+                pixel(&video, 256, x, y),
+                pixel(&frame, 512, 2 * x, y),
+                "canvas ({x}, {y}) is not source ({}, {y})",
+                2 * x
+            );
+        }
+    }
+
+    #[test]
+    fn a_256x239_frame_is_centre_cropped() {
+        let mut host = host_with_canvas(256, 224);
+        let _active = Active::bind(&mut host);
+        let frame = coded(256, 239);
+        let video = shown(256, 239, &frame);
+
+        let row = 256 * 4;
+        assert_eq!(
+            &video[..row],
+            &frame[7 * row..8 * row],
+            "row 0 is not source row 7"
+        );
+        assert_eq!(
+            &video[223 * row..224 * row],
+            &frame[230 * row..231 * row],
+            "row 223 is not source row 230"
+        );
+    }
+
+    #[test]
+    fn a_512x478_frame_is_halved_then_cropped() {
+        let mut host = host_with_canvas(256, 224);
+        let _active = Active::bind(&mut host);
+        let frame = coded(512, 478);
+        let video = shown(512, 478, &frame);
+
+        assert_eq!(pixel(&video, 256, 0, 0), pixel(&frame, 512, 0, 2 * 7));
+        assert_eq!(
+            pixel(&video, 256, 255, 223),
+            pixel(&frame, 512, 2 * 255, 2 * (223 + 7))
+        );
+    }
+
+    #[test]
+    fn an_rgb565_frame_converts_at_256x224() {
+        let mut host = host_with_canvas(256, 224);
+        host.format = PixelFormat::Rgb565;
+        let _active = Active::bind(&mut host);
+        let mut frame = vec![0u16; 256 * 224];
+        let mut want = vec![0u8; 256 * 224 * 4];
+        for y in 0..224 {
+            for x in 0..256 {
+                let (r, g, b) = (
+                    (x & 0x1f) as u8,
+                    (y & 0x3f) as u8,
+                    ((x >> 5) ^ y) as u8 & 0x1f,
+                );
+                frame[y * 256 + x] = (r as u16) << 11 | (g as u16) << 5 | b as u16;
+                let o = (y * 256 + x) * 4;
+                want[o] = (b << 3) | (b >> 2);
+                want[o + 1] = (g << 2) | (g >> 4);
+                want[o + 2] = (r << 3) | (r >> 2);
+            }
+        }
+        unsafe { video_refresh(frame.as_ptr() as *const c_void, 256, 224, 256 * 2) };
+
+        assert_eq!(unsafe { with_host(|h| h.video.clone()) }.unwrap(), want);
+    }
+
+    #[test]
+    fn a_size_change_mid_stream_leaves_no_stale_pixels() {
+        let mut host = host_with_canvas(256, 224);
+        let _active = Active::bind(&mut host);
+        shown(256, 224, &vec![0xffu8; 256 * 224 * 4]);
+        let video = shown(256, 200, &vec![0x80u8; 256 * 200 * 4]);
+
+        let row = 256 * 4;
+        assert!(
+            video[..12 * row].iter().all(|&b| b == 0),
+            "stale pixels above the picture"
+        );
+        assert!(
+            video[12 * row..212 * row].iter().all(|&b| b == 0x80),
+            "the picture is not rows 12..212"
+        );
+        assert!(
+            video[212 * row..].iter().all(|&b| b == 0),
+            "stale pixels below the picture"
+        );
+    }
+
+    #[cfg(unix)]
+    fn stub_core() -> LibretroCore {
+        unsafe extern "C" fn nothing() {}
+        unsafe extern "C" fn version() -> c_uint {
+            API_VERSION
+        }
+        unsafe extern "C" fn av(_: *mut SystemAvInfo) {}
+        unsafe extern "C" fn env(_: EnvironmentFn) {}
+        unsafe extern "C" fn video(_: VideoRefreshFn) {}
+        unsafe extern "C" fn sample(_: AudioSampleFn) {}
+        unsafe extern "C" fn batch(_: AudioBatchFn) {}
+        unsafe extern "C" fn poll(_: InputPollFn) {}
+        unsafe extern "C" fn state(_: InputStateFn) {}
+        unsafe extern "C" fn port(_: c_uint, _: c_uint) {}
+        unsafe extern "C" fn load(_: *const GameInfo) -> bool {
+            false
+        }
+        unsafe extern "C" fn size() -> usize {
+            0
+        }
+        unsafe extern "C" fn save(_: *mut c_void, _: usize) -> bool {
+            false
+        }
+        unsafe extern "C" fn restore(_: *const c_void, _: usize) -> bool {
+            false
+        }
+        unsafe extern "C" fn mem(_: c_uint) -> *mut c_void {
+            ptr::null_mut()
+        }
+        unsafe extern "C" fn mem_size(_: c_uint) -> usize {
+            0
+        }
+        LibretroCore {
+            api: Api {
+                init: nothing,
+                deinit: nothing,
+                api_version: version,
+                get_system_av_info: av,
+                set_environment: env,
+                set_video_refresh: video,
+                set_audio_sample: sample,
+                set_audio_sample_batch: batch,
+                set_input_poll: poll,
+                set_input_state: state,
+                set_controller_port_device: port,
+                load_game: load,
+                unload_game: nothing,
+                reset: nothing,
+                run: nothing,
+                serialize_size: size,
+                serialize: save,
+                unserialize: restore,
+                get_memory_data: mem,
+                get_memory_size: mem_size,
+            },
+            host: host_with(HashMap::new(), false),
+            rom: Vec::new(),
+            rom_path: None,
+            av: AvInfo {
+                fps: 0.0,
+                sample_rate: 0.0,
+            },
+            loaded: false,
+            state_size: None,
+            xy: false,
+            _lib: libloading::os::unix::Library::this().into(),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn xy_pass_through_is_off_unless_asked() {
+        let core = stub_core();
+        assert!(!core.takes_xy());
+        assert_eq!(core.video_size(), (240, 160));
+        assert_eq!(core.video_xrgb8888().len(), 240 * 160 * 4);
+
+        let core = core.with_xy(true).with_canvas(256, 224);
+        assert!(core.takes_xy());
+        assert_eq!(core.video_size(), (256, 224));
+        assert_eq!(core.video_xrgb8888().len(), 256 * 224 * 4);
+        assert!(core.video_xrgb8888().iter().all(|&b| b == 0));
     }
 }
