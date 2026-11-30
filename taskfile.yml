@@ -4,9 +4,11 @@ vars:
   CORE: vendor/mgba_libretro.dylib
   GPSP_HOST: vendor/gpsp_libretro.dylib
   GAMBATTE_HOST: vendor/gambatte_libretro.dylib
+  SNES9X_HOST: vendor/snes9x_libretro.dylib
   MGBA_COMMIT: e31759b24e7a4e3899285ff720d7b573ac328ae7
   GPSP_COMMIT: 7b2dd37394e2822110cacef321e9bb291a305b77
   GAMBATTE_COMMIT: 77f2567d718b8973d02caa2daa8dce4953faf811
+  SNES9X_COMMIT: 204ea1c0b851f960cbf223075eb1c25641cb483c
   DSPERATE_COMMIT: 0688b410e0fc7f373023a7b4b0eb6caf48ce5f6d
   EXFATPROGS_VERSION: 1.4.3
   EXFATPROGS_SHA256: 4b5052cba6ff9f6dcb1c63eeeac328620472c5b0b3caf3d38e4ada50e75469d3
@@ -213,6 +215,26 @@ tasks:
         rm -f vendor/gambatte-host.zip
         file {{.GAMBATTE_HOST}} | grep -q Mach-O
         echo "fetched {{.GAMBATTE_HOST}}"
+
+  core:snes9x:host:
+    desc: Fetch the host Snes9x core from the libretro buildbot
+    status:
+      - test -f {{.SNES9X_HOST}}
+    cmds:
+      - |
+        set -euo pipefail
+        case "$(uname -m)" in
+          arm64)  arch=arm64 ;;
+          x86_64) arch=x86_64 ;;
+          *) echo "unsupported arch $(uname -m)" >&2; exit 1 ;;
+        esac
+        mkdir -p vendor
+        curl -fsSL -o vendor/snes9x-host.zip \
+          "https://buildbot.libretro.com/nightly/apple/osx/${arch}/latest/snes9x_libretro.dylib.zip"
+        unzip -o -q vendor/snes9x-host.zip -d vendor
+        rm -f vendor/snes9x-host.zip
+        file {{.SNES9X_HOST}} | grep -q Mach-O
+        echo "fetched {{.SNES9X_HOST}}"
 
   core:update:
     desc: Rebuild mGBA and re-fetch gpSP and Gambatte for this host even if they are already vendored
@@ -492,6 +514,43 @@ tasks:
         rm -f vendor/gambatte_libretro.so vendor/gambatte_libretro.so.meta vendor/gambatte-src.tar.gz
         vendor/gambatte-src.sha vendor/gambatte-src.meta
       - task: core:gambatte
+
+  core:snes9x:
+    desc: >-
+      Build the aarch64 linux Snes9x core from its pinned source archive, for the personal
+      SNES build
+    status:
+      - test -f vendor/snes9x_libretro.so
+      - test -f vendor/snes9x-src.tar.gz
+      - test "$(cat vendor/snes9x-src.sha 2>/dev/null)" = "{{.SNES9X_COMMIT}}"
+      - test "$(cat vendor/snes9x_libretro.so.meta 2>/dev/null)" = "$(sh cores/snes9x/build.sh stamp {{.SNES9X_COMMIT}})"
+      - test "$(cat vendor/snes9x-src.meta 2>/dev/null)" = "$(sh cores/snes9x/build.sh stamp {{.SNES9X_COMMIT}})"
+    cmds:
+      - |
+        set -euo pipefail
+        mkdir -p vendor
+        rm -f vendor/snes9x_libretro.so vendor/snes9x_libretro.so.meta \
+              vendor/snes9x-src.tar.gz vendor/snes9x-src.sha vendor/snes9x-src.meta
+        curl -fsSL -o vendor/snes9x-src.tar.gz \
+          "https://github.com/libretro/snes9x/archive/{{.SNES9X_COMMIT}}.tar.gz"
+        tar -tzf vendor/snes9x-src.tar.gz | grep "^snes9x-{{.SNES9X_COMMIT}}/libretro/Makefile$" > /dev/null
+      - task: device:sh
+        vars:
+          CMD: >-
+            sh cores/snes9x/build.sh build {{.SNES9X_COMMIT}} vendor/snes9x-src.tar.gz
+            target-device/snes9x vendor/snes9x_libretro.so
+      - file vendor/snes9x_libretro.so | grep -q aarch64
+      - echo "{{.SNES9X_COMMIT}}" > vendor/snes9x-src.sha
+      - cp vendor/snes9x_libretro.so.meta vendor/snes9x-src.meta
+      - 'echo "built vendor/snes9x_libretro.so from vendor/snes9x-src.tar.gz @ {{.SNES9X_COMMIT}}"'
+
+  core:snes9x:update:
+    desc: Refetch Snes9x's source archive and rebuild the core from it, even if the set is current
+    cmds:
+      - >-
+        rm -f vendor/snes9x_libretro.so vendor/snes9x_libretro.so.meta vendor/snes9x-src.tar.gz
+        vendor/snes9x-src.sha vendor/snes9x-src.meta
+      - task: core:snes9x
 
   core:gpsp:test:
     desc: Prove gpSP's Advance Wars session-flip patch still fixes what it was written for

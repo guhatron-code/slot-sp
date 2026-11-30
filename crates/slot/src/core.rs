@@ -63,11 +63,7 @@ pub fn open_core(
     }
     #[cfg(feature = "snes")]
     if core == Core::Snes9x {
-        report_missing(core, &paths);
-        return Opened {
-            core: Box::new(MockCore::with_size(256, 224)),
-            named: false,
-        };
+        return open_snes(root, &paths);
     }
     match open_named(root, core, platform, serial, colour, palette, link, &paths) {
         Some(core) => Opened { core, named: true },
@@ -99,6 +95,34 @@ fn open_ds(root: &Path, paths: &[PathBuf]) -> Opened {
     report_missing(Core::Dsperate, paths);
     Opened {
         core: Box::new(MockCore::with_size(slot_retro::DS_W, slot_retro::DS_H)),
+        named: false,
+    }
+}
+
+#[cfg(feature = "snes")]
+pub const SNES_W: u32 = 256;
+#[cfg(feature = "snes")]
+pub const SNES_H: u32 = 224;
+
+#[cfg(feature = "snes")]
+fn open_snes(root: &Path, paths: &[PathBuf]) -> Opened {
+    let bios = root::bios_dir(root);
+    let saves = root::saves_dir(root);
+    for path in paths.iter().filter(|p| p.exists()) {
+        match LibretroCore::open_preset(path, &bios, &saves, init_options(Core::Snes9x)) {
+            Ok(opened) => {
+                eprintln!("slot: core {}", path.display());
+                return Opened {
+                    core: Box::new(opened.with_canvas(SNES_W, SNES_H).with_xy(true)),
+                    named: true,
+                };
+            }
+            Err(e) => eprintln!("slot: {}: {e}", path.display()),
+        }
+    }
+    report_missing(Core::Snes9x, paths);
+    Opened {
+        core: Box::new(MockCore::with_size(SNES_W, SNES_H)),
         named: false,
     }
 }
