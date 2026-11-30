@@ -78,8 +78,6 @@ fn the_quick_menu_hides_what_snes_does_not_have() {
         QuickRow::Bezel,
         QuickRow::Stretch,
         QuickRow::Overlay,
-        QuickRow::GameL,
-        QuickRow::GameR,
     ] {
         assert!(
             hidden.contains(&row),
@@ -90,6 +88,8 @@ fn the_quick_menu_hides_what_snes_does_not_have() {
         QuickRow::FastForward,
         QuickRow::FastForwardSound,
         QuickRow::Scale,
+        QuickRow::GameL,
+        QuickRow::GameR,
     ] {
         assert!(!hidden.contains(&row), "{row:?} is hidden in a SNES game");
     }

@@ -2729,7 +2729,12 @@ impl App {
         if self.single_cart() {
             hidden.push(QuickRow::ExitGame);
         }
-        if self.playing_platform().hardware() != Platform::Gba {
+        #[cfg(feature = "snes")]
+        let own_shoulders =
+            self.playing_platform().hardware() == Platform::Gba || self.snes_buttons();
+        #[cfg(not(feature = "snes"))]
+        let own_shoulders = self.playing_platform().hardware() == Platform::Gba;
+        if !own_shoulders {
             hidden.extend([QuickRow::GameL, QuickRow::GameR]);
         }
         #[cfg(feature = "nds")]
@@ -4450,6 +4455,30 @@ impl App {
 
     pub fn controls(&self) -> Controls {
         self.controls
+    }
+
+    /// What the held buttons press in the game now playing.
+    pub fn pad_mask(&self, pad: &crate::input::Pad) -> slot_retro::ButtonMask {
+        #[cfg(feature = "snes")]
+        if self.snes_buttons() {
+            return pad.snes_mask(&self.controls);
+        }
+        pad.mask(&self.controls)
+    }
+
+    /// A SNES game has X, Y, L and R of its own: the turbo rows bind X and Y there.
+    #[cfg(feature = "snes")]
+    fn snes_buttons(&self) -> bool {
+        self.playing_platform() == Platform::Snes
+    }
+
+    /// The name a row goes by in the in-game menu of the game now playing.
+    pub fn in_game_label(&self, row: QuickRow) -> &'static str {
+        #[cfg(feature = "snes")]
+        if self.snes_buttons() {
+            return row.snes_label();
+        }
+        row.label()
     }
 
     pub fn shortcuts(&self) -> ShortcutKeys {
@@ -8607,6 +8636,8 @@ impl App {
                     gb_overlay: self.quick_overlay_faces[overlay_slot(Platform::Gb)],
                     gbc_overlay: self.quick_overlay_faces[overlay_slot(Platform::Gbc)],
                     overlay: None,
+                    #[cfg(feature = "snes")]
+                    snes_buttons: false,
                     over_game: false,
                     footer_top: self.canvas().h,
                     canvas: self.canvas(),
@@ -8829,6 +8860,8 @@ impl App {
                 gb_overlay: None,
                 gbc_overlay: None,
                 overlay: self.quick_overlay_faces[overlay_slot(self.playing_platform())],
+                #[cfg(feature = "snes")]
+                snes_buttons: self.snes_buttons(),
                 over_game: true,
                 footer_top: self.canvas().h - MOUTH_H + self.menu_footer_offset(),
                 canvas: self.canvas(),

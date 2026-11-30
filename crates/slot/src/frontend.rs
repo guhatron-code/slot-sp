@@ -1716,6 +1716,21 @@ struct UiFaces {
     update_legends: [UndoFace; 3],
 }
 
+/// One label face pair per row of [`QuickRow::ALL`], and in a SNES build the SNES names of the renamed rows
+/// after them.
+fn quick_labels() -> Vec<[UndoFace; 2]> {
+    let labels = QuickRow::ALL
+        .iter()
+        .map(|r| [false, true].map(|lit| quick_label_face(*r, lit)));
+    #[cfg(feature = "snes")]
+    let labels = labels.chain(
+        QuickRow::SNES_RENAMED
+            .iter()
+            .map(|r| [false, true].map(|lit| slot_ui::quick_snes_label_face(*r, lit))),
+    );
+    labels.collect()
+}
+
 impl UiFaces {
     fn build() -> Self {
         UiFaces {
@@ -1739,10 +1754,7 @@ impl UiFaces {
                     })
                 })
                 .collect(),
-            quick_labels: QuickRow::ALL
-                .iter()
-                .map(|r| [false, true].map(|lit| quick_label_face(*r, lit)))
-                .collect(),
+            quick_labels: quick_labels(),
             quick_pointer: quick_pointer_face(),
             quick_values: QuickValue::ALL
                 .iter()

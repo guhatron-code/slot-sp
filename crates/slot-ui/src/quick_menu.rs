@@ -905,6 +905,20 @@ impl QuickRow {
         )
     }
 
+    /// The rows a SNES game names after its own buttons: the turbo rows bind its X and Y.
+    #[cfg(feature = "snes")]
+    pub const SNES_RENAMED: [QuickRow; 2] = [QuickRow::GameTurboA, QuickRow::GameTurboB];
+
+    /// The label a row carries while a SNES game is playing.
+    #[cfg(feature = "snes")]
+    pub fn snes_label(self) -> &'static str {
+        match self {
+            QuickRow::GameTurboA => "X Button",
+            QuickRow::GameTurboB => "Y Button",
+            _ => self.label(),
+        }
+    }
+
     pub fn game_button(self) -> Option<GameButton> {
         Some(match self {
             QuickRow::GameUp => GameButton::Up,
@@ -1255,6 +1269,12 @@ const WARNING_GAP: u32 = 10;
 
 pub fn quick_label_face(row: QuickRow, lit: bool) -> UndoFace {
     quick_text_face(row.label(), if lit { MENU_INK } else { DIM_INK })
+}
+
+/// A row's label face under the name a SNES game gives it.
+#[cfg(feature = "snes")]
+pub fn quick_snes_label_face(row: QuickRow, lit: bool) -> UndoFace {
+    quick_text_face(row.snes_label(), if lit { MENU_INK } else { DIM_INK })
 }
 
 fn cap_centre(label: &fontdue::Font, h: u32) -> f32 {
@@ -1749,6 +1769,10 @@ pub struct QuickMenu<'a> {
     pub gb_overlay: Option<[(TexId, u32, u32); 2]>,
     pub gbc_overlay: Option<[(TexId, u32, u32); 2]>,
     pub overlay: Option<[(TexId, u32, u32); 2]>,
+    /// A SNES game is playing: the turbo rows show the labels [`QuickRow::SNES_RENAMED`] faces carry, which
+    /// sit after one face per row of [`QuickRow::ALL`] in [`QuickMenuFaces::labels`].
+    #[cfg(feature = "snes")]
+    pub snes_buttons: bool,
     pub bound: Option<&'a [Option<FacePair>]>,
     pub description: Option<(TexId, u32, u32)>,
     pub over_game: bool,
@@ -1758,6 +1782,22 @@ pub struct QuickMenu<'a> {
 }
 
 impl QuickMenu<'_> {
+    fn label_faces<'f>(
+        &self,
+        faces: &'f QuickMenuFaces,
+        row: QuickRow,
+    ) -> Option<&'f [(TexId, u32, u32); 2]> {
+        #[cfg(feature = "snes")]
+        if self.snes_buttons {
+            if let Some(k) = QuickRow::SNES_RENAMED.iter().position(|r| *r == row) {
+                if let Some(l) = faces.labels.get(QuickRow::ALL.len() + k) {
+                    return Some(l);
+                }
+            }
+        }
+        faces.labels.get(row.index())
+    }
+
     pub fn draw(&self, out: &mut Vec<Draw>) {
         match (self.over_game, self.row.page() == QuickRow::PLAY_SCREEN) {
             (false, _) => draw_menu_ground(self.canvas, self.ground, out),
@@ -1784,7 +1824,7 @@ impl QuickMenu<'_> {
             .row
             .page()
             .iter()
-            .filter_map(|r| faces.labels.get(r.index()))
+            .filter_map(|r| self.label_faces(faces, *r))
             .map(|l| l[1].1)
             .max()
             .unwrap_or(0);
@@ -1794,7 +1834,7 @@ impl QuickMenu<'_> {
             let y = quick_row_top_at(self.canvas, row, self.row, self.hidden) + TYPE_DROP;
             let lit = row == self.row;
             let mut label_end = QUICK_LABEL_X;
-            if let Some(&(tex, w, h)) = faces.labels.get(row.index()).map(|l| &l[lit as usize]) {
+            if let Some(&(tex, w, h)) = self.label_faces(faces, row).map(|l| &l[lit as usize]) {
                 let x = match row.centred() {
                     true => self.canvas.centred(main_w as f32),
                     false => QUICK_LABEL_X - pad,
