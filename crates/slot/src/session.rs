@@ -42,7 +42,28 @@ pub struct Session {
     fixed_present: bool,
     sunlight_sent: Option<u8>,
     buzz_ends: Option<Instant>,
+    /// The cart the running core holds.
+    #[cfg(feature = "music")]
+    emu_cart: Option<(String, Platform)>,
+    /// A disc that was taken out while it played, and plays on behind the shelf.
+    #[cfg(feature = "music")]
+    background: Option<Background>,
 }
+
+/// A disc playing on behind the shelf.
+#[cfg(feature = "music")]
+struct Background {
+    stem: String,
+    emu: EmuHandle,
+    /// The player's keys held through a Menu chord.
+    keys: u16,
+    /// Updates since its place on the disc was last written to the card.
+    unsaved: u32,
+}
+
+/// How many updates pass between writes of a background disc's place: about ten seconds.
+#[cfg(feature = "music")]
+const BACKGROUND_SAVE_EVERY: u32 = 600;
 
 impl Session {
     pub fn boot(root: PathBuf) -> Self {
@@ -54,6 +75,10 @@ impl Session {
             app: App::boot(&root),
             root,
             emu: None,
+            #[cfg(feature = "music")]
+            emu_cart: None,
+            #[cfg(feature = "music")]
+            background: None,
             launches: 0,
             opening: None,
             sink,
@@ -315,7 +340,118 @@ impl Session {
         }
     }
 
+    /// Whether a disc is playing on behind the shelf.
+    #[cfg(feature = "music")]
+    pub fn background_disc(&self) -> Option<&str> {
+        self.background.as_ref().map(|b| b.stem.as_str())
+    }
+
+    /// The disc in the slot is sounding, so taking it out or putting it back must not break the music.
+    #[cfg(feature = "music")]
+    fn disc_sounding(&self) -> bool {
+        matches!(self.emu_cart, Some((_, Platform::Music)))
+            && self.emu.as_ref().is_some_and(|e| !e.idle())
+    }
+
+    /// Writes a background disc's place to the card, so it comes back there when it is next put in.
+    #[cfg(feature = "music")]
+    fn save_background(&mut self) {
+        let Some(bg) = &mut self.background else {
+            return;
+        };
+        bg.unsaved = 0;
+        let state = persist::Snapshot::state(&bg.emu.snapshot());
+        let written = persist::flush(
+            &self.root,
+            Platform::Music,
+            slot_store::Core::Music,
+            &bg.stem,
+            state.as_deref(),
+            None,
+        );
+        if let Err(e) = written {
+            eprintln!("slot: music: resume of {}: {e}", bg.stem);
+        }
+    }
+
+    #[cfg(feature = "music")]
+    fn stop_background(&mut self) {
+        self.save_background();
+        self.background = None;
+    }
+
+    /// Keeps a playing disc going when it leaves the slot. Returns whether the core was kept.
+    #[cfg(feature = "music")]
+    fn park_disc(&mut self) -> bool {
+        if !self.disc_sounding() {
+            return false;
+        }
+        let (Some(emu), Some((stem, _))) = (self.emu.take(), self.emu_cart.take()) else {
+            return false;
+        };
+        self.stop_background();
+        emu.set_input(slot_retro::ButtonMask(0));
+        emu.set_speed(Speed::Normal);
+        self.background = Some(Background {
+            stem,
+            emu,
+            keys: 0,
+            unsaved: 0,
+        });
+        true
+    }
+
+    /// Menu with A stops the disc behind the shelf; Menu with a shoulder skips a track.
+    #[cfg(feature = "music")]
+    fn background_keys(&mut self, action: Action) {
+        if !matches!(self.app.phase(), Phase::Shelf) {
+            return;
+        }
+        let Some(bg) = &mut self.background else {
+            return;
+        };
+        let (btn, down) = match action {
+            Action::MenuChordDown(b) => (b, true),
+            Action::MenuChordUp(b) => (b, false),
+            _ => return,
+        };
+        let bit = match btn {
+            Btn::A => slot_retro::ButtonMask::A,
+            Btn::L1 => slot_retro::ButtonMask::L,
+            Btn::R1 => slot_retro::ButtonMask::R,
+            _ => return,
+        };
+        bg.keys = if down { bg.keys | bit } else { bg.keys & !bit };
+        bg.emu.set_input(slot_retro::ButtonMask(bg.keys));
+    }
+
+    /// Looks after the disc behind the shelf: its volume, its sleep, its place on the card, and its end.
+    #[cfg(feature = "music")]
+    fn tend_background(&mut self) {
+        let dozing = self.dozing();
+        let volume = self.app.output_volume();
+        let Some(bg) = &mut self.background else {
+            self.app.set_music_strip(None);
+            return self.app.set_music_background(false);
+        };
+        bg.emu.set_volume(volume);
+        bg.emu
+            .set_speed(if dozing { Speed::Paused } else { Speed::Normal });
+        bg.unsaved += 1;
+        let (idle, due) = (bg.emu.idle(), bg.unsaved >= BACKGROUND_SAVE_EVERY);
+        if idle {
+            self.stop_background();
+        } else if due {
+            self.save_background();
+        }
+        self.app.set_music_background(self.background.is_some());
+        let said = self.background.as_ref().and_then(|b| b.emu.status());
+        self.app.set_music_strip(said.as_deref());
+    }
+
     fn act(&mut self, action: Action) {
+        #[cfg(feature = "music")]
+        self.background_keys(action);
         if trace() {
             eprintln!("slot: {action:?} in {:?}", self.app.phase());
         }
@@ -350,6 +486,8 @@ impl Session {
     }
 
     pub fn update(&mut self, dt: f32) {
+        #[cfg(feature = "music")]
+        self.tend_background();
         self.bridge_link(|app| app.update(dt));
         self.sink.hold_open(self.app.headphones());
         if let Some(emu) = &self.emu {
@@ -529,12 +667,22 @@ impl Session {
         matches!(self.app.phase(), Phase::Ejecting { .. })
     }
 
+    /// A sounding disc plays on through its own going in and coming out.
+    fn plays_through(&self) -> bool {
+        #[cfg(feature = "music")]
+        return self.disc_sounding();
+        #[cfg(not(feature = "music"))]
+        false
+    }
+
     fn sync_speed(&self) {
         if let Some(emu) = &self.emu {
             emu.set_fast_quarters(u32::from(self.app.ff_speed()));
             emu.set_ff_sound(self.app.ff_sound());
             emu.set_speed(
-                if self.inserting()
+                if (self.inserting() || self.ejecting()) && self.plays_through() {
+                    Speed::Normal
+                } else if self.inserting()
                     || self.ejecting()
                     || self.showing_polaroids()
                     || self.dozing()
@@ -563,12 +711,20 @@ impl Session {
         let stem = match self.app.phase() {
             Phase::Shelf => {
                 self.opening = None;
+                #[cfg(feature = "music")]
+                if self.park_disc() {
+                    return;
+                }
                 self.emu = None;
                 return;
             }
             Phase::Inserting { cart, .. } => cart.clone(),
             _ => return,
         };
+        #[cfg(feature = "music")]
+        if self.emu.is_none() && self.opening.is_none() {
+            self.adopt_or_stop_background(&stem);
+        }
         if self.emu.is_none() && self.opening.is_none() {
             let (_, serial) = self.app.link_mode(&stem);
             self.spawn_core(&stem, serial);
@@ -595,7 +751,44 @@ impl Session {
         }
     }
 
+    /// A cart is going in. The disc behind the shelf comes back to the slot without a break if it is the one;
+    /// otherwise it stops.
+    #[cfg(feature = "music")]
+    fn adopt_or_stop_background(&mut self, stem: &str) {
+        let same = self.background.as_ref().is_some_and(|b| b.stem == stem)
+            && self
+                .app
+                .seated_cart()
+                .is_some_and(|c| c.stem == stem && c.platform == Platform::Music);
+        if !same {
+            return self.stop_background();
+        }
+        let Some(bg) = self.background.take() else {
+            return;
+        };
+        bg.emu.set_input(slot_retro::ButtonMask(0));
+        self.app.set_core(slot_store::Core::Music);
+        self.app.set_platform(Platform::Music);
+        self.app
+            .set_video_mode(crate::video_mode::video_mode_for(&self.root, stem));
+        self.app.set_palette_live(false);
+        self.app.set_named_core(true);
+        self.app.set_resume_unread(false);
+        self.app.set_snapshot(Box::new(bg.emu.snapshot()));
+        self.emu = Some(bg.emu);
+        self.emu_cart = Some((stem.to_owned(), Platform::Music));
+        self.launches += 1;
+    }
+
     fn spawn_core(&mut self, stem: &str, serial: &'static str) {
+        #[cfg(feature = "music")]
+        {
+            self.emu_cart = self
+                .app
+                .seated_cart()
+                .filter(|c| c.stem == stem)
+                .map(|c| (c.stem.clone(), c.platform));
+        }
         let Some((rom, platform)) = self
             .app
             .seated_cart()

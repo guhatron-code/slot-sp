@@ -99,6 +99,7 @@ struct Shared {
     rewind: AtomicBool,
     rewind_fill: AtomicU8,
     idle: AtomicBool,
+    status: Mutex<Option<String>>,
     recording: AtomicBool,
     stop: AtomicBool,
     volume: AtomicU8,
@@ -204,6 +205,7 @@ impl EmuHandle {
             rewind: AtomicBool::new(false),
             rewind_fill: AtomicU8::new(0),
             idle: AtomicBool::new(true),
+            status: Mutex::new(None),
             recording: AtomicBool::new(true),
             stop: AtomicBool::new(false),
             volume: AtomicU8::new(100),
@@ -431,6 +433,15 @@ impl EmuHandle {
 
     pub fn set_rewind_recording(&self, on: bool) {
         self.shared.recording.store(on, Ordering::Relaxed);
+    }
+
+    /// What the core says is going on, refreshed about twice a second.
+    pub fn status(&self) -> Option<String> {
+        self.shared
+            .status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// The core has nothing playing that should hold the device awake.
@@ -892,6 +903,13 @@ impl Worker {
                 flush_outbound(&mut transport, &link);
                 self.publish(core.video_xrgb8888());
                 self.shared.idle.store(core.idle(), Ordering::Relaxed);
+                if served.is_multiple_of(30) {
+                    let said = core.status();
+                    let mut held = self.shared.status.lock().unwrap_or_else(|e| e.into_inner());
+                    if *held != said {
+                        *held = said;
+                    }
+                }
                 self.frame_done(served);
 
                 since_snapshot += 1;

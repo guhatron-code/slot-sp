@@ -43,6 +43,9 @@ pub struct Frontend {
     /// The Home page's texture, the redraw it holds and its size.
     #[cfg(feature = "home")]
     home_tex: Option<(TexId, u64, (u32, u32))>,
+    /// The now-playing strip's texture and the redraw it holds.
+    #[cfg(feature = "music")]
+    strip_tex: Option<(TexId, u64)>,
     write_gaps: Option<(Instant, Vec<f32>)>,
     grounds: Option<(TexId, Option<TexId>, (u32, u32))>,
     start: Instant,
@@ -631,6 +634,8 @@ impl Frontend {
             session,
             #[cfg(feature = "home")]
             home_tex: None,
+            #[cfg(feature = "music")]
+            strip_tex: None,
             write_gaps: None,
             start: now,
             last: now,
@@ -1260,6 +1265,10 @@ impl Frontend {
     fn draw_screen_list(&mut self, compositor: &mut Compositor, screen: Screen) {
         self.draws.clear();
         self.session.app().draw_screen(screen, &mut self.draws);
+        #[cfg(feature = "music")]
+        if screen == Screen::Top {
+            self.session.app().draw_music_strip(&mut self.draws);
+        }
         if screen == Screen::Top || self.draws.iter().any(|d| matches!(d, Draw::Game)) {
             self.ds
                 .swap_game(&mut self.draws, &self.session, compositor, screen);
@@ -1298,7 +1307,27 @@ impl Frontend {
         self.session.app_mut().set_home_face(tex);
     }
 
+    /// Uploads the now-playing strip when what it says has changed.
+    #[cfg(feature = "music")]
+    fn sync_music_strip(&mut self, compositor: &mut Compositor) {
+        let Some((version, page, w, h)) = self.session.app().music_strip() else {
+            return;
+        };
+        let tex = match self.strip_tex {
+            Some((tex, held)) if held == version => tex,
+            Some((tex, _)) => {
+                compositor.update_texture(tex, w, h, page);
+                tex
+            }
+            None => compositor.create_texture(w, h, page),
+        };
+        self.strip_tex = Some((tex, version));
+        self.session.app_mut().set_music_strip_face(tex);
+    }
+
     fn prepare(&mut self, compositor: &mut Compositor) -> bool {
+        #[cfg(feature = "music")]
+        self.sync_music_strip(compositor);
         #[cfg(feature = "home")]
         self.sync_home(compositor);
         compositor.set_blue_light(self.session.app().blue_light());

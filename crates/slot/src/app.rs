@@ -834,6 +834,14 @@ pub struct App {
     /// The screen is off and a disc plays on.
     #[cfg(feature = "music")]
     music_dark: bool,
+    /// A disc is playing on behind the shelf.
+    #[cfg(feature = "music")]
+    music_background: bool,
+    /// The shelf's now-playing strip: what it says, its picture, and the count that changes with it.
+    #[cfg(feature = "music")]
+    music_strip: Option<(String, Vec<u8>, u64)>,
+    #[cfg(feature = "music")]
+    music_strip_face: Option<TexId>,
     autosave_at: Millis,
     resume_at: Millis,
     loading: Option<LoadingMark>,
@@ -1395,6 +1403,12 @@ impl App {
             music_idle: true,
             #[cfg(feature = "music")]
             music_dark: false,
+            #[cfg(feature = "music")]
+            music_background: false,
+            #[cfg(feature = "music")]
+            music_strip: None,
+            #[cfg(feature = "music")]
+            music_strip_face: None,
             autosave_at: AUTOSAVE_MS,
             resume_at: RESUME_MS,
             loading: None,
@@ -7690,7 +7704,7 @@ impl App {
         self.home_tick(dt);
         // A disc that stops with the screen off lets the device go to sleep after all.
         #[cfg(feature = "music")]
-        if self.music_dark && self.music_idle {
+        if self.music_dark && !self.music_sounding() {
             self.music_dark = false;
             self.doze();
         }
@@ -11310,6 +11324,72 @@ impl App {
         self.music_idle = idle;
     }
 
+    #[cfg(feature = "music")]
+    pub fn set_music_background(&mut self, playing: bool) {
+        self.music_background = playing;
+    }
+
+    /// Says what the disc behind the shelf is playing (title, a tab, artist), or that nothing is.
+    #[cfg(feature = "music")]
+    pub fn set_music_strip(&mut self, said: Option<&str>) {
+        match (said, &self.music_strip) {
+            (None, None) => {}
+            (None, Some(_)) => self.music_strip = None,
+            (Some(said), Some((was, ..))) if was == said => {}
+            (Some(said), held) => {
+                let version = held.as_ref().map_or(1, |h| h.2 + 1);
+                self.music_strip = Some((said.to_string(), music_strip_picture(said), version));
+            }
+        }
+    }
+
+    /// The strip's picture and the count that changes whenever it is redrawn, for the frontend to upload.
+    #[cfg(feature = "music")]
+    pub fn music_strip(&self) -> Option<(u64, &[u8], u32, u32)> {
+        self.music_strip
+            .as_ref()
+            .map(|(_, px, version)| (*version, px.as_slice(), MUSIC_STRIP.0, MUSIC_STRIP.1))
+    }
+
+    #[cfg(feature = "music")]
+    pub fn set_music_strip_face(&mut self, tex: TexId) {
+        self.music_strip_face = Some(tex);
+    }
+
+    /// The now-playing strip, over the shelf while a disc plays on behind it.
+    #[cfg(feature = "music")]
+    pub fn draw_music_strip(&self, out: &mut Vec<Draw>) {
+        let shown = self.music_background
+            && self.music_strip.is_some()
+            && matches!(self.phase, Phase::Shelf)
+            && !self.shutting_down();
+        if let (true, Some(tex)) = (shown, self.music_strip_face) {
+            let (w, h) = (MUSIC_STRIP.0 as f32, MUSIC_STRIP.1 as f32);
+            out.push(Draw::Tex {
+                x: ((self.canvas().w - w) / 2.0).round(),
+                y: 8.0,
+                w,
+                h,
+                tex,
+                alpha: 1.0,
+            });
+        }
+    }
+
+    /// A disc is playing on behind the shelf.
+    #[cfg(feature = "music")]
+    pub fn music_background(&self) -> bool {
+        self.music_background
+    }
+
+    /// Music is sounding, in the slot or behind the shelf: the screen may go dark but the device stays up.
+    #[cfg(feature = "music")]
+    fn music_sounding(&self) -> bool {
+        let in_slot =
+            matches!(self.phase, Phase::Playing { .. }) && self.music_playing() && !self.music_idle;
+        in_slot || (self.music_background && !matches!(self.phase, Phase::Doze { .. }))
+    }
+
     /// The screen is off and a disc is playing on behind it.
     #[cfg(feature = "music")]
     pub fn music_dark(&self) -> bool {
@@ -11327,11 +11407,7 @@ impl App {
 
     fn doze(&mut self) {
         #[cfg(feature = "music")]
-        if matches!(self.phase, Phase::Playing { .. })
-            && self.music_playing()
-            && !self.music_idle
-            && !self.sleep_timer_fired()
-        {
+        if self.music_sounding() && !self.sleep_timer_fired() {
             self.close_game_menu();
             self.in_game_menu = None;
             self.keyboard = None;
@@ -16729,6 +16805,47 @@ const MUSIC_SHOWN: (u32, u32) = (640, 480);
 /// What the sleep timer may be set to, in minutes: the values of `QuickValue::SLEEP`.
 #[cfg(feature = "timer")]
 const SLEEP_MIN: [u8; 5] = [0, 15, 30, 60, 90];
+
+/// The size of the shelf's now-playing strip.
+#[cfg(feature = "music")]
+const MUSIC_STRIP: (u32, u32) = (440, 26);
+
+/// The now-playing strip: the track and its artist on the left, how to stop it on the right.
+#[cfg(feature = "music")]
+fn music_strip_picture(said: &str) -> Vec<u8> {
+    let (w, h) = MUSIC_STRIP;
+    let mut rgba: Vec<u8> = [0x16, 0x17, 0x1c, 0xee].repeat((w * h) as usize);
+    let Some(font) = slot_ui::text::label_font() else {
+        return rgba;
+    };
+    let (title, artist) = said.split_once('\t').unwrap_or((said, ""));
+    let playing = match artist.is_empty() {
+        true => title.to_string(),
+        false => format!("{title} · {artist}"),
+    };
+    let hint = "Menu+A stop";
+    let hint_w = 96;
+    let mut line = |text: &str, x: u32, room: u32, px: f32, colour: [u8; 3]| {
+        let layout = slot_ui::text::fit(font, text, room as f32, 1, px, 9.0);
+        let mut tile = vec![0u8; (room * h * 4) as usize];
+        for y in 0..h {
+            let from = ((y * w + x) * 4) as usize;
+            let to = (y * room * 4) as usize;
+            tile[to..to + (room * 4) as usize]
+                .copy_from_slice(&rgba[from..from + (room * 4) as usize]);
+        }
+        slot_ui::text::draw_left(&mut tile, room, h, &layout, 0.0, colour);
+        for y in 0..h {
+            let to = ((y * w + x) * 4) as usize;
+            let from = (y * room * 4) as usize;
+            rgba[to..to + (room * 4) as usize]
+                .copy_from_slice(&tile[from..from + (room * 4) as usize]);
+        }
+    };
+    line(&playing, 12, w - hint_w - 28, 13.0, [0xf6, 0xf4, 0xef]);
+    line(hint, w - hint_w - 4, hint_w, 11.0, [0x9a, 0x9a, 0xa4]);
+    rgba
+}
 
 /// What a Music disc has no use for in the in-game menu.
 #[cfg(feature = "music")]

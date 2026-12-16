@@ -104,6 +104,11 @@ pub trait RetroCore: Send {
     fn idle(&self) -> bool {
         true
     }
+    /// A line saying what is going on, for a host to show while the core runs out of sight: a music
+    /// player gives the track's title and artist with a tab between them.
+    fn status(&self) -> Option<String> {
+        None
+    }
     fn video_xrgb8888(&self) -> &[u8];
     fn take_audio(&mut self) -> Vec<i16>;
     fn serialize(&mut self) -> Result<Vec<u8>, CoreError>;

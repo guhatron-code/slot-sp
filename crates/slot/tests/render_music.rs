@@ -215,4 +215,37 @@ fn the_music_shelf_and_the_playing_screen_draw() {
     );
     let bright = count(&playing, |p| p[0] > 0xd0 && p[1] > 0xd0 && p[2] > 0xd0);
     assert!(bright > 200, "no title on the playing screen");
+
+    // Taken out while it plays, the disc carries on and the shelf says what is playing.
+    input
+        .0
+        .push_back(vec![RawEvent::Down(slot_input::Btn::Menu)]);
+    for _ in 0..400 {
+        f.advance(&mut input);
+        f.compose(&mut c);
+        std::thread::sleep(Duration::from_millis(10));
+        if matches!(f.app().phase(), Phase::Shelf) {
+            break;
+        }
+    }
+    input.0.push_back(vec![RawEvent::Up(slot_input::Btn::Menu)]);
+    for _ in 0..80 {
+        f.advance(&mut input);
+        f.compose(&mut c);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        matches!(f.app().phase(), Phase::Shelf),
+        "{:?}",
+        f.app().phase()
+    );
+    assert!(
+        f.app().music_background(),
+        "the disc stopped when it came out"
+    );
+    let shelf = c.read_frame();
+    save(&shelf, "shelf-playing");
+    let strip: Vec<u8> = shelf[..(OUT_W * 40 * 4) as usize].to_vec();
+    let said = count(&strip, |p| p[0] > 0xd0 && p[1] > 0xd0 && p[2] > 0xd0);
+    assert!(said > 60, "the shelf does not say what is playing: {said}");
 }

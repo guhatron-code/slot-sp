@@ -800,6 +800,12 @@ impl RetroCore for MusicCore {
         !self.sounding()
     }
 
+    fn status(&self) -> Option<String> {
+        self.playing
+            .as_ref()
+            .map(|p| format!("{}\t{}", p.title, p.artist))
+    }
+
     fn video_xrgb8888(&self) -> &[u8] {
         &self.video
     }

@@ -433,3 +433,159 @@ fn the_sleep_timer_stops_a_disc_that_would_play_all_night() {
         p.session.app().phase()
     );
 }
+
+fn place(text: &str) -> (String, u64) {
+    let track = text
+        .lines()
+        .find_map(|l| l.strip_prefix("track="))
+        .unwrap_or("")
+        .to_string();
+    let at = text
+        .lines()
+        .find_map(|l| l.strip_prefix("pos_ms=")?.parse().ok())
+        .unwrap_or(0);
+    (track, at)
+}
+
+/// Steps until the disc behind the shelf has written its place to the card again.
+fn saved_place(p: &mut Pass, stem: &str) -> (String, u64) {
+    let before = p.resume(stem);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        p.step();
+        std::thread::sleep(Duration::from_millis(1));
+        let now = p.resume(stem);
+        if now != before {
+            return place(&now.unwrap());
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the background disc never saved its place"
+        );
+    }
+}
+
+fn chord(p: &mut Pass, b: Btn) {
+    p.event(RawEvent::Down(Btn::Menu));
+    p.event(RawEvent::Down(b));
+    settle(p, 6);
+    p.event(RawEvent::Up(b));
+    p.event(RawEvent::Up(Btn::Menu));
+    settle(p, 6);
+}
+
+#[test]
+fn a_playing_disc_taken_out_plays_on_behind_the_shelf() {
+    let d = card(&["Blue", "Other"], "Blue");
+    let mut p = Pass::boot(d.path());
+    p.play();
+    settle(&mut p, 20);
+    p.eject();
+    settle(&mut p, 5);
+    assert_eq!(p.session.background_disc(), Some("Blue"));
+    assert!(p.session.app().music_background());
+    let (track, first) = saved_place(&mut p, "Blue");
+    assert_eq!(track, "01.wav");
+    let (_, second) = saved_place(&mut p, "Blue");
+    assert!(
+        second > first,
+        "the disc stood still behind the shelf: {first} then {second}"
+    );
+
+    // Menu with the right shoulder skips a track; Menu with A stops the disc.
+    chord(&mut p, Btn::R1);
+    assert_eq!(saved_place(&mut p, "Blue").0, "02.wav");
+    chord(&mut p, Btn::A);
+    settle(&mut p, 10);
+    assert_eq!(
+        p.session.background_disc(),
+        None,
+        "Menu and A did not stop the disc"
+    );
+    assert!(!p.session.app().music_background());
+    assert!(matches!(p.session.app().phase(), Phase::Shelf));
+}
+
+#[test]
+fn putting_the_disc_back_carries_on_and_another_cart_stops_it() {
+    let d = card(&["Blue", "Other"], "Blue");
+    let mut p = Pass::boot(d.path());
+    p.play();
+    p.tap(Btn::R1);
+    p.eject();
+    settle(&mut p, 5);
+    assert_eq!(p.session.background_disc(), Some("Blue"));
+    let (_, behind) = saved_place(&mut p, "Blue");
+
+    assert_eq!(
+        p.session.app().selected_cart().map(|c| c.stem.clone()),
+        Some("Blue".to_string())
+    );
+    p.tap(Btn::A);
+    p.play();
+    assert_eq!(p.session.background_disc(), None);
+    settle(&mut p, 20);
+    p.tap(Btn::A);
+    settle(&mut p, 10);
+    p.eject();
+    settle(&mut p, 5);
+    assert_eq!(p.session.background_disc(), None, "a paused disc played on");
+    let (track, at) = place(&p.resume("Blue").unwrap());
+    assert_eq!(
+        track, "02.wav",
+        "the disc started over when it went back in"
+    );
+    assert!(
+        at >= behind,
+        "the disc lost its place: {at} ms after {behind} ms"
+    );
+
+    p.tap(Btn::A);
+    p.play();
+    settle(&mut p, 10);
+    p.tap(Btn::A);
+    settle(&mut p, 10);
+    p.eject();
+    settle(&mut p, 5);
+    assert_eq!(p.session.background_disc(), Some("Blue"));
+    p.tap(Btn::Right);
+    settle(&mut p, 30);
+    assert_eq!(
+        p.session.app().selected_cart().map(|c| c.stem.clone()),
+        Some("Other".to_string())
+    );
+    p.tap(Btn::A);
+    p.play();
+    assert_eq!(
+        p.session.background_disc(),
+        None,
+        "two discs played at once"
+    );
+    assert_eq!(p.session.app().playing_platform(), Platform::Music);
+}
+
+#[test]
+fn the_lid_shut_over_a_background_disc_darkens_the_screen_and_plays_on() {
+    let d = card(&["Blue", "Other"], "Blue");
+    let mut p = Pass::boot(d.path());
+    p.play();
+    settle(&mut p, 20);
+    p.eject();
+    settle(&mut p, 5);
+    p.event(RawEvent::Down(Btn::Lid));
+    settle(&mut p, 20);
+    assert!(
+        p.session.app().music_dark(),
+        "the device dozed over a playing disc"
+    );
+    assert!(matches!(p.session.app().phase(), Phase::Shelf));
+    assert_eq!(p.session.background_disc(), Some("Blue"));
+    p.event(RawEvent::Up(Btn::Lid));
+    settle(&mut p, 5);
+    assert!(!p.session.app().music_dark());
+    chord(&mut p, Btn::A);
+    settle(&mut p, 10);
+    p.event(RawEvent::Down(Btn::Lid));
+    settle(&mut p, 10);
+    assert!(matches!(p.session.app().phase(), Phase::Doze { .. }));
+}
