@@ -73,6 +73,46 @@ fn two_albums_of_one_name_stay_apart() {
 }
 
 #[test]
+fn a_folder_named_like_another_discs_path_or_like_the_loose_tracks_takes_a_number() {
+    let d = tempfile::tempdir().unwrap();
+    put(d.path(), "Music/A/B/1.mp3");
+    put(d.path(), "Music/A - B/1.mp3");
+    put(d.path(), "Music/Loose Tracks/1.mp3");
+    put(d.path(), "Music/song.mp3");
+    let all = stems(d.path());
+    assert_eq!(all.len(), 4);
+    let mut unique = all.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), 4, "two discs share a name: {all:?}");
+    assert!(all.contains(&"A - B (2)".to_string()), "{all:?}");
+    assert!(all.contains(&"Loose Tracks (2)".to_string()), "{all:?}");
+}
+
+#[test]
+fn a_discs_cached_cover_is_found_from_its_folder() {
+    let d = tempfile::tempdir().unwrap();
+    put(d.path(), "Music/Radiohead/Kid A/01.flac");
+    put(d.path(), "Music/song.mp3");
+    let disc = d.path().join("Music/Radiohead/Kid A");
+    assert_eq!(slot_store::music::cached_cover_of(&disc), None);
+    put(d.path(), "Cache/Music/Radiohead - Kid A.png");
+    put(d.path(), "Cache/Music/Loose Tracks.png");
+    assert_eq!(
+        slot_store::music::cached_cover_of(&disc),
+        Some(d.path().join("Cache/Music/Radiohead - Kid A.png"))
+    );
+    assert_eq!(
+        slot_store::music::cached_cover_of(&d.path().join("Music")),
+        Some(d.path().join("Cache/Music/Loose Tracks.png"))
+    );
+    assert_eq!(
+        slot_store::music::cached_cover_of(std::path::Path::new("/tmp/x")),
+        None
+    );
+}
+
+#[test]
 fn tracks_come_in_file_name_order_whatever_their_case_or_kind() {
     let d = tempfile::tempdir().unwrap();
     for f in [

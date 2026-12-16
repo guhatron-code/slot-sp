@@ -1,4 +1,6 @@
 mod art;
+#[cfg(feature = "music")]
+pub use art::cover_from_rgba;
 pub use art::{cover, cover_bytes, decode_png_bytes};
 mod bitmaps;
 #[cfg(feature = "music")]

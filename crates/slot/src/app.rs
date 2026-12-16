@@ -1389,9 +1389,16 @@ impl App {
         crate::server::sweep_names(root);
         slot_store::header_index::load(root);
         crate::boot_time::mark("root");
-        #[cfg(feature = "music")]
-        crate::music_covers::prepare(root, MUSIC_COVER_BUDGET);
         let carts = scan(root).unwrap_or_default();
+        #[cfg(feature = "music")]
+        crate::music_covers::prepare_in_background(
+            root.to_path_buf(),
+            carts
+                .iter()
+                .filter(|c| c.platform == Platform::Music)
+                .map(|c| (c.stem.clone(), c.rom.clone()))
+                .collect(),
+        );
         retain_headers(&carts);
         crate::boot_time::mark("scan");
         let mut app = App::new(carts);
@@ -11192,7 +11199,10 @@ impl App {
     fn doze(&mut self) {
         #[cfg(feature = "music")]
         if matches!(self.phase, Phase::Playing { .. }) && self.music_playing() && !self.music_idle {
+            self.close_game_menu();
             self.in_game_menu = None;
+            self.keyboard = None;
+            self.shot_wanted = false;
             self.music_dark = true;
             if let Some(power) = &mut self.power {
                 power.screen_off();
@@ -16583,13 +16593,9 @@ const SNES_SHOWN: (u32, u32) = (640, 480);
 #[cfg(feature = "music")]
 const MUSIC_SHOWN: (u32, u32) = (640, 480);
 
-/// How long a start may spend making the Music shelf's covers; the rest wait for the next start.
-#[cfg(feature = "music")]
-const MUSIC_COVER_BUDGET: std::time::Duration = std::time::Duration::from_millis(1500);
-
 /// What a Music disc has no use for in the in-game menu.
 #[cfg(feature = "music")]
-const MUSIC_HIDDEN: [QuickRow; 17] = [
+const MUSIC_HIDDEN: [QuickRow; 18] = [
     QuickRow::UndoSave,
     QuickRow::UndoLoad,
     QuickRow::UndoReset,
@@ -16607,6 +16613,7 @@ const MUSIC_HIDDEN: [QuickRow; 17] = [
     QuickRow::Scale,
     QuickRow::Palette,
     QuickRow::ControlsInGame,
+    QuickRow::PlayControls,
 ];
 
 const OVERLAY_RESCAN: std::time::Duration = std::time::Duration::from_secs(1);

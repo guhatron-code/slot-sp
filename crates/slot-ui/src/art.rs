@@ -32,6 +32,15 @@ pub fn fit(path: &Path, w: u32, h: u32, pad: [u8; 3]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// `cover` for a picture that is already decoded.
+#[cfg(feature = "music")]
+pub fn cover_from_rgba(src: &[u8], sw: u32, sh: u32, w: u32, h: u32) -> Option<Vec<u8>> {
+    if src.len() < (sw as usize) * (sh as usize) * 4 {
+        return None;
+    }
+    cover_rgba(src, sw, sh, w, h)
+}
+
 pub fn cover_bytes(bytes: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
     let (src, sw, sh) = decode_png_bytes(bytes)?;
     cover_rgba(&src, sw, sh, w, h)

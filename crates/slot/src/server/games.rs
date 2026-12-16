@@ -29,7 +29,10 @@ pub(super) fn ok() -> Reply {
 fn served() -> impl Iterator<Item = Platform> {
     #[cfg(feature = "nds")]
     return Platform::ALL.into_iter().filter(|p| *p != Platform::Nds);
-    #[cfg(not(feature = "nds"))]
+    // A disc is a folder, which the page's one-file uploads cannot make.
+    #[cfg(feature = "music")]
+    return Platform::ALL.into_iter().filter(|p| *p != Platform::Music);
+    #[cfg(not(any(feature = "nds", feature = "music")))]
     Platform::ALL.into_iter()
 }
 

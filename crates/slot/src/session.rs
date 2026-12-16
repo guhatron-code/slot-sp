@@ -426,8 +426,9 @@ impl Session {
         }
         self.app.set_game_ready(ready);
         #[cfg(feature = "music")]
+        // A held core makes no sound whatever it last said, so it must not hold the device awake.
         self.app
-            .set_music_idle(self.emu.as_ref().is_none_or(EmuHandle::idle));
+            .set_music_idle(self.held() || self.emu.as_ref().is_none_or(EmuHandle::idle));
         self.sync_speed();
         self.sync_rewind_hud();
         self.sync_ff_hud();
@@ -619,6 +620,9 @@ impl Session {
         let root = self.root.clone();
         let stem = stem.to_owned();
         let clean = self.app.starting_clean() || switched;
+        // A disc always comes back where it was left, whatever games are set to do.
+        #[cfg(feature = "music")]
+        let clean = clean && platform != Platform::Music;
         let player = self.app.link_player();
         let chosen = self.app.gb_colors();
         let colour = self.app.colour_correction_for(platform);

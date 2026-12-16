@@ -73,6 +73,26 @@ pub fn cached_cover(cache_dir: &Path, stem: &str) -> PathBuf {
     cache_dir.join(format!("{stem}.png"))
 }
 
+/// The cached cover of the disc in the folder `disc`, when the folder lies under a card's `Music/` and the
+/// cover has been made.
+pub fn cached_cover_of(disc: &Path) -> Option<PathBuf> {
+    let top = disc
+        .ancestors()
+        .find(|p| p.file_name().is_some_and(|n| n == DIR))?;
+    let under: Vec<String> = disc
+        .strip_prefix(top)
+        .ok()?
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    let stem = match under.is_empty() {
+        true => LOOSE.to_string(),
+        false => under.join(" - "),
+    };
+    let cached = cached_cover(&cover_cache_dir(top.parent()?), &stem);
+    cached.is_file().then_some(cached)
+}
+
 /// Every disc on the card as (stem, folder). The stem is the path under `Music/` joined with " - ",
 /// so two albums of one name under different artists stay apart.
 pub fn discs(root: &Path) -> Vec<(String, PathBuf)> {
@@ -80,6 +100,16 @@ pub fn discs(root: &Path) -> Vec<(String, PathBuf)> {
     let mut found = Vec::new();
     walk(&top, &mut Vec::new(), &mut found);
     found.sort_by_key(|(stem, _)| crate::scan::sort_key(stem));
+    // A folder named like another disc's joined path (or like the loose tracks) takes a number, so no two
+    // discs share a place in the slot, a label or a resume state.
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for (stem, _) in &mut found {
+        let n = seen.entry(stem.to_lowercase()).or_insert(0);
+        *n += 1;
+        if *n > 1 {
+            *stem = format!("{stem} ({n})");
+        }
+    }
     found
 }
 

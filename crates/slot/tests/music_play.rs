@@ -191,7 +191,7 @@ fn a_disc_has_no_states_rewind_or_fast_forward() {
         QuickRow::FastForward,
         QuickRow::Scale,
         QuickRow::Shader,
-        QuickRow::ControlsInGame,
+        QuickRow::PlayControls,
     ] {
         assert!(hidden.contains(&row), "{row:?} is offered for a disc");
     }
@@ -342,4 +342,73 @@ fn a_paused_disc_lets_the_device_doze_and_so_does_one_paused_in_the_dark() {
         "pausing in the dark did not let the device doze: {:?}",
         p.session.app().phase()
     );
+}
+
+#[test]
+fn a_menu_opened_in_the_dark_lets_the_device_doze() {
+    let d = card(&["Blue", "Other"], "Blue");
+    let mut p = Pass::boot(d.path());
+    p.play();
+    settle(&mut p, 20);
+    p.event(RawEvent::Down(Btn::Lid));
+    settle(&mut p, 20);
+    assert!(p.session.app().music_dark());
+    // A stray press opens the in-game menu, which holds the player: nothing sounds, so nothing keeps the
+    // device awake.
+    p.tap(Btn::Menu);
+    p.until("a silent, held disc to let the device doze", |s| {
+        matches!(s.app().phase(), Phase::Doze { .. })
+    });
+}
+
+#[test]
+fn a_game_dozes_as_it_always_did() {
+    let d = common::tmp_root_with_carts(&["Emerald", "Fusion"]);
+    write_slot_state(
+        d.path(),
+        &SlotState {
+            cart: Some("Emerald".into()),
+            cart_platform: Some(Platform::Gba),
+            clock_set: true,
+            ..SlotState::default()
+        },
+    )
+    .unwrap();
+    let mut p = Pass::boot(d.path());
+    p.play();
+    settle(&mut p, 20);
+    p.event(RawEvent::Down(Btn::Lid));
+    settle(&mut p, 10);
+    assert!(!p.session.app().music_dark());
+    assert!(matches!(p.session.app().phase(), Phase::Doze { .. }));
+    p.event(RawEvent::Up(Btn::Lid));
+    settle(&mut p, 10);
+    assert!(matches!(p.session.app().phase(), Phase::Playing { .. }));
+}
+
+#[test]
+fn a_disc_comes_back_where_it_was_even_when_games_start_fresh() {
+    let d = card(&["Blue", "Other"], "Blue");
+    let mut p = Pass::boot(d.path());
+    p.play();
+    p.tap(Btn::R1);
+    p.eject();
+    drop(p);
+    write_slot_state(
+        d.path(),
+        &SlotState {
+            cart: Some("Blue".into()),
+            cart_platform: Some(Platform::Music),
+            clock_set: true,
+            resume_power_on: false,
+            resume_insert: false,
+            ..SlotState::default()
+        },
+    )
+    .unwrap();
+    let mut p = Pass::boot(d.path());
+    p.play();
+    settle(&mut p, 20);
+    p.eject();
+    assert!(p.resume("Blue").unwrap().contains("track=02.wav"));
 }

@@ -185,10 +185,12 @@ fn open(path: &Path) -> Result<Opened, String> {
 impl Playing {
     /// Decodes until at least two frames lie ahead, or the track ends.
     fn top_up(&mut self) {
-        while !self.ended && self.ahead.len().saturating_sub(self.at) < 2 {
-            if self.at > 0 {
-                self.ahead.drain(..self.at);
-                self.at = 0;
+        // `at` may have stepped past what is buffered, as it does for a file far above the output rate.
+        while !self.ended && self.ahead.len() < self.at + 2 {
+            let spent = self.at.min(self.ahead.len());
+            if spent > 0 {
+                self.ahead.drain(..spent);
+                self.at -= spent;
             }
             let packet = match self.format.next_packet() {
                 Ok(p) => p,
@@ -295,17 +297,43 @@ fn side_of(bytes: &[u8]) -> Option<(u32, u32)> {
     None
 }
 
-/// The cover as a PNG no bigger than a label needs, or `None` when it is not a picture slot will take.
-pub fn cover_png(bytes: &[u8]) -> Option<Vec<u8>> {
+/// The cover cut square at `side` pixels, or `None` when it is not a picture slot will take.
+pub fn cover_square(bytes: &[u8], side: u32) -> Option<Vec<u8>> {
     let (w, h) = side_of(bytes)?;
     if w == 0 || h == 0 || w > MAX_COVER_SIDE || h > MAX_COVER_SIDE {
         return None;
     }
-    crate::art::make::as_png(bytes).map(|png| png.into_owned())
+    let (rgba, w, h) = match bytes.starts_with(&[0xFF, 0xD8]) {
+        true => jpeg_rgba(bytes, side)?,
+        false => slot_ui::decode_png_bytes(bytes)?,
+    };
+    slot_ui::cover_from_rgba(&rgba, w, h, side, side)
 }
 
-fn cover_square(bytes: &[u8], side: u32) -> Option<Vec<u8>> {
-    slot_ui::cover_bytes(&cover_png(bytes)?, side, side)
+/// A JPEG decoded at the smallest size its coding offers that still covers `side`, which is many times
+/// quicker than decoding a store-sized cover whole.
+fn jpeg_rgba(bytes: &[u8], side: u32) -> Option<(Vec<u8>, u32, u32)> {
+    let mut d = jpeg_decoder::Decoder::new(bytes);
+    d.read_info().ok()?;
+    let want = side.min(u32::from(u16::MAX)) as u16;
+    let (w, h) = d.scale(want, want).ok()?;
+    let pixels = d.decode().ok()?;
+    let n = usize::from(w) * usize::from(h);
+    let mut rgba = vec![255u8; n * 4];
+    match d.info()?.pixel_format {
+        jpeg_decoder::PixelFormat::RGB24 if pixels.len() >= n * 3 => {
+            for i in 0..n {
+                rgba[i * 4..i * 4 + 3].copy_from_slice(&pixels[i * 3..i * 3 + 3]);
+            }
+        }
+        jpeg_decoder::PixelFormat::L8 if pixels.len() >= n => {
+            for i in 0..n {
+                rgba[i * 4..i * 4 + 3].fill(pixels[i]);
+            }
+        }
+        _ => return None,
+    }
+    Some((rgba, u32::from(w), u32::from(h)))
 }
 
 pub struct MusicCore {
@@ -431,9 +459,19 @@ impl MusicCore {
 
     /// Opens the track at place `at` in the order, or the next one after it that will open.
     fn open_from(&mut self, at: usize, step: isize) -> bool {
+        self.open_within(at, step, true)
+    }
+
+    /// Opens the track at place `at`, or failing that the next along; `wrap` lets the search run round the
+    /// end of the disc.
+    fn open_within(&mut self, at: usize, step: isize, wrap: bool) -> bool {
         let n = self.order.len();
         for k in 0..n {
-            let place = (at as isize + step * k as isize).rem_euclid(n as isize) as usize;
+            let raw = at as isize + step * k as isize;
+            if !wrap && !(0..n as isize).contains(&raw) {
+                break;
+            }
+            let place = raw.rem_euclid(n as isize) as usize;
             let path = &self.tracks[self.order[place]];
             match open(path) {
                 Ok(opened) => {
@@ -462,18 +500,28 @@ impl MusicCore {
             return;
         }
         let last = self.at + 1 >= self.order.len();
-        if last && self.repeat == Repeat::Off && !by_hand {
-            self.finished = true;
-            self.paused = true;
+        if self.repeat == Repeat::Off && !by_hand {
+            // The disc ends at its last track that will play, not back at its first.
+            if last || !self.open_within(self.at + 1, 1, false) {
+                self.finished = true;
+                self.paused = true;
+            }
             return;
         }
-        self.finished = false;
+        self.wake_from_the_end();
         let to = if last { 0 } else { self.at + 1 };
         self.open_from(to, 1);
     }
 
+    /// A key that moves about the disc after it has ended starts it playing again.
+    fn wake_from_the_end(&mut self) {
+        if std::mem::take(&mut self.finished) {
+            self.paused = false;
+        }
+    }
+
     fn previous(&mut self) {
-        self.finished = false;
+        self.wake_from_the_end();
         if self.position_ms() > RESTART_AFTER_MS || self.at == 0 {
             self.open_from(self.at, 1);
         } else {
@@ -505,7 +553,7 @@ impl MusicCore {
                 true => now + SEEK_MS,
                 false => now.saturating_sub(SEEK_MS),
             });
-            self.finished = false;
+            self.wake_from_the_end();
         }
     }
 
@@ -566,6 +614,8 @@ impl MusicCore {
     fn fill_audio(&mut self) {
         self.audio.clear();
         let mut made = 0;
+        // Tracks tried in a row that gave no sound: a disc of nothing but those must not spin for ever.
+        let mut dry = 0;
         while made < FRAMES_PER_RUN && self.sounding() {
             let frame = self.playing.as_mut().and_then(Playing::next_frame);
             match frame {
@@ -573,8 +623,16 @@ impl MusicCore {
                     let to_i16 = |s: f32| (s.clamp(-1.0, 1.0) * 32767.0) as i16;
                     self.audio.extend([to_i16(l), to_i16(r)]);
                     made += 1;
+                    dry = 0;
                 }
-                None => self.next(false),
+                None if dry > self.order.len() => {
+                    self.finished = true;
+                    self.paused = true;
+                }
+                None => {
+                    dry += 1;
+                    self.next(false);
+                }
             }
         }
         self.audio.resize(FRAMES_PER_RUN * 2, 0);
@@ -621,7 +679,11 @@ impl RetroCore for MusicCore {
                 rom.display()
             )));
         }
-        self.cover = cover_bytes(rom).and_then(|b| cover_square(&b, COVER));
+        // The shelf's small cover, when it has been made, is far quicker to read than the disc's own.
+        let cached = slot_store::music::cached_cover_of(rom)
+            .and_then(|path| std::fs::read(path).ok())
+            .and_then(|png| slot_ui::cover_bytes(&png, COVER, COVER));
+        self.cover = cached.or_else(|| cover_bytes(rom).and_then(|b| cover_square(&b, COVER)));
         Ok(())
     }
 

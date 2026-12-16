@@ -136,6 +136,8 @@ tasks:
     cmds:
       - cargo clippy --keep-going --workspace --all-targets --features slot/snes,slot/music -- -D warnings
       - cargo clippy --keep-going -p slot --no-default-features --features device,snes,music -- -D warnings
+      - cargo clippy --keep-going -p slot --features snes -- -D warnings
+      - cargo clippy --keep-going -p slot --features music -- -D warnings
 
   tag:
     desc: >-

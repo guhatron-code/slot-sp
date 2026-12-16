@@ -438,8 +438,92 @@ fn a_cover_file_is_shown_and_a_monstrous_one_is_refused() {
     huge[16..20].copy_from_slice(&5000u32.to_be_bytes());
     huge[20..24].copy_from_slice(&5000u32.to_be_bytes());
     std::fs::write(dir.join("cover.png"), &huge).unwrap();
-    assert!(slot::music_core::cover_png(&huge).is_none());
+    assert!(slot::music_core::cover_square(&huge, 120).is_none());
     assert!(!loaded(&dir).has_cover());
     std::fs::write(dir.join("cover.png"), b"not a picture").unwrap();
     assert!(!loaded(&dir).has_cover());
+}
+
+#[test]
+fn a_file_far_above_the_output_rate_plays_at_pitch() {
+    for rate in [96_000, 176_400, 192_000, 352_800] {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("Music/HiRes");
+        wav(&dir.join("a.wav"), rate, 2, 440.0, 3.0);
+        let mut core = loaded(&dir);
+        run(&mut core, 6);
+        let second = run(&mut core, 60);
+        let n = crossings(&second, 0);
+        assert!(
+            (434..=446).contains(&n),
+            "{rate} Hz crossed {n} times a second"
+        );
+    }
+}
+
+/// A WAV with a header and no sound in it.
+fn hollow(path: &Path) {
+    wav(path, 44_100, 2, 440.0, 0.0);
+}
+
+#[test]
+fn a_disc_of_tracks_with_no_sound_in_them_ends_instead_of_spinning() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("Music/Hollow");
+    hollow(&dir.join("01.wav"));
+    hollow(&dir.join("02.wav"));
+    for repeat in 0..3 {
+        let mut core = MusicCore::new();
+        if core.load(&dir).is_err() {
+            return;
+        }
+        for _ in 0..repeat {
+            tap(&mut core, ButtonMask::Y);
+        }
+        let began = std::time::Instant::now();
+        let audio = run(&mut core, 30);
+        assert!(
+            began.elapsed() < std::time::Duration::from_secs(5),
+            "the player spun"
+        );
+        assert!(audio.iter().all(|s| *s == 0));
+        assert!(
+            core.finished(),
+            "repeat {:?} never gave up on a hollow disc",
+            core.repeat()
+        );
+    }
+}
+
+#[test]
+fn a_disc_whose_last_tracks_will_not_play_ends_rather_than_starting_over() {
+    let (_d, dir) = disc(&[("01.wav", 0.3), ("02.wav", 0.3)]);
+    std::fs::write(dir.join("03 empty.mp3"), b"").unwrap();
+    std::fs::write(dir.join("04 junk.flac"), vec![9u8; 2000]).unwrap();
+    let mut core = loaded(&dir);
+    run(&mut core, 90);
+    assert!(core.finished(), "the disc went round again");
+    assert_eq!(core.track(), 1);
+}
+
+#[test]
+fn moving_about_a_finished_disc_starts_it_playing() {
+    let (_d, dir) = disc(&[("01.wav", 0.3), ("02.wav", 4.0)]);
+    let mut core = loaded(&dir);
+    tap(&mut core, ButtonMask::R);
+    tap(&mut core, ButtonMask::RIGHT);
+    run(&mut core, 30);
+    assert!(core.finished());
+    tap(&mut core, ButtonMask::L);
+    assert!(core.sounding(), "previous left the finished disc paused");
+    assert!(run(&mut core, 6).iter().any(|s| s.abs() > 8000));
+}
+
+#[test]
+fn a_big_jpeg_cover_is_read_small_and_quickly() {
+    let fixture = common::repo_root().join("crates/slot/tests/fixtures/solid_scan.jpg");
+    let bytes = std::fs::read(fixture).unwrap();
+    let cover = slot::music_core::cover_square(&bytes, 120).expect("the JPEG was refused");
+    assert_eq!(cover.len(), 120 * 120 * 4);
+    assert!(cover.chunks_exact(4).all(|p| p[3] == 255));
 }

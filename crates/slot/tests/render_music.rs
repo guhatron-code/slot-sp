@@ -100,31 +100,46 @@ fn count(px: &[u8], want: impl Fn(&[u8]) -> bool) -> usize {
 #[test]
 fn covers_are_cached_once_and_become_the_discs_labels() {
     let d = card();
-    let budget = Duration::from_secs(10);
-    assert_eq!(slot::music_covers::prepare(d.path(), Duration::ZERO), 0);
-    assert_eq!(slot::music_covers::prepare(d.path(), budget), 3);
+    let discs = slot_store::music::discs(d.path());
+    assert_eq!(discs.len(), 3);
+    assert_eq!(slot::music_covers::prepare(d.path(), &[]), 0);
+    assert_eq!(slot::music_covers::prepare(d.path(), &discs), 3);
     assert_eq!(
-        slot::music_covers::prepare(d.path(), budget),
+        slot::music_covers::prepare(d.path(), &discs),
         0,
         "covers were made twice"
     );
     let cache = d.path().join("Cache/Music");
     assert!(cache.join("Kind of Blue.png").is_file());
-    assert!(cache.join("No Cover.none").is_file());
+    assert!(!cache.join("No Cover.png").exists());
     let carts = scan(d.path()).unwrap();
     let label = |stem: &str| carts.iter().find(|c| c.stem == stem).unwrap().label.clone();
     assert_eq!(label("Kind of Blue"), Some(cache.join("Kind of Blue.png")));
     assert_eq!(label("No Cover"), None);
 
-    std::thread::sleep(Duration::from_millis(1100));
-    cover(&d.path().join("Music/No Cover/folder.png"), [10, 200, 10]);
+    // A cover that turns up later is taken, however old its date, and one taken away is dropped.
+    let added = d.path().join("Music/No Cover/folder.png");
+    cover(&added, [10, 200, 10]);
+    let old = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    std::fs::File::options()
+        .write(true)
+        .open(&added)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
     assert_eq!(
-        slot::music_covers::prepare(d.path(), budget),
+        slot::music_covers::prepare(d.path(), &discs),
         1,
         "a new cover was not picked up"
     );
     assert!(cache.join("No Cover.png").is_file());
-    assert!(!cache.join("No Cover.none").exists());
+    std::fs::remove_file(d.path().join("Music/Loveless/cover.png")).unwrap();
+    assert_eq!(slot::music_covers::prepare(d.path(), &discs), 1);
+    assert!(
+        !cache.join("Loveless.png").exists(),
+        "a cover that was taken away stayed on the shelf"
+    );
+    assert_eq!(slot::music_covers::prepare(d.path(), &discs), 0);
 }
 
 #[test]
@@ -136,6 +151,7 @@ fn the_music_shelf_and_the_playing_screen_draw() {
         return;
     };
     let d = card();
+    slot::music_covers::prepare(d.path(), &slot_store::music::discs(d.path()));
     let mut f = Frontend::boot(Box::new(SimPlatform::at(d.path().to_path_buf())));
     f.upload_faces(&mut c);
     let mut input = Script(VecDeque::new());
