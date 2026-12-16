@@ -567,3 +567,78 @@ fn the_visualiser_follows_the_music_and_falls_still_when_it_stops() {
         core.levels()
     );
 }
+
+#[test]
+fn a_playlist_plays_its_tracks_in_its_own_order() {
+    let d = tempfile::tempdir().unwrap();
+    let music = d.path().join("Music");
+    wav(&music.join("A/one.wav"), 44_100, 2, 440.0, 0.3);
+    wav(&music.join("B/two.wav"), 44_100, 2, 440.0, 5.0);
+    let list = music.join("Mix.m3u");
+    std::fs::write(&list, "#EXTM3U\nB/two.wav\nA/one.wav\nA/gone.wav\n").unwrap();
+    let mut core = loaded(&list);
+    assert_eq!(core.track_count(), 2);
+    assert_eq!(core.title(), "two");
+    tap(&mut core, ButtonMask::R);
+    assert_eq!(core.title(), "one");
+    run(&mut core, 40);
+    assert!(
+        core.finished(),
+        "the playlist did not end after its last track"
+    );
+    assert!(MusicCore::new()
+        .load(&{
+            let empty = music.join("Empty.m3u");
+            std::fs::write(&empty, "#EXTM3U\n").unwrap();
+            empty
+        })
+        .is_err());
+}
+
+#[test]
+fn x_in_the_track_list_lines_tracks_up_to_play_next() {
+    let (_d, dir) = disc(&[
+        ("01.wav", 0.4),
+        ("02.wav", 5.0),
+        ("03.wav", 5.0),
+        ("04.wav", 5.0),
+    ]);
+    let mut core = loaded(&dir);
+    tap(&mut core, ButtonMask::DOWN);
+    for _ in 0..3 {
+        tap(&mut core, ButtonMask::DOWN);
+    }
+    tap(&mut core, ButtonMask::X);
+    tap(&mut core, ButtonMask::UP);
+    tap(&mut core, ButtonMask::X);
+    assert_eq!(core.queued(), [3, 2]);
+    assert!(!core.shuffle(), "X in the list shuffled the disc");
+    tap(&mut core, ButtonMask::X);
+    assert_eq!(
+        core.queued(),
+        [3],
+        "X on a queued track did not take it out"
+    );
+    tap(&mut core, ButtonMask::X);
+    tap(&mut core, ButtonMask::B);
+    assert!(!core.list_open());
+
+    run(&mut core, 40);
+    assert_eq!(
+        core.track(),
+        3,
+        "the queue did not come before the disc's order"
+    );
+    assert_eq!(core.queued(), [2]);
+    tap(&mut core, ButtonMask::R);
+    assert_eq!(core.track(), 2);
+    assert!(core.queued().is_empty());
+    tap(&mut core, ButtonMask::R);
+    assert_eq!(
+        core.track(),
+        3,
+        "the disc did not carry on from the queued track"
+    );
+    tap(&mut core, ButtonMask::X);
+    assert!(core.shuffle(), "X no longer shuffles on the playing screen");
+}

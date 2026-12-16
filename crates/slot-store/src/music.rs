@@ -5,6 +5,10 @@ use std::path::{Path, PathBuf};
 pub const DIR: &str = "Music";
 pub const LOOSE: &str = "Loose Tracks";
 pub const EXTENSIONS: [&str; 6] = ["mp3", "flac", "ogg", "m4a", "wav", "aac"];
+/// A playlist file is a disc of its own: the tracks it names, in its order.
+pub const PLAYLISTS: [&str; 2] = ["m3u", "m3u8"];
+/// A playlist longer than this is cut short, so a runaway file cannot stall the shelf.
+const PLAYLIST_MAX: usize = 2000;
 const COVER_STEMS: [&str; 2] = ["cover", "folder"];
 const COVER_EXTENSIONS: [&str; 3] = ["jpg", "jpeg", "png"];
 /// Album folders nest as Artist/Album; anything deeper than this is not walked.
@@ -38,16 +42,49 @@ fn entries(dir: &Path) -> Vec<PathBuf> {
     all
 }
 
-/// The audio files of a disc, in file-name order.
+/// Whether the disc at `path` is a playlist file rather than a folder.
+pub fn is_playlist(path: &Path) -> bool {
+    has_extension(path, &PLAYLISTS) && path.is_file()
+}
+
+/// The tracks a playlist names that are on the card, in its order. A line is a path, taken from the
+/// playlist's own folder unless it is whole; `#` lines and tracks that are not there are passed over.
+fn playlist_tracks(file: &Path) -> Vec<PathBuf> {
+    let Ok(bytes) = std::fs::read(file) else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let dir = file.parent().unwrap_or(Path::new("."));
+    text.trim_start_matches('\u{feff}')
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| dir.join(line.replace('\\', "/")))
+        .filter(|p| has_extension(p, &EXTENSIONS) && p.is_file())
+        .take(PLAYLIST_MAX)
+        .collect()
+}
+
+/// The audio files of a disc: a folder's in file-name order, a playlist's in the order it gives.
 pub fn tracks(disc: &Path) -> Vec<PathBuf> {
+    if is_playlist(disc) {
+        return playlist_tracks(disc);
+    }
     entries(disc)
         .into_iter()
         .filter(|p| has_extension(p, &EXTENSIONS) && p.is_file())
         .collect()
 }
 
-/// `cover.*` or `folder.*` in the disc's folder, in that order.
+/// `cover.*` or `folder.*` in the disc's folder, in that order; for a playlist, a picture beside it that
+/// bears its name.
 pub fn cover_file(disc: &Path) -> Option<PathBuf> {
+    if is_playlist(disc) {
+        return COVER_EXTENSIONS
+            .iter()
+            .map(|ext| disc.with_extension(ext))
+            .find(|p| p.is_file());
+    }
     let files = entries(disc);
     COVER_STEMS.iter().find_map(|stem| {
         files
@@ -85,9 +122,10 @@ pub fn cached_cover_of(disc: &Path) -> Option<PathBuf> {
         .components()
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
         .collect();
-    let stem = match under.is_empty() {
-        true => LOOSE.to_string(),
-        false => under.join(" - "),
+    let stem = match (is_playlist(disc), under.is_empty()) {
+        (true, _) => disc.file_stem()?.to_string_lossy().into_owned(),
+        (false, true) => LOOSE.to_string(),
+        (false, false) => under.join(" - "),
     };
     let cached = cached_cover(&cover_cache_dir(top.parent()?), &stem);
     cached.is_file().then_some(cached)
@@ -120,6 +158,15 @@ fn walk(dir: &Path, under: &mut Vec<String>, found: &mut Vec<(String, PathBuf)>)
             false => under.join(" - "),
         };
         found.push((stem, dir.to_path_buf()));
+    }
+    for list in entries(dir).into_iter().filter(|p| is_playlist(p)) {
+        let named = list
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(str::to_string);
+        if let (Some(stem), false) = (named, tracks(&list).is_empty()) {
+            found.push((stem, list));
+        }
     }
     if under.len() >= MAX_DEPTH {
         return;

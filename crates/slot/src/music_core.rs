@@ -357,6 +357,8 @@ pub struct MusicCore {
     shuffle: bool,
     repeat: Repeat,
     list: Option<usize>,
+    /// Tracks lined up to play next, before the disc's own order carries on.
+    queue: std::collections::VecDeque<usize>,
     held: u16,
     seed: u64,
     cover: Option<Vec<u8>>,
@@ -376,6 +378,7 @@ struct Drawn {
     shuffle: bool,
     repeat: Repeat,
     list: Option<usize>,
+    queue: Vec<usize>,
 }
 
 impl Default for MusicCore {
@@ -402,6 +405,7 @@ impl MusicCore {
             shuffle: false,
             repeat: Repeat::Off,
             list: None,
+            queue: std::collections::VecDeque::new(),
             held: 0,
             seed: seed | 1,
             cover: None,
@@ -438,6 +442,11 @@ impl MusicCore {
 
     pub fn repeat(&self) -> Repeat {
         self.repeat
+    }
+
+    /// The tracks lined up to play next, soonest first.
+    pub fn queued(&self) -> Vec<usize> {
+        self.queue.iter().copied().collect()
     }
 
     pub fn list_open(&self) -> bool {
@@ -506,6 +515,25 @@ impl MusicCore {
     }
 
     fn next(&mut self, by_hand: bool) {
+        // A track lined up to play next comes before whatever the disc's order holds.
+        while let Some(track) = self.queue.pop_front() {
+            let place = self.order.iter().position(|t| *t == track);
+            let opened = place.is_some_and(|place| match open(&self.tracks[track]) {
+                Ok(opened) => {
+                    self.at = place;
+                    self.playing = Some(opened.playing);
+                    true
+                }
+                Err(e) => {
+                    eprintln!("slot: music: {}: {e}", self.tracks[track].display());
+                    false
+                }
+            });
+            if opened {
+                self.wake_from_the_end();
+                return;
+            }
+        }
         if self.repeat == Repeat::Track && !by_hand {
             self.open_from(self.at, 1);
             return;
@@ -577,7 +605,16 @@ impl MusicCore {
             self.next(true);
         }
         if on(ButtonMask::X) {
-            self.set_shuffle(!self.shuffle);
+            match self.list {
+                // In the track list X lines a track up to play next, or takes it out of the line again.
+                Some(cursor) => match self.queue.iter().position(|t| *t == cursor) {
+                    Some(at) => {
+                        self.queue.remove(at);
+                    }
+                    None => self.queue.push_back(cursor),
+                },
+                None => self.set_shuffle(!self.shuffle),
+            }
         }
         if on(ButtonMask::Y) {
             self.repeat = self.repeat.next();
@@ -704,10 +741,14 @@ impl RetroCore for MusicCore {
             return Err(CoreError::Load(format!("no tracks in {}", rom.display())));
         }
         self.disc = rom.to_path_buf();
-        self.name = rom
-            .file_name()
+        let named = match slot_store::music::is_playlist(rom) {
+            true => rom.file_stem(),
+            false => rom.file_name(),
+        };
+        self.name = named
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
+        self.queue.clear();
         self.order = (0..tracks.len()).collect();
         self.tracks = tracks;
         self.at = 0;
@@ -909,6 +950,7 @@ impl MusicCore {
             shuffle: self.shuffle,
             repeat: self.repeat,
             list: self.list,
+            queue: self.queue.iter().copied().collect(),
         };
         if self.drawn.as_ref() == Some(&now) {
             self.draw_bars();
@@ -1115,7 +1157,20 @@ impl MusicCore {
                 (false, true) => ink::BRIGHT,
                 (false, false) => ink::DIM,
             };
-            page.line(&name, (16, y + 1, W - 32, 19), 12.0, Set::Left, c, ground);
+            let queued = self.queue.iter().position(|t| *t == track);
+            let room = if queued.is_some() { 56 } else { 32 };
+            page.line(&name, (16, y + 1, W - room, 19), 12.0, Set::Left, c, ground);
+            if let Some(place) = queued {
+                let mark = format!("+{}", place + 1);
+                page.line(
+                    &mark,
+                    (W - 44, y + 1, 28, 19),
+                    12.0,
+                    Set::Right,
+                    ink::LIT,
+                    ground,
+                );
+            }
         }
     }
 }

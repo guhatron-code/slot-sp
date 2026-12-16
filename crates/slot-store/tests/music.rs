@@ -169,3 +169,66 @@ fn a_card_with_no_music_folder_scans_as_before() {
     put(d.path(), "Games/GBA/Emerald.gba");
     assert_eq!(scan(d.path()).unwrap().len(), 1);
 }
+
+#[test]
+fn a_playlist_is_a_disc_of_the_tracks_it_names_in_its_own_order() {
+    let d = tempfile::tempdir().unwrap();
+    put(d.path(), "Music/Blue/01 so what.mp3");
+    put(d.path(), "Music/Blue/02 freddie.mp3");
+    put(d.path(), "Music/Kid A/01.flac");
+    let list = d.path().join("Music/Playlists/Night Drive.m3u8");
+    std::fs::create_dir_all(list.parent().unwrap()).unwrap();
+    let whole = d.path().join("Music/Blue/01 so what.mp3");
+    std::fs::write(
+        &list,
+        format!(
+            "\u{feff}#EXTM3U\r\n#EXTINF:123,Kid A\r\n../Kid A/01.flac\r\n\r\n..\\Blue\\02 freddie.mp3\r\n../Gone/missing.mp3\r\n../Blue/cover.jpg\r\n{}\r\n",
+            whole.display()
+        ),
+    )
+    .unwrap();
+    let names: Vec<String> = tracks(&list)
+        .iter()
+        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, ["01.flac", "02 freddie.mp3", "01 so what.mp3"]);
+    assert_eq!(stems(d.path()), ["Blue", "Kid A", "Night Drive"]);
+    let disc = discs(d.path())
+        .into_iter()
+        .find(|(stem, _)| stem == "Night Drive")
+        .unwrap();
+    assert_eq!(disc.1, list);
+    assert_eq!(cover_file(&list), None);
+    put(d.path(), "Music/Playlists/Night Drive.png");
+    assert_eq!(cover_file(&list), Some(list.with_extension("png")));
+    put(d.path(), "Cache/Music/Night Drive.png");
+    assert_eq!(
+        slot_store::music::cached_cover_of(&list),
+        Some(d.path().join("Cache/Music/Night Drive.png"))
+    );
+}
+
+#[test]
+fn a_playlist_that_names_nothing_on_the_card_is_not_a_disc() {
+    let d = tempfile::tempdir().unwrap();
+    put(d.path(), "Music/Blue/01.mp3");
+    std::fs::write(d.path().join("Music/empty.m3u"), "#EXTM3U\n").unwrap();
+    std::fs::write(
+        d.path().join("Music/lost.m3u"),
+        "nowhere/a.mp3\n/etc/passwd\n",
+    )
+    .unwrap();
+    std::fs::write(
+        d.path().join("Music/binary.m3u"),
+        [0xffu8, 0x00, 0xfe, 0x0a, 0x80],
+    )
+    .unwrap();
+    std::fs::create_dir_all(d.path().join("Music/folder.m3u")).unwrap();
+    assert_eq!(stems(d.path()), ["Blue"]);
+    let mut long = String::new();
+    for _ in 0..5000 {
+        long.push_str("Blue/01.mp3\n");
+    }
+    std::fs::write(d.path().join("Music/long.m3u"), long).unwrap();
+    assert_eq!(tracks(&d.path().join("Music/long.m3u")).len(), 2000);
+}
