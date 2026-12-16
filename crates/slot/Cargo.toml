@@ -13,6 +13,7 @@ romm = []
 nds = ["slot-store/nds", "slot-ui/nds"]
 snes = ["slot-store/snes", "slot-ui/snes"]
 geist = ["slot-ui/geist"]
+music = ["slot-store/music", "slot-ui/music", "dep:symphonia"]
 
 [dependencies]
 slot-gfx = { path = "../slot-gfx", default-features = false }
@@ -39,6 +40,7 @@ webpki-roots = { workspace = true }
 crc32fast = { workspace = true }
 flate2 = { workspace = true }
 jpeg-decoder = { workspace = true }
+symphonia = { workspace = true, optional = true }
 image-webp = { workspace = true }
 
 [dev-dependencies]

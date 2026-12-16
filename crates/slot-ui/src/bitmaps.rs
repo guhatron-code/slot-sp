@@ -13,6 +13,8 @@ pub enum Mould {
     Ds,
     #[cfg(feature = "snes")]
     Snes,
+    #[cfg(feature = "music")]
+    Cd,
 }
 
 pub const GBA_CART_W: u32 = 360;
@@ -205,19 +207,19 @@ pub fn chip() -> &'static [u8] {
     load(CHIP_PNG, CHIP_W, CHIP_H, &P)
 }
 
-#[cfg(any(feature = "nds", feature = "snes"))]
+#[cfg(any(feature = "nds", feature = "snes", feature = "music"))]
 const MOUTH_SPAN: (usize, usize) = (232, 488);
 #[cfg(feature = "nds")]
 const MOUTH_CUTS: [(usize, usize); 2] = [(276, 329), (391, 445)];
 #[cfg(feature = "nds")]
 pub const DS_MOUTH_W: u32 = 149;
 /// Two 32 px stretches taken from inside the DS cuts, which are known to be plain.
-#[cfg(feature = "snes")]
+#[cfg(any(feature = "snes", feature = "music"))]
 const MOUTH_CUTS: [(usize, usize); 2] = [(290, 322), (398, 430)];
-#[cfg(feature = "snes")]
+#[cfg(any(feature = "snes", feature = "music"))]
 pub const SNES_MOUTH_W: u32 = 192;
 
-#[cfg(any(feature = "nds", feature = "snes"))]
+#[cfg(any(feature = "nds", feature = "snes", feature = "music"))]
 fn narrowed(src: &[u8]) -> Vec<u8> {
     let w = SLOT_W as usize;
     let (left, right) = MOUTH_SPAN;
@@ -269,25 +271,25 @@ pub fn ds_slot_front_light() -> &'static [u8] {
     P.get_or_init(|| narrowed(slot_front_light()))
 }
 
-#[cfg(feature = "snes")]
+#[cfg(any(feature = "snes", feature = "music"))]
 pub fn snes_slot_back() -> &'static [u8] {
     static P: OnceLock<Vec<u8>> = OnceLock::new();
     P.get_or_init(|| narrowed(slot_back()))
 }
 
-#[cfg(feature = "snes")]
+#[cfg(any(feature = "snes", feature = "music"))]
 pub fn snes_slot_front() -> &'static [u8] {
     static P: OnceLock<Vec<u8>> = OnceLock::new();
     P.get_or_init(|| narrowed(slot_front()))
 }
 
-#[cfg(feature = "snes")]
+#[cfg(any(feature = "snes", feature = "music"))]
 pub fn snes_slot_back_light() -> &'static [u8] {
     static P: OnceLock<Vec<u8>> = OnceLock::new();
     P.get_or_init(|| narrowed(slot_back_light()))
 }
 
-#[cfg(feature = "snes")]
+#[cfg(any(feature = "snes", feature = "music"))]
 pub fn snes_slot_front_light() -> &'static [u8] {
     static P: OnceLock<Vec<u8>> = OnceLock::new();
     P.get_or_init(|| narrowed(slot_front_light()))
@@ -436,6 +438,8 @@ pub fn shell_asset(mould: Mould, clear: bool) -> &'static [u8] {
         (Mould::Ds, _) => return ds_cart(),
         #[cfg(feature = "snes")]
         (Mould::Snes, _) => return snes_cart(),
+        #[cfg(feature = "music")]
+        (Mould::Cd, _) => return crate::cd_case::cd_case(),
     };
     load(bytes, w, h, slot)
 }

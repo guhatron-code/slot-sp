@@ -23,6 +23,12 @@ pub const SNES_W: u32 = 1280;
 #[cfg(feature = "snes")]
 pub const SNES_H: u32 = 482;
 
+/// A square, like the cover on the jewel case.
+#[cfg(feature = "music")]
+pub const CD_W: u32 = 1024;
+#[cfg(feature = "music")]
+pub const CD_H: u32 = 1024;
+
 pub fn size(platform: Platform) -> (u32, u32) {
     match platform {
         Platform::Gba | Platform::Gbav => (W, H),
@@ -30,6 +36,8 @@ pub fn size(platform: Platform) -> (u32, u32) {
         Platform::Nds => (DS_W, DS_H),
         #[cfg(feature = "snes")]
         Platform::Snes => (SNES_W, SNES_H),
+        #[cfg(feature = "music")]
+        Platform::Music => (CD_W, CD_H),
         Platform::Gb | Platform::Gbc => (GB_W, GB_H),
     }
 }

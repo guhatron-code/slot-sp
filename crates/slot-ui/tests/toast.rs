@@ -86,6 +86,9 @@ fn the_banner_says_what_happened_and_never_what_is_on_screen() {
         GbColors::all().map(Toast::Palette).collect::<Vec<_>>()[..],
         "the palette banners do not follow the fixed ones in palette order"
     );
+    // The SNES build ends the list with its own two warnings, which name X and Y.
+    #[cfg(feature = "snes")]
+    let all = &all[..all.len() - QuickRow::SNES_RENAMED.len()];
     assert_eq!(
         all[32 + palettes..],
         QuickRow::ALL

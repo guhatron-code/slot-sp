@@ -43,6 +43,8 @@ pub fn box_size(platform: Platform) -> (u32, u32) {
         Platform::Nds => (318, 282),
         #[cfg(feature = "snes")]
         Platform::Snes => (318, 282),
+        #[cfg(feature = "music")]
+        Platform::Music => (285, 282),
         Platform::Gb | Platform::Gbc => (312, 277),
     }
 }
@@ -825,6 +827,10 @@ fn has_own_shape(platform: slot_store::Platform) -> bool {
     }
     #[cfg(feature = "snes")]
     if platform == slot_store::Platform::Snes {
+        return true;
+    }
+    #[cfg(feature = "music")]
+    if platform == slot_store::Platform::Music {
         return true;
     }
     let _ = platform;

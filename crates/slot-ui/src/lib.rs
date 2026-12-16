@@ -1,6 +1,8 @@
 mod art;
 pub use art::{cover, cover_bytes, decode_png_bytes};
 mod bitmaps;
+#[cfg(feature = "music")]
+mod cd_case;
 #[cfg(feature = "snes")]
 mod snes_cart;
 pub use bitmaps::{
@@ -63,9 +65,10 @@ pub use bitmaps::{
     DS_MOUTH_W,
 };
 #[cfg(feature = "snes")]
+pub use bitmaps::{snes_cart, snes_cart_mask, SNES_BAY, SNES_CART_H, SNES_CART_W};
+#[cfg(any(feature = "snes", feature = "music"))]
 pub use bitmaps::{
-    snes_cart, snes_cart_mask, snes_slot_back, snes_slot_back_light, snes_slot_front,
-    snes_slot_front_light, SNES_BAY, SNES_CART_H, SNES_CART_W, SNES_MOUTH_W,
+    snes_slot_back, snes_slot_back_light, snes_slot_front, snes_slot_front_light, SNES_MOUTH_W,
 };
 pub use board::{
     bare_board_face, baseos_cart_face, board_at, board_face, board_from, board_from_shaped,
@@ -77,6 +80,8 @@ pub use board::{
     LID_TURN, ROM_H, ROM_W, ROM_X, ROM_Y, SHADOW_H, SHADOW_W, SLIDE_SHARE, SLIDE_UP, SOCKET_H,
     SOCKET_U, SOCKET_V, SOCKET_W, TURN_PAD,
 };
+#[cfg(feature = "music")]
+pub use cart::CD_LABEL;
 pub use cart::{
     bare_face, cart_backing, cart_box, cart_face, cart_face_with, cart_interior, cart_shadow,
     clean_label, folder_gb_shell, gb_cart_shadow, gb_shell_of, hand_reveal, is_clear, label_colour,
@@ -89,6 +94,8 @@ pub use cart::{
 pub use cart::{DS_LABEL_H, DS_LABEL_W, DS_LABEL_X, DS_LABEL_Y};
 #[cfg(feature = "snes")]
 pub use cart::{SNES_LABEL_H, SNES_LABEL_W, SNES_LABEL_X, SNES_LABEL_Y};
+#[cfg(feature = "music")]
+pub use cd_case::{cd_case, cd_case_mask, CD_CASE_H, CD_CASE_W};
 pub use checkbox::count_badge_face;
 pub use clock::{
     clock_label, date_time_text, hhmm, time_text, ClockFaceSet, ClockFaces, ClockPicker, ClockRow,

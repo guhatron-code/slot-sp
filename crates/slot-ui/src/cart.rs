@@ -73,6 +73,8 @@ enum Shape {
     Ds,
     #[cfg(feature = "snes")]
     Snes,
+    #[cfg(feature = "music")]
+    Cd,
 }
 
 #[cfg(feature = "snes")]
@@ -85,6 +87,9 @@ pub const SNES_LABEL_W: u32 = 170;
 pub const SNES_LABEL_H: u32 = 64;
 #[cfg(feature = "snes")]
 const SNES_LABEL: (u32, u32, u32, u32) = (SNES_LABEL_X, SNES_LABEL_Y, SNES_LABEL_W, SNES_LABEL_H);
+/// The cover's square on the jewel case, right of the hinge strip.
+#[cfg(feature = "music")]
+pub const CD_LABEL: (u32, u32, u32, u32) = (32, 6, 200, 200);
 
 #[cfg(feature = "nds")]
 pub const DS_LABEL_X: u32 = 15;
@@ -104,6 +109,8 @@ pub fn folder_gb_shell(cart: &Cart) -> Option<GbShell> {
         Platform::Nds => None,
         #[cfg(feature = "snes")]
         Platform::Snes => None,
+        #[cfg(feature = "music")]
+        Platform::Music => None,
         Platform::Gb | Platform::Gbc => Some(match cart.shell.map(|c| c.outline) {
             Some(Outline::Notched) => GbShell::Notched,
             Some(Outline::Rounded) => GbShell::Rounded,
@@ -131,6 +138,8 @@ pub fn shelf_shape(cart: &Cart) -> (Option<GbShell>, bool) {
         (Platform::Nds, _) => None,
         #[cfg(feature = "snes")]
         (Platform::Snes, _) => None,
+        #[cfg(feature = "music")]
+        (Platform::Music, _) => None,
         (_, Some(Outline::Notched)) => Some(GbShell::Notched),
         (_, Some(Outline::Rounded)) => Some(GbShell::Rounded),
         _ => match slot_store::header_index::peek_gb_header(&cart.rom).flatten() {
@@ -149,6 +158,8 @@ pub fn gb_shell_of(cart: &Cart) -> Option<GbShell> {
         Platform::Nds => None,
         #[cfg(feature = "snes")]
         Platform::Snes => None,
+        #[cfg(feature = "music")]
+        Platform::Music => None,
         Platform::Gb | Platform::Gbc => Some(match cart.shell.map(|c| c.outline) {
             Some(Outline::Notched) => GbShell::Notched,
             Some(Outline::Rounded) => GbShell::Rounded,
@@ -182,6 +193,10 @@ fn shape_of(cart: &Cart) -> Shape {
     #[cfg(feature = "snes")]
     if cart.platform == Platform::Snes {
         return Shape::Snes;
+    }
+    #[cfg(feature = "music")]
+    if cart.platform == Platform::Music {
+        return Shape::Cd;
     }
     match gb_shell_of(cart) {
         None => Shape::Gba,
@@ -234,6 +249,15 @@ fn spec(shape: Shape) -> Spec {
             mould: Mould::Snes,
             paint: bitmaps::snes_cart(),
         },
+        #[cfg(feature = "music")]
+        Shape::Cd => Spec {
+            w: crate::cd_case::CD_CASE_W,
+            h: crate::cd_case::CD_CASE_H,
+            label: CD_LABEL,
+            mask: crate::cd_case::cd_case_mask(),
+            mould: Mould::Cd,
+            paint: crate::cd_case::cd_case(),
+        },
     }
 }
 
@@ -254,6 +278,12 @@ pub fn seated_box(platform: Platform) -> (u32, u32) {
             (SEATED_H * bitmaps::SNES_CART_W + bitmaps::SNES_CART_H / 2) / bitmaps::SNES_CART_H,
             SEATED_H,
         ),
+        #[cfg(feature = "music")]
+        Platform::Music => (
+            (SEATED_H * crate::cd_case::CD_CASE_W + crate::cd_case::CD_CASE_H / 2)
+                / crate::cd_case::CD_CASE_H,
+            SEATED_H,
+        ),
         Platform::Gb | Platform::Gbc => (SEATED_W, GB_SEATED_H),
     }
 }
@@ -265,6 +295,8 @@ pub fn cart_box(platform: Platform) -> (u32, u32) {
         Platform::Nds => Shape::Ds,
         #[cfg(feature = "snes")]
         Platform::Snes => Shape::Snes,
+        #[cfg(feature = "music")]
+        Platform::Music => Shape::Cd,
         Platform::Gb | Platform::Gbc => Shape::Gb(GbShell::Notched),
     });
     (s.w, s.h)
@@ -401,6 +433,10 @@ fn handwritten(s: &Spec, cart: &Cart) -> Option<CartFace> {
     if cart.platform == Platform::Snes {
         return None;
     }
+    #[cfg(feature = "music")]
+    if cart.platform == Platform::Music {
+        return None;
+    }
     let (mut face, written) = hand_parts(s, cart)?;
     paste_ink(s, &mut face, written.colour, &written.ink);
     clip_to_silhouette(s, &mut face);
@@ -414,6 +450,10 @@ pub fn writes_by_hand(cart: &Cart) -> bool {
     }
     #[cfg(feature = "snes")]
     if cart.platform == Platform::Snes {
+        return false;
+    }
+    #[cfg(feature = "music")]
+    if cart.platform == Platform::Music {
         return false;
     }
     cart.label.is_none() && crate::hand::hand_font().is_some()
@@ -435,6 +475,10 @@ pub fn hand_reveal(cart: &Cart, frames: u32) -> Option<HandReveal> {
     }
     #[cfg(feature = "snes")]
     if cart.platform == Platform::Snes {
+        return None;
+    }
+    #[cfg(feature = "music")]
+    if cart.platform == Platform::Music {
         return None;
     }
     let (mut blank, written) = hand_parts(&s, cart)?;
@@ -534,6 +578,8 @@ pub fn neutral_shell(mould: Mould, clear: bool) -> Vec<u8> {
         Mould::Ds => Shape::Ds,
         #[cfg(feature = "snes")]
         Mould::Snes => Shape::Snes,
+        #[cfg(feature = "music")]
+        Mould::Cd => Shape::Cd,
     };
     let s = spec(shape);
     assert_eq!(
@@ -601,6 +647,8 @@ fn dress(s: &Spec, rgba: &mut [u8]) {
         Mould::Ds => "NINTENDO DS",
         #[cfg(feature = "snes")]
         Mould::Snes => "SUPER NINTENDO",
+        #[cfg(feature = "music")]
+        Mould::Cd => "COMPACT DISC",
     };
     stamp_console(rgba, s.w, s.h, title, y0);
 }
@@ -746,6 +794,10 @@ fn keeps_own_colour(mould: Mould) -> bool {
     if mould == Mould::Snes {
         return true;
     }
+    #[cfg(feature = "music")]
+    if mould == Mould::Cd {
+        return true;
+    }
     let _ = mould;
     false
 }
@@ -786,6 +838,9 @@ fn generated_label(s: &Spec, title: &str, bg: [u8; 3]) -> Vec<u8> {
                 let room = (lh - 2 * PAD) as f32;
                 (room / 2.3, room, 2)
             }
+            // The cover square is big: the title is set like a line on a sleeve, not filled out.
+            #[cfg(feature = "music")]
+            Mould::Cd => (26.0, (lh - 2 * PAD) as f32, MAX_LINES),
             _ => {
                 let room = (lh - 2 * PAD) as f32;
                 (room / MAX_LINES as f32, room, MAX_LINES)

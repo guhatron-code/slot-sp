@@ -86,6 +86,8 @@ pub fn shell_for(cart: &Cart) -> Shell {
         Platform::Nds => gba_shell_for(""),
         #[cfg(feature = "snes")]
         Platform::Snes => gba_shell_for(""),
+        #[cfg(feature = "music")]
+        Platform::Music => gba_shell_for(""),
         Platform::Gb | Platform::Gbc => gb_shell_for(&cart.rom),
     }
 }
@@ -103,6 +105,8 @@ pub fn indexed_shell(cart: &Cart) -> Option<Shell> {
         Platform::Nds => None,
         #[cfg(feature = "snes")]
         Platform::Snes => None,
+        #[cfg(feature = "music")]
+        Platform::Music => None,
         Platform::Gb | Platform::Gbc => slot_store::header_index::peek_gb_header(&cart.rom)
             .map(|h| gb_shell_from(h.as_ref(), &cart.rom)),
     }
