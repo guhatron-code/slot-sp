@@ -232,3 +232,22 @@ fn a_playlist_that_names_nothing_on_the_card_is_not_a_disc() {
     std::fs::write(d.path().join("Music/long.m3u"), long).unwrap();
     assert_eq!(tracks(&d.path().join("Music/long.m3u")).len(), 2000);
 }
+
+#[test]
+fn a_playlist_cannot_reach_outside_the_cards_music() {
+    let d = tempfile::tempdir().unwrap();
+    put(d.path(), "Music/Blue/01.mp3");
+    put(d.path(), "Elsewhere/secret.mp3");
+    put(d.path(), "Games/GBA/sound.wav");
+    let outside = d.path().join("Elsewhere/secret.mp3");
+    let list = d.path().join("Music/Sneaky.m3u");
+    std::fs::write(
+        &list,
+        format!(
+            "../Elsewhere/secret.mp3\n../../../../../../etc/hosts.mp3\n{}\n../Games/GBA/sound.wav\nBlue/../Blue/01.mp3\n",
+            outside.display()
+        ),
+    )
+    .unwrap();
+    assert_eq!(tracks(&list), [d.path().join("Music/Blue/01.mp3")]);
+}

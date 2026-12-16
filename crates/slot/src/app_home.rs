@@ -73,8 +73,31 @@ impl App {
         (self.canvas().w as u32, self.canvas().h as u32)
     }
 
+    /// The carts the shelves now show, each once: what kid mode or a collections-only card hides is not
+    /// Home's to show either.
+    fn home_carts(&self) -> Vec<&Cart> {
+        let mut seen = std::collections::HashSet::new();
+        (0..self.shelves.len())
+            .filter(|at| self.row_target(*at).is_some())
+            .flat_map(|at| self.shelves[at].1.carts.iter())
+            .filter(|c| seen.insert((c.platform, c.stem.as_str())))
+            .collect()
+    }
+
+    /// Something is up over the shelf that Home must not hide or take presses from.
+    fn home_gives_way(&self) -> bool {
+        self.repair_prompt
+            || self.forget_prompt
+            || self.kid_prompt.is_some()
+            || self.keyboard.is_some()
+            || self.update.is_some()
+            || self.fetch_art.is_some()
+            || self.studio.is_some()
+    }
+
     pub(super) fn open_home(&mut self) {
-        if !matches!(self.phase, Phase::Shelf) {
+        // A locked kid mode keeps to its shelf: Home would be a way round it, and a place to get stuck.
+        if !matches!(self.phase, Phase::Shelf) || self.kid_locked() {
             return;
         }
         self.playtime.flush();
@@ -114,12 +137,15 @@ impl App {
     }
 
     fn home_data(&self) -> HomeData {
+        let shown = self.home_carts();
         let recents: Vec<&Cart> = self
             .state
             .recents
             .iter()
             .filter_map(|r| {
-                self.carts()
+                shown
+                    .iter()
+                    .copied()
                     .find(|c| c.platform == r.platform && c.stem == r.stem)
             })
             .collect();
@@ -174,7 +200,7 @@ impl App {
                 .iter()
                 .find(|c| is_music(c.platform))
                 .map(|disc| (game_of(disc), disc.label.clone())),
-            games: self.carts().filter(|c| !is_music(c.platform)).count(),
+            games: shown.iter().filter(|c| !is_music(c.platform)).count(),
             played_secs: self.playtime.total_but(music()),
         }
     }
@@ -186,6 +212,9 @@ impl App {
 
     /// Takes a press while Home is open. Returns whether it was Home's to take.
     pub(super) fn home_input(&mut self, action: Action) -> bool {
+        if self.home_gives_way() {
+            return false;
+        }
         let Some(view) = &self.home else {
             return false;
         };
@@ -213,8 +242,16 @@ impl App {
                     self.home_act(tile);
                 }
             }
-            Action::GbaDown(Btn::B) | Action::NextShelf | Action::PreviousShelf => {
-                self.close_home()
+            Action::GbaDown(Btn::B) | Action::PreviousShelf => self.close_home(),
+            // The right shoulder goes on to the first shelf of the carousel.
+            Action::NextShelf => {
+                self.close_home();
+                if let Some(first) = (0..self.shelves.len()).find_map(|at| self.row_target(at)) {
+                    if first != self.shelf_at {
+                        self.land_on(first);
+                        self.note_shelf();
+                    }
+                }
             }
             _ => {}
         }
@@ -266,7 +303,8 @@ impl App {
             return self.refuse();
         }
         self.close_home();
-        if play {
+        // A wrapped gift is unwrapped first, as it is from the shelf.
+        if play && !self.unwrap_seated() {
             self.home_load = load;
             self.insert(false);
         }
@@ -274,7 +312,8 @@ impl App {
 
     fn random_game(&mut self) -> Option<Game> {
         let games: Vec<Game> = self
-            .carts()
+            .home_carts()
+            .into_iter()
             .filter(|c| !is_music(c.platform))
             .map(game_of)
             .collect();
@@ -291,7 +330,10 @@ impl App {
     }
 
     pub(super) fn home_shown(&self) -> bool {
-        self.home.is_some() && matches!(self.phase, Phase::Shelf) && !self.shutting_down()
+        self.home.is_some()
+            && matches!(self.phase, Phase::Shelf)
+            && !self.shutting_down()
+            && !self.home_gives_way()
     }
 
     pub(super) fn draw_home(&self, out: &mut Vec<Draw>) {
@@ -308,6 +350,8 @@ impl App {
         }
         super::draw_empty_slot(self.canvas(), self.slot_faces, out);
         self.draw_status_footer(out);
+        // Volume, brightness and toasts show over Home as they do over the shelf.
+        self.hud.draw(self.canvas(), self.now(), out);
     }
 
     /// Counts play time and loads the save a Home tile asked for once its game is running.

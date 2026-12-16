@@ -9,6 +9,8 @@ pub const EXTENSIONS: [&str; 6] = ["mp3", "flac", "ogg", "m4a", "wav", "aac"];
 pub const PLAYLISTS: [&str; 2] = ["m3u", "m3u8"];
 /// A playlist longer than this is cut short, so a runaway file cannot stall the shelf.
 const PLAYLIST_MAX: usize = 2000;
+/// No more of a playlist file than this is read.
+const PLAYLIST_BYTES: u64 = 1 << 20;
 const COVER_STEMS: [&str; 2] = ["cover", "folder"];
 const COVER_EXTENSIONS: [&str; 3] = ["jpg", "jpeg", "png"];
 /// Album folders nest as Artist/Album; anything deeper than this is not walked.
@@ -47,21 +49,48 @@ pub fn is_playlist(path: &Path) -> bool {
     has_extension(path, &PLAYLISTS) && path.is_file()
 }
 
+/// A path with its `.` and `..` steps worked out, or `None` if it climbs above its own start.
+fn plain(path: &Path) -> Option<PathBuf> {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                if !out.pop() {
+                    return None;
+                }
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    Some(out)
+}
+
 /// The tracks a playlist names that are on the card, in its order. A line is a path, taken from the
 /// playlist's own folder unless it is whole; `#` lines and tracks that are not there are passed over.
 fn playlist_tracks(file: &Path) -> Vec<PathBuf> {
-    let Ok(bytes) = std::fs::read(file) else {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    let read = std::fs::File::open(file).map(|f| f.take(PLAYLIST_BYTES).read_to_end(&mut bytes));
+    if !matches!(read, Ok(Ok(_))) {
         return Vec::new();
-    };
+    }
     let text = String::from_utf8_lossy(&bytes);
     let dir = file.parent().unwrap_or(Path::new("."));
+    // A playlist names tracks of the card's music, wherever under `Music/` it sits itself.
+    let Some(top) = file
+        .ancestors()
+        .find(|p| p.file_name().is_some_and(|n| n == DIR))
+    else {
+        return Vec::new();
+    };
     text.trim_start_matches('\u{feff}')
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(|line| dir.join(line.replace('\\', "/")))
-        .filter(|p| has_extension(p, &EXTENSIONS) && p.is_file())
         .take(PLAYLIST_MAX)
+        .filter_map(|line| plain(&dir.join(line.replace('\\', "/"))))
+        .filter(|p| p.starts_with(top) && has_extension(p, &EXTENSIONS) && p.is_file())
         .collect()
 }
 

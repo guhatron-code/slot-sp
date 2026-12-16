@@ -109,6 +109,8 @@ pub trait RetroCore: Send {
     fn status(&self) -> Option<String> {
         None
     }
+    /// Stops whatever is sounding without losing its place: a music player pauses. Games ignore it.
+    fn quiet(&mut self) {}
     fn video_xrgb8888(&self) -> &[u8];
     fn take_audio(&mut self) -> Vec<i16>;
     fn serialize(&mut self) -> Result<Vec<u8>, CoreError>;

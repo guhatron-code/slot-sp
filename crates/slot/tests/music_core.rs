@@ -636,8 +636,8 @@ fn x_in_the_track_list_lines_tracks_up_to_play_next() {
     tap(&mut core, ButtonMask::R);
     assert_eq!(
         core.track(),
-        3,
-        "the disc did not carry on from the queued track"
+        1,
+        "the disc did not carry on from where it was before the queue"
     );
     tap(&mut core, ButtonMask::X);
     assert!(core.shuffle(), "X no longer shuffles on the playing screen");

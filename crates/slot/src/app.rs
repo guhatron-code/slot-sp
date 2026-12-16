@@ -837,6 +837,9 @@ pub struct App {
     /// A disc is playing on behind the shelf.
     #[cfg(feature = "music")]
     music_background: bool,
+    /// The sleep timer ran out: whatever disc is sounding is to stop.
+    #[cfg(feature = "music")]
+    music_hush: bool,
     /// The shelf's now-playing strip: what it says, its picture, and the count that changes with it.
     #[cfg(feature = "music")]
     music_strip: Option<(String, Vec<u8>, u64)>,
@@ -1405,6 +1408,8 @@ impl App {
             music_dark: false,
             #[cfg(feature = "music")]
             music_background: false,
+            #[cfg(feature = "music")]
+            music_hush: false,
             #[cfg(feature = "music")]
             music_strip: None,
             #[cfg(feature = "music")]
@@ -2755,6 +2760,10 @@ impl App {
             };
         } else {
             self.start();
+            #[cfg(feature = "home")]
+            if !self.single_cart() && std::env::var_os("SLOT_NO_HOME").is_none() {
+                self.open_home();
+            }
         }
     }
 
@@ -6319,6 +6328,25 @@ impl App {
     }
 
     pub fn apply(&mut self, action: Action) {
+        // With the screen dark over the shelf, a press in a pocket must not put a cart in or open a menu.
+        #[cfg(feature = "music")]
+        if self.music_dark
+            && matches!(self.phase, Phase::Shelf)
+            && !matches!(
+                action,
+                Action::LidClose
+                    | Action::LidOpen
+                    | Action::PowerPress
+                    | Action::PowerHold
+                    | Action::VolumeUp
+                    | Action::VolumeDown
+                    | Action::MuteToggle
+                    | Action::MenuChordDown(_)
+                    | Action::MenuChordUp(_)
+            )
+        {
+            return;
+        }
         self.track_held_dir(action);
         match action {
             Action::LidClose => return self.doze(),
@@ -7691,6 +7719,7 @@ impl App {
         #[cfg(feature = "music")]
         {
             self.music_dark = false;
+            self.music_hush = true;
         }
         self.doze();
         self.sleep_forced = false;
@@ -11324,6 +11353,12 @@ impl App {
         self.music_idle = idle;
     }
 
+    /// Whether the sleep timer has asked for the music to stop; asking clears it.
+    #[cfg(feature = "music")]
+    pub fn take_music_hush(&mut self) -> bool {
+        std::mem::take(&mut self.music_hush)
+    }
+
     #[cfg(feature = "music")]
     pub fn set_music_background(&mut self, playing: bool) {
         self.music_background = playing;
@@ -11407,7 +11442,17 @@ impl App {
 
     fn doze(&mut self) {
         #[cfg(feature = "music")]
-        if self.music_sounding() && !self.sleep_timer_fired() {
+        let plays_on = self.music_sounding() && !self.sleep_timer_fired();
+        #[cfg(not(feature = "music"))]
+        let plays_on = false;
+        let _ = plays_on;
+        // A real sleep ends the sleep timer: it must not fire some time after the device is next woken.
+        #[cfg(feature = "timer")]
+        if !self.sleep_forced && !plays_on {
+            self.set_sleep_timer(0);
+        }
+        #[cfg(feature = "music")]
+        if plays_on {
             self.close_game_menu();
             self.in_game_menu = None;
             self.keyboard = None;

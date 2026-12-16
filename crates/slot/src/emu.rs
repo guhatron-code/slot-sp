@@ -87,6 +87,7 @@ enum Cmd {
     SetOption(String, String),
     Refresh,
     Reset,
+    Quiet,
 }
 
 struct Shared {
@@ -435,7 +436,12 @@ impl EmuHandle {
         self.shared.recording.store(on, Ordering::Relaxed);
     }
 
-    /// What the core says is going on, refreshed about twice a second.
+    /// Asks the core to stop sounding and keep its place.
+    pub fn quiet(&self) {
+        request(&self.cmds, &self.shared, Cmd::Quiet);
+    }
+
+    /// What the core says is going on.
     pub fn status(&self) -> Option<String> {
         self.shared
             .status
@@ -903,13 +909,13 @@ impl Worker {
                 flush_outbound(&mut transport, &link);
                 self.publish(core.video_xrgb8888());
                 self.shared.idle.store(core.idle(), Ordering::Relaxed);
-                if served.is_multiple_of(30) {
-                    let said = core.status();
-                    let mut held = self.shared.status.lock().unwrap_or_else(|e| e.into_inner());
-                    if *held != said {
-                        *held = said;
-                    }
+                // Every core but a music player says nothing here, which costs an uncontended lock.
+                let said = core.status();
+                let mut held = self.shared.status.lock().unwrap_or_else(|e| e.into_inner());
+                if *held != said {
+                    *held = said;
                 }
+                drop(held);
                 self.frame_done(served);
 
                 since_snapshot += 1;
@@ -1097,6 +1103,7 @@ impl Worker {
             Cmd::SetOption(key, value) => {
                 core.set_option(&key, &value);
             }
+            Cmd::Quiet => core.quiet(),
             Cmd::Reset => {
                 core.reset();
                 self.shared.cuts.fetch_add(1, Ordering::Relaxed);

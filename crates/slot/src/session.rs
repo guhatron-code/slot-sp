@@ -392,6 +392,8 @@ impl Session {
         self.stop_background();
         emu.set_input(slot_retro::ButtonMask(0));
         emu.set_speed(Speed::Normal);
+        // Behind the shelf nothing ticks the core, so it keeps its own time.
+        emu.set_driven(false);
         self.background = Some(Background {
             stem,
             emu,
@@ -404,12 +406,18 @@ impl Session {
     /// Menu with A stops the disc behind the shelf; Menu with a shoulder skips a track.
     #[cfg(feature = "music")]
     fn background_keys(&mut self, action: Action) {
-        if !matches!(self.app.phase(), Phase::Shelf) {
-            return;
-        }
+        let on_shelf = matches!(self.app.phase(), Phase::Shelf);
         let Some(bg) = &mut self.background else {
             return;
         };
+        if !on_shelf {
+            // A chord let go off the shelf must not leave its key held.
+            if bg.keys != 0 {
+                bg.keys = 0;
+                bg.emu.set_input(slot_retro::ButtonMask(0));
+            }
+            return;
+        }
         let (btn, down) = match action {
             Action::MenuChordDown(b) => (b, true),
             Action::MenuChordUp(b) => (b, false),
@@ -428,6 +436,15 @@ impl Session {
     /// Looks after the disc behind the shelf: its volume, its sleep, its place on the card, and its end.
     #[cfg(feature = "music")]
     fn tend_background(&mut self) {
+        if self.app.take_music_hush() {
+            // The sleep timer ran out: the disc stops where it is, in the slot or behind the shelf.
+            self.stop_background();
+            if matches!(self.emu_cart, Some((_, Platform::Music))) {
+                if let Some(emu) = &self.emu {
+                    emu.quiet();
+                }
+            }
+        }
         let dozing = self.dozing();
         let volume = self.app.output_volume();
         let Some(bg) = &mut self.background else {
@@ -767,6 +784,8 @@ impl Session {
             return;
         };
         bg.emu.set_input(slot_retro::ButtonMask(0));
+        bg.emu.set_driven(self.driven);
+        bg.emu.set_fixed_present(self.fixed_present);
         self.app.set_core(slot_store::Core::Music);
         self.app.set_platform(Platform::Music);
         self.app

@@ -96,10 +96,21 @@ fn cached_line(line: &str, key: &str, len: u64, secs: u64) -> Option<u32> {
     u32::from_str_radix(c, 16).ok()
 }
 
+/// A disc's cover comes from the disc itself, never from the art servers.
+fn no_art_for(platform: slot_store::Platform) -> bool {
+    #[cfg(feature = "music")]
+    if platform == slot_store::Platform::Music {
+        return true;
+    }
+    let _ = platform;
+    false
+}
+
 pub fn missing_art(root: &Path) -> Vec<Cart> {
     slot_store::scan(root)
         .unwrap_or_default()
         .into_iter()
         .filter(|c| c.label.is_none())
+        .filter(|c| !no_art_for(c.platform))
         .collect()
 }

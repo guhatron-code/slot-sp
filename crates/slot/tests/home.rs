@@ -149,11 +149,13 @@ fn play_time_adds_up_survives_a_restart_and_shrugs_off_a_bad_file() {
         b"\xff\xfe junk\nGBA/Emerald\tmany\nGBA/A Game\t-4\nGB/Tab\tin name\t7\nGBA/Fusion\t60\n",
     )
     .unwrap();
+    let torn = PlayTime::load(d.path());
     assert_eq!(
-        PlayTime::load(d.path()).total_but(None),
-        0,
-        "a file that is not text is not read"
+        torn.of(Platform::Gba, "Fusion"),
+        60,
+        "one bad byte cost every game its time"
     );
+    assert_eq!(torn.total_but(None), 67);
     std::fs::write(
         d.path().join(slot::playtime::FILE),
         "GBA/Emerald\tmany\nGBA/A Game\t-4\nGB/Tab\tin name\t7\nGBA/Fusion\t60\n",
@@ -327,4 +329,42 @@ fn time_is_counted_only_while_a_game_is_being_played() {
     }
     let paused = a.played_secs(Platform::Gba, "Fusion");
     assert!(paused - played <= 1, "time ran on with the menu open");
+}
+
+#[test]
+fn a_locked_kid_mode_never_sees_home() {
+    let d = card(&["Fusion", "Emerald"], None);
+    let state = slot_store::read_slot_state(d.path());
+    write_slot_state(
+        d.path(),
+        &SlotState {
+            kid_mode: slot_store::KidMode::OneShelf,
+            ..state
+        },
+    )
+    .unwrap();
+    let mut a = App::boot(d.path());
+    assert!(a.kid_locked());
+    assert!(!a.home_open(), "a locked kid mode opened on Home");
+    for _ in 0..6 {
+        press(&mut a, Action::PreviousShelf);
+    }
+    assert!(
+        !a.home_open(),
+        "the left shoulder led a locked kid mode Home"
+    );
+}
+
+#[test]
+fn the_right_shoulder_leaves_home_for_the_first_shelf() {
+    let d = card(&["Fusion", "Emerald"], None);
+    let mut a = App::boot(d.path());
+    assert!(a.home_open());
+    press(&mut a, Action::NextShelf);
+    assert!(!a.home_open());
+    press(&mut a, Action::PreviousShelf);
+    assert!(
+        a.home_open(),
+        "one press left of the first shelf is not Home"
+    );
 }

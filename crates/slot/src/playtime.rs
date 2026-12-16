@@ -24,8 +24,9 @@ impl PlayTime {
     /// Reads the card's play times; a missing or unreadable file is an empty one.
     pub fn load(root: &Path) -> PlayTime {
         let path = root.join(FILE);
-        let secs = std::fs::read_to_string(&path)
-            .unwrap_or_default()
+        // One bad byte must not cost every game its time: what will not read as text is passed over.
+        let text = std::fs::read(&path).unwrap_or_default();
+        let secs = String::from_utf8_lossy(&text)
             .lines()
             .filter_map(|line| {
                 let (key, secs) = line.rsplit_once('\t')?;

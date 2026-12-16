@@ -158,6 +158,10 @@ fn label_for(
     index: &ArtIndex,
     fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>, UpdateFail>,
 ) -> Result<Option<Vec<u8>>, UpdateFail> {
+    #[cfg(feature = "snes")]
+    if cart.platform == Platform::Snes {
+        return snes_label(cart, kind, fetch);
+    }
     let Ok(crc) = rom::cached_crc(root, &cart.rom) else {
         return Ok(None);
     };
@@ -172,6 +176,53 @@ fn label_for(
             continue;
         };
         if let Some(png) = make_one(k, &bytes, entry.look.as_ref(), cart) {
+            return Ok(Some(png));
+        }
+    }
+    Ok(None)
+}
+
+/// One picture of a Super Nintendo game from the libretro collection, following a pointer file once.
+#[cfg(feature = "snes")]
+fn snes_picture(
+    folder: &str,
+    stem: &str,
+    fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>, UpdateFail>,
+) -> Result<Option<Vec<u8>>, UpdateFail> {
+    use super::libretro;
+    for name in libretro::candidates(stem) {
+        let Some(bytes) = got(fetch, &libretro::url(folder, &name))? else {
+            continue;
+        };
+        if libretro::is_png(&bytes) {
+            return Ok(Some(bytes));
+        }
+        if let Some(real) = libretro::pointed(&bytes) {
+            match got(fetch, &libretro::url(folder, &real))? {
+                Some(bytes) if libretro::is_png(&bytes) => return Ok(Some(bytes)),
+                _ => continue,
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// A Super Nintendo label: the game's logo on a ground of its own, or the middle of its box.
+#[cfg(feature = "snes")]
+fn snes_label(
+    cart: &Cart,
+    kind: Kind,
+    fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>, UpdateFail>,
+) -> Result<Option<Vec<u8>>, UpdateFail> {
+    for k in [kind, other(kind)] {
+        let folder = match k {
+            Kind::Real => super::libretro::BOXARTS,
+            Kind::Logo => super::libretro::LOGOS,
+        };
+        let Some(bytes) = snes_picture(folder, &cart.stem, fetch)? else {
+            continue;
+        };
+        if let Some(png) = make_one(k, &bytes, None, cart) {
             return Ok(Some(png));
         }
     }

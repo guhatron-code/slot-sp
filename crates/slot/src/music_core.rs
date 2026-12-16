@@ -359,6 +359,8 @@ pub struct MusicCore {
     list: Option<usize>,
     /// Tracks lined up to play next, before the disc's own order carries on.
     queue: std::collections::VecDeque<usize>,
+    /// The place in the order the disc was at when the queue began, to go back to after it.
+    after_queue: Option<usize>,
     held: u16,
     seed: u64,
     cover: Option<Vec<u8>>,
@@ -406,6 +408,7 @@ impl MusicCore {
             repeat: Repeat::Off,
             list: None,
             queue: std::collections::VecDeque::new(),
+            after_queue: None,
             held: 0,
             seed: seed | 1,
             cover: None,
@@ -518,8 +521,10 @@ impl MusicCore {
         // A track lined up to play next comes before whatever the disc's order holds.
         while let Some(track) = self.queue.pop_front() {
             let place = self.order.iter().position(|t| *t == track);
+            let from = self.after_queue.unwrap_or(self.at);
             let opened = place.is_some_and(|place| match open(&self.tracks[track]) {
                 Ok(opened) => {
+                    self.after_queue = Some(from);
                     self.at = place;
                     self.playing = Some(opened.playing);
                     true
@@ -533,6 +538,10 @@ impl MusicCore {
                 self.wake_from_the_end();
                 return;
             }
+        }
+        // With the queue played out, the disc carries on from where it was when the queue began.
+        if let Some(was) = self.after_queue.take() {
+            self.at = was.min(self.order.len().saturating_sub(1));
         }
         if self.repeat == Repeat::Track && !by_hand {
             self.open_from(self.at, 1);
@@ -749,6 +758,7 @@ impl RetroCore for MusicCore {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         self.queue.clear();
+        self.after_queue = None;
         self.order = (0..tracks.len()).collect();
         self.tracks = tracks;
         self.at = 0;
@@ -798,6 +808,10 @@ impl RetroCore for MusicCore {
 
     fn idle(&self) -> bool {
         !self.sounding()
+    }
+
+    fn quiet(&mut self) {
+        self.paused = true;
     }
 
     fn status(&self) -> Option<String> {
