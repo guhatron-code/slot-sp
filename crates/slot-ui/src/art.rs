@@ -33,7 +33,7 @@ pub fn fit(path: &Path, w: u32, h: u32, pad: [u8; 3]) -> Option<Vec<u8>> {
 }
 
 /// `cover` for a picture that is already decoded.
-#[cfg(feature = "music")]
+#[cfg(any(feature = "music", feature = "home"))]
 pub fn cover_from_rgba(src: &[u8], sw: u32, sh: u32, w: u32, h: u32) -> Option<Vec<u8>> {
     if src.len() < (sw as usize) * (sh as usize) * 4 {
         return None;

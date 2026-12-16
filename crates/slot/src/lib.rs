@@ -35,6 +35,8 @@ pub mod fetch_art;
 pub mod fetch_faces;
 pub mod frames;
 pub mod frontend;
+#[cfg(feature = "home")]
+pub mod home;
 pub mod input;
 pub mod invite;
 pub mod invite_card;
@@ -60,6 +62,8 @@ pub mod overlay;
 pub mod pacer;
 pub mod panel_turn;
 pub mod persist;
+#[cfg(feature = "home")]
+pub mod playtime;
 pub mod prefetch;
 pub mod print_scene;
 pub mod resample;

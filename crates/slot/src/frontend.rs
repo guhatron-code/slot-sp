@@ -40,6 +40,9 @@ const ALERT_INK: [u8; 3] = [0xf0, 0xb4, 0x3c];
 
 pub struct Frontend {
     session: Session,
+    /// The Home page's texture, the redraw it holds and its size.
+    #[cfg(feature = "home")]
+    home_tex: Option<(TexId, u64, (u32, u32))>,
     write_gaps: Option<(Instant, Vec<f32>)>,
     grounds: Option<(TexId, Option<TexId>, (u32, u32))>,
     start: Instant,
@@ -626,6 +629,8 @@ impl Frontend {
             .set_power(Power::new(platform, DOZE_TIMEOUT));
         Frontend {
             session,
+            #[cfg(feature = "home")]
+            home_tex: None,
             write_gaps: None,
             start: now,
             last: now,
@@ -1273,7 +1278,29 @@ impl Frontend {
         }
     }
 
+    /// Uploads the Home page when it has been redrawn.
+    #[cfg(feature = "home")]
+    fn sync_home(&mut self, compositor: &mut Compositor) {
+        let Some((version, page, w, h)) = self.session.app().home_page() else {
+            return;
+        };
+        let tex = match self.home_tex {
+            Some((tex, held, _)) if held == version => {
+                return self.session.app_mut().set_home_face(tex)
+            }
+            Some((tex, _, size)) if size == (w, h) => {
+                compositor.update_texture(tex, w, h, page);
+                tex
+            }
+            _ => compositor.create_texture(w, h, page),
+        };
+        self.home_tex = Some((tex, version, (w, h)));
+        self.session.app_mut().set_home_face(tex);
+    }
+
     fn prepare(&mut self, compositor: &mut Compositor) -> bool {
+        #[cfg(feature = "home")]
+        self.sync_home(compositor);
         compositor.set_blue_light(self.session.app().blue_light());
         compositor.set_dim(self.session.app().dim());
         compositor.set_saturation(self.session.app().saturation());

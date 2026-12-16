@@ -13,6 +13,8 @@ use slot_ui::QuickRow;
 use tempfile::TempDir;
 
 fn setup(seated: bool) -> Option<(TempDir, Frontend, Compositor, HeadlessSurface)> {
+    // These screens are the shelf's; the Home page has tests of its own.
+    std::env::set_var("SLOT_NO_HOME", "1");
     let surface = HeadlessSurface::new().ok()?;
     let mut compositor = Compositor::new(&surface).ok()?;
     let d = tmp_root_with_carts(&[]);

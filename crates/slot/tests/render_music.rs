@@ -64,6 +64,8 @@ fn cover(path: &Path, rgb: [u8; 3]) {
 }
 
 fn card() -> tempfile::TempDir {
+    // These screens are the shelf's; the Home page has tests of its own.
+    std::env::set_var("SLOT_NO_HOME", "1");
     let d = tmp_root_with_carts(&[]);
     clocked(d.path());
     for (disc, colour) in [

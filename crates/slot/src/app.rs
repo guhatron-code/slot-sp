@@ -1,3 +1,7 @@
+#[cfg(feature = "home")]
+#[path = "app_home.rs"]
+mod home_view;
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -803,6 +807,18 @@ pub struct App {
     power: Option<Power>,
     dozed_at: Millis,
     woke_on_press: bool,
+    #[cfg(feature = "home")]
+    home: Option<home_view::HomeView>,
+    #[cfg(feature = "home")]
+    home_face: Option<TexId>,
+    #[cfg(feature = "home")]
+    home_version: u64,
+    #[cfg(feature = "home")]
+    home_load: Option<PathBuf>,
+    #[cfg(feature = "home")]
+    home_seed: u64,
+    #[cfg(feature = "home")]
+    playtime: crate::playtime::PlayTime,
     /// The core says nothing is playing that should hold the device awake.
     #[cfg(feature = "music")]
     music_idle: bool,
@@ -1348,6 +1364,18 @@ impl App {
             power: None,
             dozed_at: 0,
             woke_on_press: false,
+            #[cfg(feature = "home")]
+            home: None,
+            #[cfg(feature = "home")]
+            home_face: None,
+            #[cfg(feature = "home")]
+            home_version: 0,
+            #[cfg(feature = "home")]
+            home_load: None,
+            #[cfg(feature = "home")]
+            home_seed: 0,
+            #[cfg(feature = "home")]
+            playtime: crate::playtime::PlayTime::default(),
             #[cfg(feature = "music")]
             music_idle: true,
             #[cfg(feature = "music")]
@@ -1443,6 +1471,14 @@ impl App {
             app.start();
         } else {
             app.phase = clock_screen(system_secs(), &app.state, app.has_saved(), false);
+        }
+        // Home is the first screen, unless the card holds one cart or a game is going straight back in.
+        #[cfg(feature = "home")]
+        {
+            app.playtime = crate::playtime::PlayTime::load(root);
+            if !app.single_cart() && std::env::var_os("SLOT_NO_HOME").is_none() {
+                app.open_home();
+            }
         }
         app
     }
@@ -6411,6 +6447,8 @@ impl App {
         }
         match self.phase {
             Phase::Shelf => match action {
+                #[cfg(feature = "home")]
+                _ if self.home_input(action) => {}
                 Action::SelectHold if self.core_picker.is_none() && self.studio.is_none() => {
                     if self.edit.is_none() {
                         let mut edit = crate::editing::Edit::selecting();
@@ -6454,6 +6492,8 @@ impl App {
                     self.open_core_picker()
                 }
                 _ if self.core_picker.is_some() => self.core_picker_input(action),
+                #[cfg(feature = "home")]
+                Action::PreviousShelf if self.at_first_shelf() => self.open_home(),
                 Action::PreviousShelf => self.switch_shelf(-1),
                 Action::NextShelf => self.switch_shelf(1),
                 Action::PreviousCollection => self.flip_stack(-1),
@@ -7572,6 +7612,8 @@ impl App {
 
     pub fn update(&mut self, dt: f32) {
         self.clock += dt as f64 * 1000.0;
+        #[cfg(feature = "home")]
+        self.home_tick(dt);
         // A disc that stops with the screen off lets the device go to sleep after all.
         #[cfg(feature = "music")]
         if self.music_dark && self.music_idle {
@@ -8650,6 +8692,10 @@ impl App {
     }
 
     fn draw_app(&self, below: bool, out: &mut Vec<Draw>) {
+        #[cfg(feature = "home")]
+        if self.home_shown() {
+            return self.draw_home(out);
+        }
         if self.shutting_down() {
             out.push(Draw::Rect {
                 x: 0.0,

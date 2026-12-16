@@ -1,0 +1,330 @@
+#![cfg(feature = "home")]
+
+mod common;
+
+use common::{tmp_root_with_carts, StubSnapshot};
+use slot::app::{App, Phase};
+use slot::home::{age, render, Dir, Game, HomeData, Save, Tile};
+use slot::playtime::{spoken, PlayTime};
+use slot_input::{Action, Btn};
+use slot_store::{format_stamp, write_slot_state, Core, Platform, Recent, SlotState, StateRing};
+
+const NOW: i64 = 1_790_784_000;
+
+fn game(stem: &str) -> Game {
+    Game {
+        platform: Platform::Gba,
+        stem: stem.into(),
+        title: stem.into(),
+    }
+}
+
+fn data(last: bool, recents: usize, saves: usize, album: bool, games: usize) -> HomeData {
+    let face = || slot_ui::CartFace {
+        rgba: vec![200; 16 * 12 * 4],
+        w: 16,
+        h: 12,
+    };
+    HomeData {
+        last: last.then(|| (game("Emerald"), None, 3 * 3600 + 5 * 60)),
+        recents: (0..recents)
+            .map(|i| (game(&format!("R{i}")), face()))
+            .collect(),
+        saves: (0..saves)
+            .map(|i| Save {
+                game: game(&format!("S{i}")),
+                state: "x.state".into(),
+                thumb: "x.png".into(),
+                age: "2h ago".into(),
+            })
+            .collect(),
+        album: album.then(|| (game("Blue"), None)),
+        games,
+        played_secs: 31 * 3600,
+    }
+}
+
+#[test]
+fn an_age_reads_in_the_largest_unit_that_fits() {
+    assert_eq!(age(1000, 1000), "now");
+    assert_eq!(
+        age(1000, 2000),
+        "now",
+        "a save from the future is not an age"
+    );
+    assert_eq!(age(10_000, 10_000 - 300), "5m ago");
+    assert_eq!(age(100_000, 100_000 - 7200), "2h ago");
+    assert_eq!(age(1_000_000, 1_000_000 - 3 * 86_400), "3d ago");
+    assert_eq!(age(10_000_000, 10_000_000 - 6 * 604_800), "6w ago");
+    assert_eq!(spoken(59), "0 m");
+    assert_eq!(spoken(45 * 60), "45 m");
+    assert_eq!(spoken(3 * 3600 + 5 * 60), "3 h 05 m");
+}
+
+#[test]
+fn the_highlight_walks_the_tiles_and_stops_at_the_edges() {
+    let d = data(true, 3, 2, true, 9);
+    assert_eq!(d.first(), Some(Tile::Continue));
+    assert_eq!(d.step(Tile::Continue, Dir::Up), Tile::Continue);
+    assert_eq!(d.step(Tile::Continue, Dir::Left), Tile::Continue);
+    assert_eq!(d.step(Tile::Continue, Dir::Down), Tile::Recent(0));
+    assert_eq!(d.step(Tile::Recent(0), Dir::Right), Tile::Recent(1));
+    assert_eq!(d.step(Tile::Recent(2), Dir::Right), Tile::Random);
+    assert_eq!(d.step(Tile::Recent(1), Dir::Left), Tile::Recent(0));
+    assert_eq!(d.step(Tile::Recent(0), Dir::Left), Tile::Recent(0));
+    assert_eq!(d.step(Tile::Recent(1), Dir::Up), Tile::Continue);
+    assert_eq!(d.step(Tile::Continue, Dir::Right), Tile::Save(0));
+    assert_eq!(d.step(Tile::Save(0), Dir::Down), Tile::Save(1));
+    assert_eq!(d.step(Tile::Save(1), Dir::Down), Tile::Album);
+    assert_eq!(d.step(Tile::Album, Dir::Down), Tile::Random);
+    assert_eq!(d.step(Tile::Random, Dir::Down), Tile::Random);
+    assert_eq!(d.step(Tile::Random, Dir::Up), Tile::Album);
+    assert_eq!(d.step(Tile::Save(0), Dir::Up), Tile::Save(0));
+    assert_eq!(d.step(Tile::Album, Dir::Left), Tile::Continue);
+    assert_eq!(d.step(Tile::Save(1), Dir::Right), Tile::Save(1));
+}
+
+#[test]
+fn a_fresh_card_has_only_what_it_can_offer() {
+    let empty = data(false, 0, 0, false, 0);
+    assert_eq!(empty.first(), None);
+    let games_only = data(false, 0, 0, false, 4);
+    assert_eq!(games_only.first(), Some(Tile::Random));
+    assert_eq!(games_only.step(Tile::Random, Dir::Left), Tile::Random);
+    assert_eq!(games_only.step(Tile::Random, Dir::Up), Tile::Random);
+    for d in [&empty, &games_only] {
+        let page = render(d, d.first(), 640, 480);
+        assert_eq!(page.len(), 640 * 480 * 4);
+        assert!(
+            page.chunks_exact(4).any(|p| p[3] > 0),
+            "an empty page drew nothing at all"
+        );
+    }
+}
+
+#[test]
+fn the_page_draws_at_both_panel_widths_and_lights_the_tile_in_hand() {
+    let d = data(true, 5, 3, true, 142);
+    for w in [640u32, 720] {
+        let on_continue = render(&d, Some(Tile::Continue), w, 480);
+        let on_random = render(&d, Some(Tile::Random), w, 480);
+        assert_eq!(on_continue.len(), (w * 480 * 4) as usize);
+        assert_ne!(on_continue, on_random, "the highlight does not show");
+        let gold = |page: &[u8]| {
+            page.chunks_exact(4)
+                .filter(|p| p[0] == 0xE8 && p[1] == 0xB8 && p[2] == 0x3C)
+                .count()
+        };
+        assert!(gold(&on_continue) > 500, "no edge round the tile in hand");
+        assert_eq!(gold(&render(&d, None, w, 480)), 0);
+        assert!(
+            on_continue.chunks_exact(4).filter(|p| p[3] == 0).count() > 10_000,
+            "the wallpaper cannot show through"
+        );
+    }
+}
+
+#[test]
+fn play_time_adds_up_survives_a_restart_and_shrugs_off_a_bad_file() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join("Config")).unwrap();
+    let mut t = PlayTime::load(d.path());
+    assert_eq!(t.of(Platform::Gba, "Emerald"), 0);
+    t.add(Platform::Gba, "Emerald", 90.0);
+    t.add(Platform::Gba, "Emerald", 30.5);
+    t.add(Platform::Gb, "Tetris", 10.0);
+    t.add(Platform::Gb, "Tetris", f32::NAN);
+    t.add(Platform::Gb, "Tetris", -5.0);
+    assert_eq!(t.of(Platform::Gba, "Emerald"), 120);
+    assert_eq!(t.total_but(None), 130);
+    assert_eq!(t.total_but(Some(Platform::Gb)), 120);
+    t.flush();
+    assert!(!t.dirty());
+    let again = PlayTime::load(d.path());
+    assert_eq!(again.of(Platform::Gba, "Emerald"), 120);
+    assert_eq!(again.of(Platform::Gb, "Tetris"), 10);
+
+    std::fs::write(
+        d.path().join(slot::playtime::FILE),
+        b"\xff\xfe junk\nGBA/Emerald\tmany\nGBA/A Game\t-4\nGB/Tab\tin name\t7\nGBA/Fusion\t60\n",
+    )
+    .unwrap();
+    assert_eq!(
+        PlayTime::load(d.path()).total_but(None),
+        0,
+        "a file that is not text is not read"
+    );
+    std::fs::write(
+        d.path().join(slot::playtime::FILE),
+        "GBA/Emerald\tmany\nGBA/A Game\t-4\nGB/Tab\tin name\t7\nGBA/Fusion\t60\n",
+    )
+    .unwrap();
+    let odd = PlayTime::load(d.path());
+    assert_eq!(odd.of(Platform::Gba, "Fusion"), 60);
+    assert_eq!(odd.of(Platform::Gb, "Tab\tin name"), 7);
+    assert_eq!(odd.total_but(None), 67);
+}
+
+fn card(recents: &[&str], seated: Option<&str>) -> tempfile::TempDir {
+    let d = tmp_root_with_carts(&["Emerald", "Fusion", "Zero"]);
+    write_slot_state(
+        d.path(),
+        &SlotState {
+            cart: seated.map(str::to_string),
+            cart_platform: seated.map(|_| Platform::Gba),
+            clock_set: true,
+            recents: recents
+                .iter()
+                .map(|stem| Recent {
+                    platform: Platform::Gba,
+                    stem: stem.to_string(),
+                })
+                .collect(),
+            ..SlotState::default()
+        },
+    )
+    .unwrap();
+    d
+}
+
+fn save(root: &std::path::Path, stem: &str, secs: i64) {
+    let ring = StateRing::new(root, Platform::Gba, Core::Mgba, stem);
+    let thumb = slot::thumb::png(&vec![0x40u8; 240 * 160 * 4], 240, 160).unwrap();
+    ring.push(b"state", &thumb, &format_stamp(secs)).unwrap();
+}
+
+fn press(a: &mut App, action: Action) {
+    a.apply(action);
+    for _ in 0..4 {
+        a.update(1.0 / 60.0);
+    }
+}
+
+fn tap(a: &mut App, b: Btn) {
+    press(a, Action::GbaDown(b));
+    press(a, Action::GbaUp(b));
+}
+
+#[test]
+fn slot_opens_on_home_and_the_shoulders_lead_in_and_out() {
+    let d = card(&["Fusion", "Emerald"], None);
+    let mut a = App::boot(d.path());
+    assert!(a.home_open(), "slot did not open on Home");
+    assert_eq!(a.home_cursor(), Some(Tile::Continue));
+    let (_, page, w, h) = a.home_page().unwrap();
+    assert_eq!(page.len(), (w * h * 4) as usize);
+    press(&mut a, Action::NextShelf);
+    assert!(!a.home_open());
+    assert!(matches!(a.phase(), Phase::Shelf));
+    for _ in 0..12 {
+        if a.home_open() {
+            break;
+        }
+        press(&mut a, Action::PreviousShelf);
+    }
+    assert!(a.home_open(), "the left shoulder never led back Home");
+    tap(&mut a, Btn::B);
+    assert!(!a.home_open());
+}
+
+#[test]
+fn a_game_going_straight_back_in_and_a_one_cart_card_skip_home() {
+    let d = card(&["Fusion"], Some("Fusion"));
+    assert!(!App::boot(d.path()).home_open());
+    let one = tmp_root_with_carts(&["Only"]);
+    write_slot_state(
+        one.path(),
+        &SlotState {
+            clock_set: true,
+            ..SlotState::default()
+        },
+    )
+    .unwrap();
+    assert!(!App::boot(one.path()).home_open());
+}
+
+#[test]
+fn continue_puts_the_last_game_in_and_a_recent_only_shows_it() {
+    let d = card(&["Fusion", "Emerald"], None);
+    let mut a = App::boot(d.path());
+    tap(&mut a, Btn::A);
+    assert!(!a.home_open());
+    assert!(
+        matches!(a.phase(), Phase::Inserting { cart, .. } if cart == "Fusion"),
+        "{:?}",
+        a.phase()
+    );
+
+    let mut a = App::boot(d.path());
+    tap(&mut a, Btn::Down);
+    assert_eq!(a.home_cursor(), Some(Tile::Recent(0)));
+    tap(&mut a, Btn::Right);
+    assert_eq!(a.home_cursor(), Some(Tile::Recent(1)));
+    tap(&mut a, Btn::A);
+    assert!(!a.home_open());
+    assert!(
+        matches!(a.phase(), Phase::Shelf),
+        "a recent went straight in"
+    );
+    assert_eq!(a.selected_cart().map(|c| c.stem.as_str()), Some("Emerald"));
+}
+
+#[test]
+fn the_latest_saves_are_listed_newest_first_and_random_lands_on_a_game() {
+    let d = card(&["Fusion", "Emerald", "Zero"], None);
+    save(d.path(), "Emerald", NOW - 7200);
+    save(d.path(), "Zero", NOW - 60);
+    let mut a = App::boot(d.path());
+    tap(&mut a, Btn::Right);
+    assert_eq!(a.home_cursor(), Some(Tile::Save(0)));
+    tap(&mut a, Btn::A);
+    assert!(
+        matches!(a.phase(), Phase::Inserting { cart, .. } if cart == "Zero"),
+        "the newest save is not first: {:?}",
+        a.phase()
+    );
+
+    let mut a = App::boot(d.path());
+    tap(&mut a, Btn::Right);
+    for _ in 0..4 {
+        tap(&mut a, Btn::Down);
+    }
+    assert_eq!(a.home_cursor(), Some(Tile::Random));
+    tap(&mut a, Btn::A);
+    assert!(!a.home_open());
+    assert!(matches!(a.phase(), Phase::Shelf));
+    let landed = a.selected_cart().map(|c| c.stem.clone()).unwrap();
+    assert!(["Emerald", "Fusion", "Zero"].contains(&landed.as_str()));
+}
+
+#[test]
+fn time_is_counted_only_while_a_game_is_being_played() {
+    let d = card(&["Fusion"], Some("Fusion"));
+    let mut a = App::boot(d.path());
+    a.set_snapshot(StubSnapshot::boxed());
+    a.on_core_ready();
+    for _ in 0..120 {
+        a.update(1.0 / 60.0);
+    }
+    assert!(
+        matches!(a.phase(), Phase::Playing { .. }),
+        "{:?}",
+        a.phase()
+    );
+    let before = a.played_secs(Platform::Gba, "Fusion");
+    for _ in 0..600 {
+        a.update(1.0 / 60.0);
+    }
+    let played = a.played_secs(Platform::Gba, "Fusion");
+    assert!(
+        (9..=11).contains(&(played - before)),
+        "ten seconds counted as {}",
+        played - before
+    );
+    a.apply(Action::QuickMenu);
+    for _ in 0..600 {
+        a.update(1.0 / 60.0);
+    }
+    let paused = a.played_secs(Platform::Gba, "Fusion");
+    assert!(paused - played <= 1, "time ran on with the menu open");
+}

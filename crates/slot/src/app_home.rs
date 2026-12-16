@@ -1,0 +1,341 @@
+//! The Home page's place in the app: when it opens, what its tiles do, and how play time is counted.
+
+use std::path::PathBuf;
+
+use slot_gfx::Draw;
+use slot_input::{Action, Btn};
+use slot_store::{Cart, Platform, StateRing};
+use slot_ui::TexId;
+
+use super::{App, Phase};
+use crate::home::{self, Dir, Game, HomeData, Save, Tile};
+
+/// How many recent games are looked through for the latest saves.
+const SAVE_SEARCH: usize = 8;
+
+pub(super) struct HomeView {
+    data: HomeData,
+    cursor: Option<Tile>,
+    page: Vec<u8>,
+    size: (u32, u32),
+    version: u64,
+}
+
+fn is_music(platform: Platform) -> bool {
+    #[cfg(feature = "music")]
+    if platform == Platform::Music {
+        return true;
+    }
+    let _ = platform;
+    false
+}
+
+fn music() -> Option<Platform> {
+    #[cfg(feature = "music")]
+    return Some(Platform::Music);
+    #[cfg(not(feature = "music"))]
+    None
+}
+
+fn game_of(cart: &Cart) -> Game {
+    Game {
+        platform: cart.platform,
+        stem: cart.stem.clone(),
+        title: slot_ui::label_text(cart),
+    }
+}
+
+impl App {
+    pub fn home_open(&self) -> bool {
+        self.home.is_some()
+    }
+
+    pub fn home_cursor(&self) -> Option<Tile> {
+        self.home.as_ref().and_then(|v| v.cursor)
+    }
+
+    /// The page's picture and the count that changes whenever it is redrawn, for the frontend to upload.
+    pub fn home_page(&self) -> Option<(u64, &[u8], u32, u32)> {
+        self.home
+            .as_ref()
+            .map(|v| (v.version, v.page.as_slice(), v.size.0, v.size.1))
+    }
+
+    pub fn set_home_face(&mut self, tex: TexId) {
+        self.home_face = Some(tex);
+    }
+
+    pub fn played_secs(&self, platform: Platform, stem: &str) -> u64 {
+        self.playtime.of(platform, stem)
+    }
+
+    fn home_size(&self) -> (u32, u32) {
+        (self.canvas().w as u32, self.canvas().h as u32)
+    }
+
+    pub(super) fn open_home(&mut self) {
+        if !matches!(self.phase, Phase::Shelf) {
+            return;
+        }
+        self.playtime.flush();
+        let data = self.home_data();
+        let cursor = data.first();
+        let size = self.home_size();
+        self.home_version += 1;
+        self.home = Some(HomeView {
+            page: home::render(&data, cursor, size.0, size.1),
+            data,
+            cursor,
+            size,
+            version: self.home_version,
+        });
+    }
+
+    pub(super) fn close_home(&mut self) {
+        self.home = None;
+    }
+
+    fn redraw_home(&mut self) {
+        let size = self.home_size();
+        self.home_version += 1;
+        let version = self.home_version;
+        if let Some(view) = &mut self.home {
+            view.size = size;
+            view.page = home::render(&view.data, view.cursor, size.0, size.1);
+            view.version = version;
+        }
+    }
+
+    fn ring_of(&self, cart: &Cart) -> Option<StateRing> {
+        let root = self.root.as_ref()?;
+        let core =
+            slot_store::core_for_platform(root, &cart.stem, cart.platform, self.state.gb_core);
+        Some(StateRing::new(root, cart.platform, core, &cart.stem))
+    }
+
+    fn home_data(&self) -> HomeData {
+        let recents: Vec<&Cart> = self
+            .state
+            .recents
+            .iter()
+            .filter_map(|r| {
+                self.carts()
+                    .find(|c| c.platform == r.platform && c.stem == r.stem)
+            })
+            .collect();
+        let games: Vec<&Cart> = recents
+            .iter()
+            .copied()
+            .filter(|c| !is_music(c.platform))
+            .collect();
+        let now = self.wall_secs();
+        let mut saves: Vec<(i64, Save)> = games
+            .iter()
+            .take(SAVE_SEARCH)
+            .filter_map(|cart| {
+                let newest = self.ring_of(cart)?.list().ok()?.into_iter().next()?;
+                let at = slot_store::parse_stamp(&newest.stamp)?;
+                Some((
+                    at,
+                    Save {
+                        game: game_of(cart),
+                        state: newest.state,
+                        thumb: newest.thumb,
+                        age: home::age(now, at),
+                    },
+                ))
+            })
+            .collect();
+        saves.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        let last = games.first().map(|cart| {
+            let thumb = saves
+                .iter()
+                .find(|(_, s)| s.game.stem == cart.stem && s.game.platform == cart.platform)
+                .map(|(_, s)| s.thumb.clone());
+            (
+                game_of(cart),
+                thumb,
+                self.playtime.of(cart.platform, &cart.stem),
+            )
+        });
+        HomeData {
+            last,
+            recents: games
+                .iter()
+                .take(home::RECENTS_SHOWN)
+                .map(|cart| (game_of(cart), slot_ui::cart_face(cart)))
+                .collect(),
+            saves: saves
+                .into_iter()
+                .take(home::SAVES_SHOWN)
+                .map(|(_, s)| s)
+                .collect(),
+            album: recents
+                .iter()
+                .find(|c| is_music(c.platform))
+                .map(|disc| (game_of(disc), disc.label.clone())),
+            games: self.carts().filter(|c| !is_music(c.platform)).count(),
+            played_secs: self.playtime.total_but(music()),
+        }
+    }
+
+    /// The first shelf of the carousel: one more press of the left shoulder leads Home.
+    pub(super) fn at_first_shelf(&self) -> bool {
+        self.next_shelf(-1).is_none_or(|to| to >= self.shelf_at)
+    }
+
+    /// Takes a press while Home is open. Returns whether it was Home's to take.
+    pub(super) fn home_input(&mut self, action: Action) -> bool {
+        let Some(view) = &self.home else {
+            return false;
+        };
+        let dir = match action {
+            Action::GbaDown(Btn::Up) => Some(Dir::Up),
+            Action::GbaDown(Btn::Down) => Some(Dir::Down),
+            Action::GbaDown(Btn::Left) | Action::ShelfLeft => Some(Dir::Left),
+            Action::GbaDown(Btn::Right) | Action::ShelfRight => Some(Dir::Right),
+            _ => None,
+        };
+        if let (Some(dir), Some(at)) = (dir, view.cursor) {
+            let to = view.data.step(at, dir);
+            if to != at {
+                if let Some(view) = &mut self.home {
+                    view.cursor = Some(to);
+                }
+                self.redraw_home();
+            }
+            return true;
+        }
+        match action {
+            Action::QuickMenu => return false,
+            Action::GbaDown(Btn::A) => {
+                if let Some(tile) = view.cursor {
+                    self.home_act(tile);
+                }
+            }
+            Action::GbaDown(Btn::B) | Action::NextShelf | Action::PreviousShelf => {
+                self.close_home()
+            }
+            _ => {}
+        }
+        true
+    }
+
+    /// Lands on the shelf that holds `game`, with it selected.
+    fn go_to(&mut self, game: &Game) -> bool {
+        let holds = |at: usize| {
+            self.shelves[at]
+                .1
+                .carts
+                .iter()
+                .position(|c| c.platform == game.platform && c.stem == game.stem)
+        };
+        let own = self.rack_at(super::Rack::Of(game.platform));
+        let found = own
+            .into_iter()
+            .chain(0..self.shelves.len())
+            .filter(|at| self.row_target(*at).is_some())
+            .find_map(|at| holds(at).map(|i| (at, i)));
+        let Some((at, i)) = found else {
+            return false;
+        };
+        self.land_on(at);
+        self.shelves[at].1.select(i);
+        self.note_shelf();
+        true
+    }
+
+    fn home_act(&mut self, tile: Tile) {
+        let Some(view) = &self.home else {
+            return;
+        };
+        let (game, play, load): (Option<Game>, bool, Option<PathBuf>) = match tile {
+            Tile::Continue => (view.data.last.as_ref().map(|l| l.0.clone()), true, None),
+            Tile::Recent(i) => (view.data.recents.get(i).map(|r| r.0.clone()), false, None),
+            Tile::Save(i) => match view.data.saves.get(i) {
+                Some(save) => (Some(save.game.clone()), true, Some(save.state.clone())),
+                None => (None, false, None),
+            },
+            Tile::Album => (view.data.album.as_ref().map(|a| a.0.clone()), true, None),
+            Tile::Random => (self.random_game(), false, None),
+        };
+        let Some(game) = game else {
+            return;
+        };
+        if !self.go_to(&game) {
+            return self.refuse();
+        }
+        self.close_home();
+        if play {
+            self.home_load = load;
+            self.insert(false);
+        }
+    }
+
+    fn random_game(&mut self) -> Option<Game> {
+        let games: Vec<Game> = self
+            .carts()
+            .filter(|c| !is_music(c.platform))
+            .map(game_of)
+            .collect();
+        if games.is_empty() {
+            return None;
+        }
+        if self.home_seed == 0 {
+            self.home_seed = (self.wall_secs() as u64) ^ (self.clock.to_bits()) | 1;
+        }
+        self.home_seed ^= self.home_seed << 13;
+        self.home_seed ^= self.home_seed >> 7;
+        self.home_seed ^= self.home_seed << 17;
+        Some(games[(self.home_seed % games.len() as u64) as usize].clone())
+    }
+
+    pub(super) fn home_shown(&self) -> bool {
+        self.home.is_some() && matches!(self.phase, Phase::Shelf) && !self.shutting_down()
+    }
+
+    pub(super) fn draw_home(&self, out: &mut Vec<Draw>) {
+        self.draw_background(out);
+        if let (Some(tex), Some(view)) = (self.home_face, &self.home) {
+            out.push(Draw::Tex {
+                x: 0.0,
+                y: 0.0,
+                w: view.size.0 as f32,
+                h: view.size.1 as f32,
+                tex,
+                alpha: 1.0,
+            });
+        }
+        super::draw_empty_slot(self.canvas(), self.slot_faces, out);
+        self.draw_status_footer(out);
+    }
+
+    /// Counts play time and loads the save a Home tile asked for once its game is running.
+    pub(super) fn home_tick(&mut self, dt: f32) {
+        match &self.phase {
+            Phase::Playing { cart } => {
+                if self.in_game_menu.is_none() && !self.game_menu_open() {
+                    let (platform, cart) = (self.platform, cart.clone());
+                    self.playtime.add(platform, &cart, dt);
+                }
+                if let Some(state) = self.home_load.take() {
+                    self.load_file(&state);
+                }
+            }
+            Phase::Inserting { .. } => {}
+            _ => {
+                self.home_load = None;
+                if self.playtime.dirty() {
+                    self.playtime.flush();
+                }
+            }
+        }
+        if self
+            .home
+            .as_ref()
+            .is_some_and(|v| v.size != self.home_size())
+        {
+            self.redraw_home();
+        }
+    }
+}
