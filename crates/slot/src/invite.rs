@@ -45,6 +45,8 @@ fn core_byte(core: Core) -> u8 {
         Core::Dsperate => 0,
         #[cfg(feature = "snes")]
         Core::Snes9x => 0,
+        #[cfg(feature = "music")]
+        Core::Music => 0,
     }
 }
 
@@ -66,6 +68,8 @@ fn platform_byte(platform: Platform) -> u8 {
         Platform::Nds => 0,
         #[cfg(feature = "snes")]
         Platform::Snes => 0,
+        #[cfg(feature = "music")]
+        Platform::Music => 0,
     }
 }
 

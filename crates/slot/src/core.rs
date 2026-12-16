@@ -245,6 +245,8 @@ pub fn colour_option(
         Core::Dsperate => None,
         #[cfg(feature = "snes")]
         Core::Snes9x => None,
+        #[cfg(feature = "music")]
+        Core::Music => None,
         Core::Mgba => Some((
             "mgba_color_correction",
             if on && platform == Platform::Gb {
@@ -303,6 +305,8 @@ pub fn blending_off(which: Core) -> (&'static str, &'static str) {
         Core::Dsperate => ("dsperate_blending", "off"),
         #[cfg(feature = "snes")]
         Core::Snes9x => ("", ""),
+        #[cfg(feature = "music")]
+        Core::Music => ("", ""),
     }
 }
 
@@ -346,6 +350,8 @@ fn init_options(core: Core) -> &'static [(&'static str, &'static str)] {
         // pixel pairs, so the transparency hi-res games fake survives the 256x224 canvas.
         #[cfg(feature = "snes")]
         Core::Snes9x => &[("snes9x_hires_blend", "merge")],
+        #[cfg(feature = "music")]
+        Core::Music => &[],
         _ => &[],
     }
 }

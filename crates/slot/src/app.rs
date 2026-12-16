@@ -761,7 +761,7 @@ pub struct App {
     quick_palette_faces: Option<[(TexId, u32, u32); 2]>,
     quick_bezel_faces: [Option<[(TexId, u32, u32); 2]>; 3],
     quick_overlay_faces: [Option<[(TexId, u32, u32); 2]>; 4],
-    #[cfg(feature = "snes")]
+    #[cfg(any(feature = "snes", feature = "music"))]
     overlay_snes: Option<String>,
     overlay_cache: std::sync::Mutex<Vec<OverlayScan>>,
     game_bezel: Option<TexId>,
@@ -1300,7 +1300,7 @@ impl App {
             quick_palette_faces: None,
             quick_bezel_faces: [None, None, None],
             quick_overlay_faces: [None; 4],
-            #[cfg(feature = "snes")]
+            #[cfg(any(feature = "snes", feature = "music"))]
             overlay_snes: None,
             overlay_cache: std::sync::Mutex::new(Vec::new()),
             game_bezel: None,
@@ -2859,6 +2859,8 @@ impl App {
             Platform::Snes if row == QuickRow::Scale => return QuickRow::SnesScale,
             #[cfg(feature = "snes")]
             Platform::Snes => Platform::Gba,
+            #[cfg(feature = "music")]
+            Platform::Music => Platform::Gba,
             p => p,
         };
         match (row, hardware) {
@@ -3364,6 +3366,8 @@ impl App {
             Platform::Nds => &mut self.state.bezel_gba,
             #[cfg(feature = "snes")]
             Platform::Snes => &mut self.state.bezel_gba,
+            #[cfg(feature = "music")]
+            Platform::Music => &mut self.state.bezel_gba,
             Platform::Gb => &mut self.state.bezel_gb,
             Platform::Gbc => &mut self.state.bezel_gbc,
         }
@@ -3376,6 +3380,8 @@ impl App {
             Platform::Nds => &self.state.bezel_gba,
             #[cfg(feature = "snes")]
             Platform::Snes => &self.state.bezel_gba,
+            #[cfg(feature = "music")]
+            Platform::Music => &self.state.bezel_gba,
             Platform::Gb => &self.state.bezel_gb,
             Platform::Gbc => &self.state.bezel_gbc,
         };
@@ -3434,6 +3440,8 @@ impl App {
             Platform::Nds => &mut self.state.overlay_nds,
             #[cfg(feature = "snes")]
             Platform::Snes => &mut self.overlay_snes,
+            #[cfg(feature = "music")]
+            Platform::Music => &mut self.overlay_snes,
             Platform::Gb => &mut self.state.overlay_gb,
             Platform::Gbc => &mut self.state.overlay_gbc,
         }
@@ -3446,6 +3454,8 @@ impl App {
             Platform::Nds => &self.state.overlay_nds,
             #[cfg(feature = "snes")]
             Platform::Snes => &self.overlay_snes,
+            #[cfg(feature = "music")]
+            Platform::Music => &self.overlay_snes,
             Platform::Gb => &self.state.overlay_gb,
             Platform::Gbc => &self.state.overlay_gbc,
         };
@@ -4229,6 +4239,8 @@ impl App {
             Platform::Nds => self.state.scale_gba,
             #[cfg(feature = "snes")]
             Platform::Snes => self.state.scale_snes,
+            #[cfg(feature = "music")]
+            Platform::Music => Scale::Fit,
             Platform::Gb => self.state.scale_gb,
             Platform::Gbc => self.state.scale_gbc,
         }
@@ -4243,6 +4255,8 @@ impl App {
             Platform::Nds => Stretch::Classic,
             #[cfg(feature = "snes")]
             Platform::Snes => Stretch::Classic,
+            #[cfg(feature = "music")]
+            Platform::Music => Stretch::Classic,
         }
     }
 
@@ -4302,6 +4316,8 @@ impl App {
             Platform::Gba => &[Scale::Fit, Scale::Integer, Scale::FullScreen],
             #[cfg(feature = "snes")]
             Platform::Snes => &[Scale::Fit, Scale::Integer, Scale::FullScreen],
+            #[cfg(feature = "music")]
+            Platform::Music => &[Scale::Fit],
             _ => &[Scale::SpFrame, Scale::Integer, Scale::Fit],
         }
     }
@@ -4396,6 +4412,10 @@ impl App {
             Platform::Nds => self.state.scale_gba = to,
             #[cfg(feature = "snes")]
             Platform::Snes => self.state.scale_snes = to,
+            #[cfg(feature = "music")]
+            Platform::Music => {
+                let _ = to;
+            }
             Platform::Gb => self.state.scale_gb = to,
             Platform::Gbc => self.state.scale_gbc = to,
         }
@@ -4426,6 +4446,8 @@ impl App {
             Platform::Gba => self.picture().0 == Sizing::Panel && self.game_layout().panel,
             #[cfg(feature = "snes")]
             Platform::Snes => self.picture().0 == Sizing::Panel && self.game_layout().panel,
+            #[cfg(feature = "music")]
+            Platform::Music => self.picture().0 == Sizing::Panel && self.game_layout().panel,
             _ => self.video_mode == VideoMode::Stretch,
         }
     }
@@ -5094,6 +5116,8 @@ impl App {
             Platform::Nds => Shader::Off,
             #[cfg(feature = "snes")]
             Platform::Snes => Shader::Off,
+            #[cfg(feature = "music")]
+            Platform::Music => Shader::Off,
             Platform::Gb => self.state.shader_gb,
             Platform::Gbc => self.state.shader_gbc,
         }
@@ -5126,6 +5150,8 @@ impl App {
             Platform::Nds => false,
             #[cfg(feature = "snes")]
             Platform::Snes => false,
+            #[cfg(feature = "music")]
+            Platform::Music => false,
             Platform::Gb => self.state.colour_correction_gb,
             Platform::Gbc => self.state.colour_correction_gbc,
         }
@@ -5138,6 +5164,8 @@ impl App {
             Platform::Nds => Blending::Off,
             #[cfg(feature = "snes")]
             Platform::Snes => Blending::Off,
+            #[cfg(feature = "music")]
+            Platform::Music => Blending::Off,
             Platform::Gb => self.state.blending_gb,
             Platform::Gbc => self.state.blending_gbc,
         }
@@ -7179,6 +7207,8 @@ impl App {
             Platform::Nds => (&mut self.state.shader_gba, gba_shaders),
             #[cfg(feature = "snes")]
             Platform::Snes => return,
+            #[cfg(feature = "music")]
+            Platform::Music => return,
             Platform::Gb => (&mut self.state.shader_gb, &Shader::GB[..]),
             Platform::Gbc => (&mut self.state.shader_gbc, &Shader::GB[..]),
         };
@@ -7236,6 +7266,8 @@ impl App {
                 Platform::Nds => QuickRow::GbaColourCorrection,
                 #[cfg(feature = "snes")]
                 Platform::Snes => return true,
+                #[cfg(feature = "music")]
+                Platform::Music => return true,
                 Platform::Gb => QuickRow::GbColourCorrection,
                 Platform::Gbc => QuickRow::GbcColourCorrection,
             };
@@ -13258,6 +13290,8 @@ impl App {
             ),
             #[cfg(feature = "snes")]
             Platform::Snes => return,
+            #[cfg(feature = "music")]
+            Platform::Music => return,
             #[cfg(feature = "nds")]
             Platform::Nds => (
                 1.0,
@@ -16450,6 +16484,8 @@ pub fn overlay_slot(platform: Platform) -> usize {
         Platform::Nds => 3,
         #[cfg(feature = "snes")]
         Platform::Snes => 3,
+        #[cfg(feature = "music")]
+        Platform::Music => 3,
     }
 }
 
@@ -16460,6 +16496,8 @@ fn bezel_slot(platform: Platform) -> usize {
         Platform::Nds => 0,
         #[cfg(feature = "snes")]
         Platform::Snes => 0,
+        #[cfg(feature = "music")]
+        Platform::Music => 0,
         Platform::Gb => 1,
         Platform::Gbc => 2,
     }

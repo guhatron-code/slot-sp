@@ -1,0 +1,988 @@
+//! The Music player: a core written here rather than loaded, so a disc plays through the same path a game
+//! does. A disc is a folder of audio files; the picture is the now-playing screen.
+
+use std::fs::File;
+use std::path::{Path, PathBuf};
+
+use slot_retro::{AvInfo, ButtonMask, CoreError, RetroCore};
+use symphonia::core::audio::SampleBuffer;
+use symphonia::core::codecs::{Decoder, DecoderOptions, CODEC_TYPE_NULL};
+use symphonia::core::errors::Error as DecodeError;
+use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
+use symphonia::core::io::MediaSourceStream;
+use symphonia::core::meta::{MetadataOptions, MetadataRevision, StandardTagKey};
+use symphonia::core::probe::Hint;
+use symphonia::core::units::Time;
+
+pub const W: u32 = 320;
+pub const H: u32 = 240;
+/// What the core hands the mixer, whatever rate the file is in.
+pub const OUT_RATE: u32 = 48_000;
+const FPS: u32 = 60;
+const FRAMES_PER_RUN: usize = (OUT_RATE / FPS) as usize;
+const SEEK_MS: u64 = 10_000;
+/// Previous restarts the track once this much of it has played.
+const RESTART_AFTER_MS: u64 = 3_000;
+const COVER: u32 = 120;
+/// A cover bigger than this a side is not decoded.
+const MAX_COVER_SIDE: u32 = 4096;
+const MAX_COVER_BYTES: usize = 24 << 20;
+/// How many tracks are opened looking for embedded art before giving up.
+const ART_PROBES: usize = 5;
+const LIST_ROWS: usize = 9;
+
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
+pub enum Repeat {
+    #[default]
+    Off,
+    Disc,
+    Track,
+}
+
+impl Repeat {
+    fn next(self) -> Repeat {
+        match self {
+            Repeat::Off => Repeat::Disc,
+            Repeat::Disc => Repeat::Track,
+            Repeat::Track => Repeat::Off,
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Repeat::Off => "off",
+            Repeat::Disc => "disc",
+            Repeat::Track => "track",
+        }
+    }
+
+    fn parse(s: &str) -> Repeat {
+        match s {
+            "disc" => Repeat::Disc,
+            "track" => Repeat::Track,
+            _ => Repeat::Off,
+        }
+    }
+}
+
+struct Playing {
+    format: Box<dyn FormatReader>,
+    decoder: Box<dyn Decoder>,
+    track_id: u32,
+    rate: u32,
+    time_base: Option<symphonia::core::units::TimeBase>,
+    /// Source frames handed on so far, for the clock.
+    played: u64,
+    total_ms: Option<u64>,
+    title: String,
+    artist: String,
+    /// Decoded stereo frames not yet resampled out.
+    ahead: Vec<[f32; 2]>,
+    at: usize,
+    /// Where between `ahead[at]` and the next frame the next output frame falls.
+    phase: f64,
+    ended: bool,
+}
+
+fn tag(rev: &MetadataRevision, key: StandardTagKey) -> Option<String> {
+    rev.tags()
+        .iter()
+        .find(|t| t.std_key == Some(key))
+        .map(|t| t.value.to_string())
+        .filter(|s| !s.trim().is_empty())
+}
+
+struct Opened {
+    playing: Playing,
+    art: Option<Vec<u8>>,
+}
+
+fn open(path: &Path) -> Result<Opened, String> {
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    if file.metadata().map(|m| m.len()).unwrap_or(0) == 0 {
+        return Err("empty file".into());
+    }
+    let stream = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        hint.with_extension(ext);
+    }
+    let mut probed = symphonia::default::get_probe()
+        .format(
+            &hint,
+            stream,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .map_err(|e| e.to_string())?;
+    let mut format = probed.format;
+    let track = format
+        .tracks()
+        .iter()
+        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+        .ok_or("no audio track")?;
+    let rate = track
+        .codec_params
+        .sample_rate
+        .filter(|r| *r > 0)
+        .ok_or("no sample rate")?;
+    let total_ms = track
+        .codec_params
+        .n_frames
+        .map(|n| n.saturating_mul(1000) / rate as u64);
+    let track_id = track.id;
+    let time_base = track.codec_params.time_base;
+    let decoder = symphonia::default::get_codecs()
+        .make(&track.codec_params, &DecoderOptions::default())
+        .map_err(|e| e.to_string())?;
+
+    let (mut title, mut artist, mut art) = (None, None, None);
+    let mut read = |rev: &MetadataRevision| {
+        title = title
+            .take()
+            .or_else(|| tag(rev, StandardTagKey::TrackTitle));
+        artist = artist.take().or_else(|| tag(rev, StandardTagKey::Artist));
+        if art.is_none() {
+            art = rev
+                .visuals()
+                .iter()
+                .find(|v| !v.data.is_empty() && v.data.len() <= MAX_COVER_BYTES)
+                .map(|v| v.data.to_vec());
+        }
+    };
+    if let Some(rev) = format.metadata().current() {
+        read(rev);
+    }
+    if let Some(meta) = probed.metadata.get() {
+        if let Some(rev) = meta.current() {
+            read(rev);
+        }
+    }
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    Ok(Opened {
+        playing: Playing {
+            format,
+            decoder,
+            track_id,
+            rate,
+            time_base,
+            played: 0,
+            total_ms,
+            title: title.unwrap_or(stem),
+            artist: artist.unwrap_or_default(),
+            ahead: Vec::new(),
+            at: 0,
+            phase: 0.0,
+            ended: false,
+        },
+        art,
+    })
+}
+
+impl Playing {
+    /// Decodes until at least two frames lie ahead, or the track ends.
+    fn top_up(&mut self) {
+        while !self.ended && self.ahead.len().saturating_sub(self.at) < 2 {
+            if self.at > 0 {
+                self.ahead.drain(..self.at);
+                self.at = 0;
+            }
+            let packet = match self.format.next_packet() {
+                Ok(p) => p,
+                Err(_) => {
+                    self.ended = true;
+                    break;
+                }
+            };
+            if packet.track_id() != self.track_id {
+                continue;
+            }
+            let decoded = match self.decoder.decode(&packet) {
+                Ok(d) => d,
+                Err(DecodeError::DecodeError(_)) | Err(DecodeError::IoError(_)) => continue,
+                Err(_) => {
+                    self.ended = true;
+                    break;
+                }
+            };
+            let spec = *decoded.spec();
+            let channels = spec.channels.count().max(1);
+            let mut samples = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+            samples.copy_interleaved_ref(decoded);
+            for frame in samples.samples().chunks_exact(channels) {
+                let l = frame[0];
+                let r = if channels > 1 { frame[1] } else { l };
+                self.ahead.push([l, r]);
+            }
+        }
+    }
+
+    /// The next output frame at `OUT_RATE`, or `None` once the track has run out.
+    fn next_frame(&mut self) -> Option<[f32; 2]> {
+        self.top_up();
+        let a = *self.ahead.get(self.at)?;
+        let b = self.ahead.get(self.at + 1).copied().unwrap_or(a);
+        let t = self.phase as f32;
+        let out = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        self.phase += self.rate as f64 / OUT_RATE as f64;
+        let whole = self.phase.floor();
+        self.phase -= whole;
+        self.at += whole as usize;
+        self.played += whole as u64;
+        Some(out)
+    }
+
+    fn position_ms(&self) -> u64 {
+        self.played.saturating_mul(1000) / self.rate as u64
+    }
+
+    fn seek_ms(&mut self, ms: u64) {
+        let ms = match self.total_ms {
+            Some(total) => ms.min(total.saturating_sub(500)),
+            None => ms,
+        };
+        let to = SeekTo::Time {
+            time: Time::from(ms as f64 / 1000.0),
+            track_id: Some(self.track_id),
+        };
+        if let Ok(landed) = self.format.seek(SeekMode::Coarse, to) {
+            self.decoder.reset();
+            self.ahead.clear();
+            self.at = 0;
+            self.phase = 0.0;
+            self.ended = false;
+            self.played = match self.time_base {
+                Some(base) => {
+                    let at = base.calc_time(landed.actual_ts);
+                    ((at.seconds as f64 + at.frac) * self.rate as f64) as u64
+                }
+                None => ms * self.rate as u64 / 1000,
+            };
+        }
+    }
+}
+
+/// The picture bytes of a disc's cover: `cover.*` or `folder.*`, else the art in the first track that
+/// carries any.
+pub fn cover_bytes(disc: &Path) -> Option<Vec<u8>> {
+    if let Some(file) = slot_store::music::cover_file(disc) {
+        if let Ok(bytes) = std::fs::read(file) {
+            return Some(bytes);
+        }
+    }
+    slot_store::music::tracks(disc)
+        .iter()
+        .take(ART_PROBES)
+        .find_map(|t| open(t).ok()?.art)
+}
+
+fn side_of(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.starts_with(&[0xFF, 0xD8]) {
+        let mut d = jpeg_decoder::Decoder::new(bytes);
+        d.read_info().ok()?;
+        let info = d.info()?;
+        return Some((u32::from(info.width), u32::from(info.height)));
+    }
+    if bytes.len() >= 24 && bytes.starts_with(b"\x89PNG") {
+        let be = |at: usize| {
+            u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+        };
+        return Some((be(16), be(20)));
+    }
+    None
+}
+
+/// The cover as a PNG no bigger than a label needs, or `None` when it is not a picture slot will take.
+pub fn cover_png(bytes: &[u8]) -> Option<Vec<u8>> {
+    let (w, h) = side_of(bytes)?;
+    if w == 0 || h == 0 || w > MAX_COVER_SIDE || h > MAX_COVER_SIDE {
+        return None;
+    }
+    crate::art::make::as_png(bytes).map(|png| png.into_owned())
+}
+
+fn cover_square(bytes: &[u8], side: u32) -> Option<Vec<u8>> {
+    slot_ui::cover_bytes(&cover_png(bytes)?, side, side)
+}
+
+pub struct MusicCore {
+    disc: PathBuf,
+    name: String,
+    tracks: Vec<PathBuf>,
+    /// The order tracks play in: straight through, or shuffled.
+    order: Vec<usize>,
+    at: usize,
+    playing: Option<Playing>,
+    paused: bool,
+    finished: bool,
+    shuffle: bool,
+    repeat: Repeat,
+    list: Option<usize>,
+    held: u16,
+    seed: u64,
+    cover: Option<Vec<u8>>,
+    audio: Vec<i16>,
+    video: Vec<u8>,
+    drawn: Option<Drawn>,
+}
+
+#[derive(PartialEq, Clone)]
+struct Drawn {
+    track: usize,
+    second: u64,
+    paused: bool,
+    finished: bool,
+    shuffle: bool,
+    repeat: Repeat,
+    list: Option<usize>,
+}
+
+impl Default for MusicCore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MusicCore {
+    pub fn new() -> MusicCore {
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(1);
+        MusicCore {
+            disc: PathBuf::new(),
+            name: String::new(),
+            tracks: Vec::new(),
+            order: Vec::new(),
+            at: 0,
+            playing: None,
+            paused: false,
+            finished: false,
+            shuffle: false,
+            repeat: Repeat::Off,
+            list: None,
+            held: 0,
+            seed: seed | 1,
+            cover: None,
+            audio: Vec::new(),
+            video: vec![0; (W * H * 4) as usize],
+            drawn: None,
+        }
+    }
+
+    pub fn track(&self) -> usize {
+        self.order.get(self.at).copied().unwrap_or(0)
+    }
+
+    pub fn track_count(&self) -> usize {
+        self.tracks.len()
+    }
+
+    pub fn position_ms(&self) -> u64 {
+        self.playing.as_ref().map_or(0, Playing::position_ms)
+    }
+
+    pub fn paused(&self) -> bool {
+        self.paused
+    }
+
+    pub fn finished(&self) -> bool {
+        self.finished
+    }
+
+    pub fn shuffle(&self) -> bool {
+        self.shuffle
+    }
+
+    pub fn repeat(&self) -> Repeat {
+        self.repeat
+    }
+
+    pub fn list_open(&self) -> bool {
+        self.list.is_some()
+    }
+
+    pub fn title(&self) -> &str {
+        self.playing.as_ref().map_or("", |p| p.title.as_str())
+    }
+
+    pub fn has_cover(&self) -> bool {
+        self.cover.is_some()
+    }
+
+    pub fn set_seed(&mut self, seed: u64) {
+        self.seed = seed | 1;
+    }
+
+    /// Sound is coming out: a track is open and neither paused nor past the end of the disc.
+    pub fn sounding(&self) -> bool {
+        self.playing.is_some() && !self.paused && !self.finished
+    }
+
+    fn random(&mut self) -> u64 {
+        self.seed ^= self.seed << 13;
+        self.seed ^= self.seed >> 7;
+        self.seed ^= self.seed << 17;
+        self.seed
+    }
+
+    /// Opens the track at place `at` in the order, or the next one after it that will open.
+    fn open_from(&mut self, at: usize, step: isize) -> bool {
+        let n = self.order.len();
+        for k in 0..n {
+            let place = (at as isize + step * k as isize).rem_euclid(n as isize) as usize;
+            let path = &self.tracks[self.order[place]];
+            match open(path) {
+                Ok(opened) => {
+                    self.at = place;
+                    self.playing = Some(opened.playing);
+                    return true;
+                }
+                Err(e) => eprintln!("slot: music: {}: {e}", path.display()),
+            }
+        }
+        self.playing = None;
+        false
+    }
+
+    fn play_track(&mut self, track: usize) {
+        if let Some(place) = self.order.iter().position(|t| *t == track) {
+            self.finished = false;
+            self.paused = false;
+            self.open_from(place, 1);
+        }
+    }
+
+    fn next(&mut self, by_hand: bool) {
+        if self.repeat == Repeat::Track && !by_hand {
+            self.open_from(self.at, 1);
+            return;
+        }
+        let last = self.at + 1 >= self.order.len();
+        if last && self.repeat == Repeat::Off && !by_hand {
+            self.finished = true;
+            self.paused = true;
+            return;
+        }
+        self.finished = false;
+        let to = if last { 0 } else { self.at + 1 };
+        self.open_from(to, 1);
+    }
+
+    fn previous(&mut self) {
+        self.finished = false;
+        if self.position_ms() > RESTART_AFTER_MS || self.at == 0 {
+            self.open_from(self.at, 1);
+        } else {
+            self.open_from(self.at - 1, -1);
+        }
+    }
+
+    fn set_shuffle(&mut self, on: bool) {
+        let current = self.track();
+        self.shuffle = on;
+        let mut rest: Vec<usize> = (0..self.tracks.len()).filter(|t| *t != current).collect();
+        if on {
+            for i in (1..rest.len()).rev() {
+                let j = (self.random() % (i as u64 + 1)) as usize;
+                rest.swap(i, j);
+            }
+            self.order = std::iter::once(current).chain(rest).collect();
+            self.at = 0;
+        } else {
+            self.order = (0..self.tracks.len()).collect();
+            self.at = current;
+        }
+    }
+
+    fn seek_by(&mut self, forward: bool) {
+        if let Some(p) = self.playing.as_mut() {
+            let now = p.position_ms();
+            p.seek_ms(match forward {
+                true => now + SEEK_MS,
+                false => now.saturating_sub(SEEK_MS),
+            });
+            self.finished = false;
+        }
+    }
+
+    fn press(&mut self, pressed: u16) {
+        let on = |bit: u16| pressed & bit != 0;
+        if on(ButtonMask::L) {
+            self.previous();
+        }
+        if on(ButtonMask::R) {
+            self.next(true);
+        }
+        if on(ButtonMask::X) {
+            self.set_shuffle(!self.shuffle);
+        }
+        if on(ButtonMask::Y) {
+            self.repeat = self.repeat.next();
+        }
+        match self.list {
+            Some(cursor) => {
+                let n = self.tracks.len();
+                if on(ButtonMask::UP) {
+                    self.list = Some((cursor + n - 1) % n);
+                }
+                if on(ButtonMask::DOWN) {
+                    self.list = Some((cursor + 1) % n);
+                }
+                if on(ButtonMask::A) {
+                    self.play_track(cursor);
+                    self.list = None;
+                }
+                if on(ButtonMask::B) {
+                    self.list = None;
+                }
+            }
+            None => {
+                if on(ButtonMask::UP) || on(ButtonMask::DOWN) {
+                    self.list = Some(self.track());
+                }
+                if on(ButtonMask::LEFT) {
+                    self.seek_by(false);
+                }
+                if on(ButtonMask::RIGHT) {
+                    self.seek_by(true);
+                }
+                if on(ButtonMask::A) || on(ButtonMask::START) {
+                    if self.finished {
+                        self.finished = false;
+                        self.paused = false;
+                        self.open_from(0, 1);
+                    } else {
+                        self.paused = !self.paused;
+                    }
+                }
+            }
+        }
+    }
+
+    fn fill_audio(&mut self) {
+        self.audio.clear();
+        let mut made = 0;
+        while made < FRAMES_PER_RUN && self.sounding() {
+            let frame = self.playing.as_mut().and_then(Playing::next_frame);
+            match frame {
+                Some([l, r]) => {
+                    let to_i16 = |s: f32| (s.clamp(-1.0, 1.0) * 32767.0) as i16;
+                    self.audio.extend([to_i16(l), to_i16(r)]);
+                    made += 1;
+                }
+                None => self.next(false),
+            }
+        }
+        self.audio.resize(FRAMES_PER_RUN * 2, 0);
+    }
+
+    fn state_text(&self) -> String {
+        let file = self
+            .tracks
+            .get(self.track())
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        format!(
+            "track={file}\npos_ms={}\nshuffle={}\nrepeat={}\npaused={}\n",
+            self.position_ms(),
+            u8::from(self.shuffle),
+            self.repeat.key(),
+            u8::from(self.paused && !self.finished),
+        )
+    }
+}
+
+impl RetroCore for MusicCore {
+    fn load(&mut self, rom: &Path) -> Result<(), CoreError> {
+        let tracks = slot_store::music::tracks(rom);
+        if tracks.is_empty() {
+            return Err(CoreError::Load(format!("no tracks in {}", rom.display())));
+        }
+        self.disc = rom.to_path_buf();
+        self.name = rom
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.order = (0..tracks.len()).collect();
+        self.tracks = tracks;
+        self.at = 0;
+        self.paused = false;
+        self.finished = false;
+        self.list = None;
+        self.drawn = None;
+        if !self.open_from(0, 1) {
+            return Err(CoreError::Load(format!(
+                "no track in {} would play",
+                rom.display()
+            )));
+        }
+        self.cover = cover_bytes(rom).and_then(|b| cover_square(&b, COVER));
+        Ok(())
+    }
+
+    fn run_frame(&mut self, input: ButtonMask) {
+        let pressed = input.0 & !self.held;
+        self.held = input.0;
+        if pressed != 0 && !self.tracks.is_empty() {
+            self.press(pressed);
+        }
+        self.fill_audio();
+        self.draw();
+    }
+
+    fn reset(&mut self) {
+        self.finished = false;
+        self.paused = false;
+        if !self.order.is_empty() {
+            self.open_from(0, 1);
+        }
+    }
+
+    fn video_size(&self) -> (u32, u32) {
+        (W, H)
+    }
+
+    fn takes_xy(&self) -> bool {
+        true
+    }
+
+    fn video_xrgb8888(&self) -> &[u8] {
+        &self.video
+    }
+
+    fn take_audio(&mut self) -> Vec<i16> {
+        std::mem::take(&mut self.audio)
+    }
+
+    fn serialize(&mut self) -> Result<Vec<u8>, CoreError> {
+        Ok(self.state_text().into_bytes())
+    }
+
+    fn unserialize(&mut self, data: &[u8]) -> Result<(), CoreError> {
+        let text = std::str::from_utf8(data).map_err(|e| CoreError::State(e.to_string()))?;
+        let value = |key: &str| {
+            text.lines()
+                .find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
+        };
+        let file = value("track").ok_or_else(|| CoreError::State("no track".into()))?;
+        let Some(track) = self
+            .tracks
+            .iter()
+            .position(|p| p.file_name().is_some_and(|n| n.to_string_lossy() == file))
+        else {
+            return Ok(());
+        };
+        self.repeat = Repeat::parse(value("repeat").unwrap_or(""));
+        self.order = (0..self.tracks.len()).collect();
+        self.at = track;
+        self.shuffle = false;
+        self.finished = false;
+        if !self.open_from(track, 1) {
+            return Err(CoreError::State("the track would not open".into()));
+        }
+        if self.track() == track {
+            let ms = value("pos_ms").and_then(|v| v.parse().ok()).unwrap_or(0);
+            if let Some(p) = self.playing.as_mut() {
+                p.seek_ms(ms);
+            }
+        }
+        if value("shuffle") == Some("1") {
+            self.set_shuffle(true);
+        }
+        self.paused = value("paused") == Some("1");
+        Ok(())
+    }
+
+    fn save_ram(&self) -> Option<Vec<u8>> {
+        None
+    }
+
+    fn load_save_ram(&mut self, _data: &[u8]) -> Result<(), CoreError> {
+        Ok(())
+    }
+
+    fn av_info(&self) -> AvInfo {
+        AvInfo {
+            fps: FPS as f64,
+            sample_rate: OUT_RATE as f64,
+        }
+    }
+}
+
+mod ink {
+    pub const GROUND: [u8; 3] = [0x14, 0x15, 0x19];
+    pub const PANEL: [u8; 3] = [0x22, 0x23, 0x29];
+    pub const BRIGHT: [u8; 3] = [0xF6, 0xF4, 0xEF];
+    pub const DIM: [u8; 3] = [0x9A, 0x9A, 0xA4];
+    pub const FAINT: [u8; 3] = [0x5C, 0x5D, 0x66];
+    pub const BAR: [u8; 3] = [0x3A, 0x3B, 0x43];
+    pub const LIT: [u8; 3] = [0xE8, 0xB8, 0x3C];
+}
+
+fn clock(ms: u64) -> String {
+    let s = ms / 1000;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
+struct Page {
+    rgba: Vec<u8>,
+}
+
+impl Page {
+    fn rect(&mut self, (x, y, w, h): (u32, u32, u32, u32), c: [u8; 3]) {
+        for yy in y..(y + h).min(H) {
+            for xx in x..(x + w).min(W) {
+                let i = ((yy * W + xx) * 4) as usize;
+                self.rgba[i..i + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+            }
+        }
+    }
+
+    /// One line of type in a box, on a flat ground, set left, right or centred.
+    fn line(
+        &mut self,
+        text: &str,
+        (x, y, w, h): (u32, u32, u32, u32),
+        px: f32,
+        set: Set,
+        c: [u8; 3],
+        ground: [u8; 3],
+    ) {
+        let Some(font) = slot_ui::text::label_font() else {
+            return;
+        };
+        if text.is_empty() || w == 0 || h == 0 {
+            return;
+        }
+        let layout = slot_ui::text::fit(font, text, w as f32, 1, px, (px * 0.6).max(8.0));
+        let mut tile: Vec<u8> = [ground[0], ground[1], ground[2], 255].repeat((w * h) as usize);
+        let width = layout.lines.first().map_or(0.0, |l| {
+            slot_ui::text::line_width(font, l, layout.px, layout.tracking)
+        });
+        match set {
+            Set::Left => slot_ui::text::draw_left(&mut tile, w, h, &layout, 0.0, c),
+            Set::Right => {
+                slot_ui::text::draw_left(&mut tile, w, h, &layout, (w as f32 - width).max(0.0), c)
+            }
+            Set::Centre => slot_ui::text::draw_centred(&mut tile, w, h, &layout, c),
+        }
+        for yy in 0..h.min(H.saturating_sub(y)) {
+            let from = (yy * w * 4) as usize;
+            let cols = w.min(W.saturating_sub(x));
+            let to = (((y + yy) * W + x) * 4) as usize;
+            self.rgba[to..to + (cols * 4) as usize]
+                .copy_from_slice(&tile[from..from + (cols * 4) as usize]);
+        }
+    }
+}
+
+#[derive(Copy, Clone)]
+enum Set {
+    Left,
+    Right,
+    Centre,
+}
+
+impl MusicCore {
+    fn draw(&mut self) {
+        let now = Drawn {
+            track: self.track(),
+            second: self.position_ms() / 1000,
+            paused: self.paused,
+            finished: self.finished,
+            shuffle: self.shuffle,
+            repeat: self.repeat,
+            list: self.list,
+        };
+        if self.drawn.as_ref() == Some(&now) {
+            return;
+        }
+        let mut page = Page {
+            rgba: [ink::GROUND[0], ink::GROUND[1], ink::GROUND[2], 255].repeat((W * H) as usize),
+        };
+        match self.list {
+            Some(cursor) => self.draw_list(&mut page, cursor),
+            None => self.draw_playing(&mut page),
+        }
+        for (px, out) in page
+            .rgba
+            .chunks_exact(4)
+            .zip(self.video.chunks_exact_mut(4))
+        {
+            out.copy_from_slice(&[px[2], px[1], px[0], 0]);
+        }
+        self.drawn = Some(now);
+    }
+
+    fn draw_playing(&self, page: &mut Page) {
+        let (cx, cy) = (16, 26);
+        page.rect((cx - 1, cy - 1, COVER + 2, COVER + 2), ink::BAR);
+        match &self.cover {
+            Some(cover) => {
+                for y in 0..COVER {
+                    let from = (y * COVER * 4) as usize;
+                    let to = (((cy + y) * W + cx) * 4) as usize;
+                    page.rgba[to..to + (COVER * 4) as usize]
+                        .copy_from_slice(&cover[from..from + (COVER * 4) as usize]);
+                }
+            }
+            None => {
+                page.rect((cx, cy, COVER, COVER), ink::PANEL);
+                // A bare disc: a ring with a hole, where the cover would be.
+                let (mx, my) = (
+                    cx as f32 + COVER as f32 / 2.0,
+                    cy as f32 + COVER as f32 / 2.0,
+                );
+                for y in cy..cy + COVER {
+                    for x in cx..cx + COVER {
+                        let d =
+                            ((x as f32 + 0.5 - mx).powi(2) + (y as f32 + 0.5 - my).powi(2)).sqrt();
+                        if (10.0..46.0).contains(&d) {
+                            page.rect((x, y, 1, 1), ink::BAR);
+                        }
+                    }
+                }
+            }
+        }
+        let (tx, tw) = (cx + COVER + 14, W - (cx + COVER + 14) - 14);
+        let (title, artist) = self
+            .playing
+            .as_ref()
+            .map_or(("", ""), |p| (p.title.as_str(), p.artist.as_str()));
+        page.line(
+            title,
+            (tx, 44, tw, 26),
+            17.0,
+            Set::Left,
+            ink::BRIGHT,
+            ink::GROUND,
+        );
+        page.line(
+            artist,
+            (tx, 74, tw, 18),
+            12.0,
+            Set::Left,
+            ink::DIM,
+            ink::GROUND,
+        );
+        page.line(
+            &self.name,
+            (tx, 94, tw, 18),
+            12.0,
+            Set::Left,
+            ink::FAINT,
+            ink::GROUND,
+        );
+        let place = format!("{} / {}", self.track() + 1, self.tracks.len());
+        page.line(
+            &place,
+            (tx, 122, tw, 18),
+            12.0,
+            Set::Left,
+            ink::DIM,
+            ink::GROUND,
+        );
+
+        let (bx, by, bw) = (16, 170, W - 32);
+        let pos = self.position_ms();
+        let total = self.playing.as_ref().and_then(|p| p.total_ms);
+        page.rect((bx, by, bw, 4), ink::BAR);
+        if let Some(total) = total.filter(|t| *t > 0) {
+            let lit = (bw as u64 * pos.min(total) / total) as u32;
+            page.rect((bx, by, lit, 4), ink::LIT);
+        }
+        page.line(
+            &clock(pos),
+            (bx, by + 10, 80, 18),
+            12.0,
+            Set::Left,
+            ink::DIM,
+            ink::GROUND,
+        );
+        if let Some(total) = total {
+            page.line(
+                &clock(total),
+                (bx + bw - 80, by + 10, 80, 18),
+                12.0,
+                Set::Right,
+                ink::DIM,
+                ink::GROUND,
+            );
+        }
+        let status = match (self.finished, self.paused) {
+            (true, _) => "End of disc",
+            (false, true) => "Paused",
+            (false, false) => "",
+        };
+        page.line(
+            status,
+            (W / 2 - 60, by + 10, 120, 18),
+            12.0,
+            Set::Centre,
+            ink::BRIGHT,
+            ink::GROUND,
+        );
+
+        let mark = |on: bool| if on { ink::LIT } else { ink::FAINT };
+        page.line(
+            "Shuffle",
+            (bx, 212, 90, 16),
+            10.0,
+            Set::Left,
+            mark(self.shuffle),
+            ink::GROUND,
+        );
+        let repeat = match self.repeat {
+            Repeat::Off | Repeat::Disc => "Repeat",
+            Repeat::Track => "Repeat one",
+        };
+        page.line(
+            repeat,
+            (bx + bw - 110, 212, 110, 16),
+            10.0,
+            Set::Right,
+            mark(self.repeat != Repeat::Off),
+            ink::GROUND,
+        );
+    }
+
+    fn draw_list(&self, page: &mut Page, cursor: usize) {
+        page.line(
+            &self.name,
+            (16, 8, W - 32, 22),
+            13.0,
+            Set::Left,
+            ink::DIM,
+            ink::GROUND,
+        );
+        let n = self.tracks.len();
+        let first = cursor
+            .saturating_sub(LIST_ROWS / 2)
+            .min(n.saturating_sub(LIST_ROWS));
+        let playing = self.track();
+        for (row, track) in (first..n).take(LIST_ROWS).enumerate() {
+            let y = 36 + row as u32 * 22;
+            let ground = if track == cursor {
+                ink::PANEL
+            } else {
+                ink::GROUND
+            };
+            page.rect((8, y, W - 16, 21), ground);
+            let name = self.tracks[track]
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let c = match (track == playing, track == cursor) {
+                (true, _) => ink::LIT,
+                (false, true) => ink::BRIGHT,
+                (false, false) => ink::DIM,
+            };
+            page.line(&name, (16, y + 1, W - 32, 19), 12.0, Set::Left, c, ground);
+        }
+    }
+}
