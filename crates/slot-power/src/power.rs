@@ -7,6 +7,8 @@ pub struct Power {
     platform: Box<dyn Platform>,
     level: u8,
     closed: bool,
+    /// The screen is off though the device is awake, as while music plays with the lid shut.
+    dark: bool,
     timeout: Duration,
 }
 
@@ -16,15 +18,22 @@ impl Power {
             platform,
             level: 0,
             closed: false,
+            dark: false,
             timeout,
         }
     }
 
     pub fn set_backlight(&mut self, step: u8) {
         self.level = step;
-        if !self.closed {
+        if !self.closed && !self.dark {
             self.platform.set_backlight(step);
         }
+    }
+
+    /// Turns the screen off and leaves the device awake. `on_open` lights it again.
+    pub fn screen_off(&mut self) {
+        self.dark = true;
+        self.platform.set_backlight(0);
     }
 
     pub fn set_bottom_backlight(&mut self, on: bool) {
@@ -108,6 +117,7 @@ impl LidPolicy for Power {
 
     fn on_open(&mut self) {
         self.closed = false;
+        self.dark = false;
         self.platform.set_backlight(self.level);
     }
 

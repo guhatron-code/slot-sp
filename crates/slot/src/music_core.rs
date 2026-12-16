@@ -651,6 +651,10 @@ impl RetroCore for MusicCore {
         true
     }
 
+    fn idle(&self) -> bool {
+        !self.sounding()
+    }
+
     fn video_xrgb8888(&self) -> &[u8] {
         &self.video
     }

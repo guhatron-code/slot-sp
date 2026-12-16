@@ -803,6 +803,12 @@ pub struct App {
     power: Option<Power>,
     dozed_at: Millis,
     woke_on_press: bool,
+    /// The core says nothing is playing that should hold the device awake.
+    #[cfg(feature = "music")]
+    music_idle: bool,
+    /// The screen is off and a disc plays on.
+    #[cfg(feature = "music")]
+    music_dark: bool,
     autosave_at: Millis,
     resume_at: Millis,
     loading: Option<LoadingMark>,
@@ -1342,6 +1348,10 @@ impl App {
             power: None,
             dozed_at: 0,
             woke_on_press: false,
+            #[cfg(feature = "music")]
+            music_idle: true,
+            #[cfg(feature = "music")]
+            music_dark: false,
             autosave_at: AUTOSAVE_MS,
             resume_at: RESUME_MS,
             loading: None,
@@ -7555,6 +7565,12 @@ impl App {
 
     pub fn update(&mut self, dt: f32) {
         self.clock += dt as f64 * 1000.0;
+        // A disc that stops with the screen off lets the device go to sleep after all.
+        #[cfg(feature = "music")]
+        if self.music_dark && self.music_idle {
+            self.music_dark = false;
+            self.doze();
+        }
         if std::mem::take(&mut self.kid_toast_due) {
             self.hud.toast(Toast::KidUnlocked, self.now());
         }
@@ -11162,7 +11178,27 @@ impl App {
         )
     }
 
+    #[cfg(feature = "music")]
+    pub fn set_music_idle(&mut self, idle: bool) {
+        self.music_idle = idle;
+    }
+
+    /// The screen is off and a disc is playing on behind it.
+    #[cfg(feature = "music")]
+    pub fn music_dark(&self) -> bool {
+        self.music_dark
+    }
+
     fn doze(&mut self) {
+        #[cfg(feature = "music")]
+        if matches!(self.phase, Phase::Playing { .. }) && self.music_playing() && !self.music_idle {
+            self.in_game_menu = None;
+            self.music_dark = true;
+            if let Some(power) = &mut self.power {
+                power.screen_off();
+            }
+            return;
+        }
         self.cancel_fetch_art();
         self.stop_romm();
         self.abandon_server();
@@ -11206,6 +11242,13 @@ impl App {
     }
 
     fn wake(&mut self) {
+        #[cfg(feature = "music")]
+        if std::mem::take(&mut self.music_dark) {
+            if let Some(power) = &mut self.power {
+                power.on_open();
+            }
+            return;
+        }
         let Phase::Doze { cart } = &mut self.phase else {
             return;
         };
@@ -11228,6 +11271,10 @@ impl App {
     fn power_press(&mut self) {
         if std::mem::take(&mut self.woke_on_press) {
             return;
+        }
+        #[cfg(feature = "music")]
+        if self.music_dark {
+            return self.wake();
         }
         match self.phase {
             Phase::Doze { .. } => self.wake(),

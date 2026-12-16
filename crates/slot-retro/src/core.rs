@@ -99,6 +99,11 @@ pub trait RetroCore: Send {
     fn takes_xy(&self) -> bool {
         false
     }
+    /// Nothing is going on that should keep the device awake with its screen off. That is so for every
+    /// game; a music player says otherwise while a track is sounding.
+    fn idle(&self) -> bool {
+        true
+    }
     fn video_xrgb8888(&self) -> &[u8];
     fn take_audio(&mut self) -> Vec<i16>;
     fn serialize(&mut self) -> Result<Vec<u8>, CoreError>;

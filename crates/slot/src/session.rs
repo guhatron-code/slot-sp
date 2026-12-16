@@ -425,6 +425,9 @@ impl Session {
             launch("first frame shown");
         }
         self.app.set_game_ready(ready);
+        #[cfg(feature = "music")]
+        self.app
+            .set_music_idle(self.emu.as_ref().is_none_or(EmuHandle::idle));
         self.sync_speed();
         self.sync_rewind_hud();
         self.sync_ff_hud();

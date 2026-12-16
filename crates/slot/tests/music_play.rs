@@ -269,3 +269,77 @@ fn a_disc_that_will_not_play_comes_back_out() {
     });
     assert!(p.session.frame().is_none());
 }
+
+fn settle(p: &mut Pass, frames: usize) {
+    for _ in 0..frames {
+        p.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn shutting_the_lid_on_a_playing_disc_darkens_the_screen_and_plays_on() {
+    let d = card(&["Blue", "Other"], "Blue");
+    let mut p = Pass::boot(d.path());
+    p.play();
+    settle(&mut p, 20);
+    p.event(RawEvent::Down(Btn::Lid));
+    settle(&mut p, 60);
+    assert!(p.session.app().music_dark(), "the screen stayed lit");
+    assert!(
+        matches!(p.session.app().phase(), Phase::Playing { .. }),
+        "the disc stopped: {:?}",
+        p.session.app().phase()
+    );
+    // The player's keys still work blind: the next track comes on.
+    p.tap(Btn::R1);
+    p.event(RawEvent::Up(Btn::Lid));
+    settle(&mut p, 5);
+    assert!(
+        !p.session.app().music_dark(),
+        "opening the lid left the screen dark"
+    );
+    assert!(matches!(p.session.app().phase(), Phase::Playing { .. }));
+    p.eject();
+    let left = p.resume("Blue").unwrap();
+    assert!(left.contains("track=02.wav"), "{left}");
+    let at: u64 = left
+        .lines()
+        .find_map(|l| l.strip_prefix("pos_ms=")?.parse().ok())
+        .unwrap();
+    assert!(at > 0, "the disc did not play on in the dark");
+}
+
+#[test]
+fn a_paused_disc_lets_the_device_doze_and_so_does_one_paused_in_the_dark() {
+    let d = card(&["Blue", "Other"], "Blue");
+    let mut p = Pass::boot(d.path());
+    p.play();
+    settle(&mut p, 20);
+    p.tap(Btn::A);
+    settle(&mut p, 20);
+    p.event(RawEvent::Down(Btn::Lid));
+    settle(&mut p, 10);
+    assert!(!p.session.app().music_dark());
+    assert!(
+        matches!(p.session.app().phase(), Phase::Doze { .. }),
+        "a paused disc held the device awake: {:?}",
+        p.session.app().phase()
+    );
+    p.event(RawEvent::Up(Btn::Lid));
+    settle(&mut p, 10);
+    assert!(matches!(p.session.app().phase(), Phase::Playing { .. }));
+
+    p.tap(Btn::A);
+    settle(&mut p, 20);
+    p.event(RawEvent::Down(Btn::Lid));
+    settle(&mut p, 20);
+    assert!(p.session.app().music_dark());
+    p.tap(Btn::A);
+    settle(&mut p, 30);
+    assert!(
+        matches!(p.session.app().phase(), Phase::Doze { .. }),
+        "pausing in the dark did not let the device doze: {:?}",
+        p.session.app().phase()
+    );
+}
