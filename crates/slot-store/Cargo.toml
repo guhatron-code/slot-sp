@@ -8,6 +8,7 @@ license.workspace = true
 [features]
 nds = []
 snes = []
+music = []
 
 [dependencies]
 unicode-normalization.workspace = true

@@ -28,6 +28,8 @@ impl Cart {
             }
             #[cfg(feature = "snes")]
             Platform::Snes => {}
+            #[cfg(feature = "music")]
+            Platform::Music => {}
             _ => {
                 if let Some(title) = crate::gb::title(&self.rom) {
                     self.title = title;
@@ -74,6 +76,27 @@ fn scan_of(root: &Path, platforms: &[Platform]) -> Result<Vec<Cart>, StoreError>
     );
     let mut carts = Vec::new();
     for platform in platforms.iter().copied() {
+        #[cfg(feature = "music")]
+        if platform == Platform::Music {
+            let labels_dir = root.join("Labels").join(platform.dir_name());
+            let labels = listing(&labels_dir);
+            for (stem, rom) in crate::music::discs(root) {
+                let label = labels
+                    .get(&format!("{stem}.png").to_lowercase())
+                    .map(|name| labels_dir.join(name));
+                carts.push(Cart {
+                    platform,
+                    title: String::new(),
+                    code: String::new(),
+                    shell: None,
+                    tags: Vec::new(),
+                    stem,
+                    label,
+                    rom,
+                });
+            }
+            continue;
+        }
         let dir = root.join("Games").join(platform.dir_name());
         let entries = match std::fs::read_dir(&dir) {
             Ok(d) => d,

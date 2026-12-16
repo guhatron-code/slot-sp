@@ -9,7 +9,8 @@ fn snes_platform_facts() {
     assert_eq!(p.dir_name(), "SNES");
     assert_eq!(p.picture(), (256, 224));
     assert_eq!(p.hardware(), Platform::Snes);
-    assert_eq!(Platform::ALL.last(), Some(&Platform::Snes));
+    let after_snes = Platform::ALL.iter().position(|p| *p == Platform::Snes);
+    assert_eq!(after_snes, Some(4), "SNES follows the Game Boy shelves");
     assert_eq!(Platform::ALL[0], Platform::Gba);
 }
 

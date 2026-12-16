@@ -406,6 +406,8 @@ impl Blending {
             Core::Dsperate => &[Blending::Off],
             #[cfg(feature = "snes")]
             Core::Snes9x => &[Blending::Off],
+            #[cfg(feature = "music")]
+            Core::Music => &[Blending::Off],
         }
     }
 

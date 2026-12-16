@@ -302,7 +302,7 @@ fn writing_a_core_moves_a_line_without_a_system_onto_one_with() {
     assert_eq!(text, "GBA/Emerald = gpsp\n");
 }
 
-#[cfg(not(any(feature = "nds", feature = "snes")))]
+#[cfg(not(any(feature = "nds", feature = "snes", feature = "music")))]
 #[test]
 fn the_core_list_has_three_entries() {
     assert_eq!(Core::ALL.len(), 3);

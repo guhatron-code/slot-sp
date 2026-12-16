@@ -11,10 +11,12 @@ pub enum Platform {
     Nds,
     #[cfg(feature = "snes")]
     Snes,
+    #[cfg(feature = "music")]
+    Music,
 }
 
 impl Platform {
-    #[cfg(not(any(feature = "nds", feature = "snes")))]
+    #[cfg(not(any(feature = "nds", feature = "snes", feature = "music")))]
     pub const ALL: [Platform; 4] = [Platform::Gba, Platform::Gbav, Platform::Gbc, Platform::Gb];
     #[cfg(feature = "nds")]
     pub const ALL: [Platform; 5] = [
@@ -24,13 +26,30 @@ impl Platform {
         Platform::Gbc,
         Platform::Gb,
     ];
-    #[cfg(feature = "snes")]
+    #[cfg(all(feature = "snes", not(feature = "music")))]
     pub const ALL: [Platform; 5] = [
         Platform::Gba,
         Platform::Gbav,
         Platform::Gbc,
         Platform::Gb,
         Platform::Snes,
+    ];
+    #[cfg(all(feature = "music", not(feature = "snes")))]
+    pub const ALL: [Platform; 5] = [
+        Platform::Gba,
+        Platform::Gbav,
+        Platform::Gbc,
+        Platform::Gb,
+        Platform::Music,
+    ];
+    #[cfg(all(feature = "music", feature = "snes"))]
+    pub const ALL: [Platform; 6] = [
+        Platform::Gba,
+        Platform::Gbav,
+        Platform::Gbc,
+        Platform::Gb,
+        Platform::Snes,
+        Platform::Music,
     ];
 
     pub fn name(self) -> &'static str {
@@ -43,6 +62,8 @@ impl Platform {
             Platform::Nds => "Nintendo DS",
             #[cfg(feature = "snes")]
             Platform::Snes => "Super Nintendo",
+            #[cfg(feature = "music")]
+            Platform::Music => "Music",
         }
     }
 
@@ -56,6 +77,8 @@ impl Platform {
             Platform::Nds => "NDS",
             #[cfg(feature = "snes")]
             Platform::Snes => "SNES",
+            #[cfg(feature = "music")]
+            Platform::Music => "Music",
         }
     }
 
@@ -74,6 +97,8 @@ impl Platform {
             Platform::Nds => &["nds"],
             #[cfg(feature = "snes")]
             Platform::Snes => &["sfc", "smc"],
+            #[cfg(feature = "music")]
+            Platform::Music => &crate::music::EXTENSIONS,
         }
     }
 
@@ -85,6 +110,8 @@ impl Platform {
             Platform::Nds => (256, 192),
             #[cfg(feature = "snes")]
             Platform::Snes => (256, 224),
+            #[cfg(feature = "music")]
+            Platform::Music => (320, 240),
         }
     }
 

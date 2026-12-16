@@ -15,14 +15,26 @@ pub enum Core {
     Dsperate,
     #[cfg(feature = "snes")]
     Snes9x,
+    #[cfg(feature = "music")]
+    Music,
 }
 
 impl Core {
-    #[cfg(not(any(feature = "nds", feature = "snes")))]
+    #[cfg(not(any(feature = "nds", feature = "snes", feature = "music")))]
     pub const ALL: [Core; 3] = [Core::Mgba, Core::Gpsp, Core::Gambatte];
+    #[cfg(all(feature = "music", not(feature = "snes")))]
+    pub const ALL: [Core; 4] = [Core::Mgba, Core::Gpsp, Core::Gambatte, Core::Music];
+    #[cfg(all(feature = "music", feature = "snes"))]
+    pub const ALL: [Core; 5] = [
+        Core::Mgba,
+        Core::Gpsp,
+        Core::Gambatte,
+        Core::Snes9x,
+        Core::Music,
+    ];
     #[cfg(feature = "nds")]
     pub const ALL: [Core; 4] = [Core::Mgba, Core::Gpsp, Core::Gambatte, Core::Dsperate];
-    #[cfg(feature = "snes")]
+    #[cfg(all(feature = "snes", not(feature = "music")))]
     pub const ALL: [Core; 4] = [Core::Mgba, Core::Gpsp, Core::Gambatte, Core::Snes9x];
 
     pub fn as_str(&self) -> &'static str {
@@ -34,6 +46,8 @@ impl Core {
             Core::Dsperate => "dsperate",
             #[cfg(feature = "snes")]
             Core::Snes9x => "snes9x",
+            #[cfg(feature = "music")]
+            Core::Music => "music",
         }
     }
 
@@ -50,6 +64,8 @@ impl Core {
             Core::Dsperate => "DSperate",
             #[cfg(feature = "snes")]
             Core::Snes9x => "Snes9x",
+            #[cfg(feature = "music")]
+            Core::Music => "Music",
         }
     }
 
@@ -62,6 +78,8 @@ impl Core {
             "dsperate" => Some(Core::Dsperate),
             #[cfg(feature = "snes")]
             "snes9x" => Some(Core::Snes9x),
+            #[cfg(feature = "music")]
+            "music" => Some(Core::Music),
             _ => None,
         }
     }
@@ -72,6 +90,8 @@ impl Core {
             _ if platform == Platform::Nds => self == Core::Dsperate,
             #[cfg(feature = "snes")]
             _ if platform == Platform::Snes => self == Core::Snes9x,
+            #[cfg(feature = "music")]
+            _ if platform == Platform::Music => self == Core::Music,
             Core::Mgba => true,
             Core::Gpsp => platform.hardware() == Platform::Gba,
             Core::Gambatte => matches!(platform, Platform::Gb | Platform::Gbc),
@@ -79,6 +99,8 @@ impl Core {
             Core::Dsperate => false,
             #[cfg(feature = "snes")]
             Core::Snes9x => false,
+            #[cfg(feature = "music")]
+            Core::Music => false,
         }
     }
 
@@ -90,6 +112,8 @@ impl Core {
             Platform::Nds => [Core::Dsperate, Core::Dsperate],
             #[cfg(feature = "snes")]
             Platform::Snes => [Core::Snes9x, Core::Snes9x],
+            #[cfg(feature = "music")]
+            Platform::Music => [Core::Music, Core::Music],
         }
     }
 }
@@ -115,6 +139,8 @@ pub fn core_for_platform(root: &Path, stem: &str, platform: Platform, gb_core: C
             Platform::Nds => Core::Dsperate,
             #[cfg(feature = "snes")]
             Platform::Snes => Core::Snes9x,
+            #[cfg(feature = "music")]
+            Platform::Music => Core::Music,
             _ => Core::Mgba,
         })
 }

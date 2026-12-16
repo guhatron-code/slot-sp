@@ -7,6 +7,8 @@ macro_rules! eprintln {
 
 #[cfg(all(feature = "snes", feature = "nds"))]
 compile_error!("the snes and nds features cannot be combined");
+#[cfg(all(feature = "music", feature = "nds"))]
+compile_error!("the music and nds features cannot be combined");
 
 mod atomic;
 mod bindings;
@@ -20,6 +22,8 @@ mod gba;
 mod guides;
 pub mod header_index;
 pub mod ini;
+#[cfg(feature = "music")]
+pub mod music;
 #[cfg(feature = "nds")]
 mod nds_header;
 pub mod overlay;
