@@ -527,3 +527,43 @@ fn a_big_jpeg_cover_is_read_small_and_quickly() {
     assert_eq!(cover.len(), 120 * 120 * 4);
     assert!(cover.chunks_exact(4).all(|p| p[3] == 255));
 }
+
+#[test]
+fn the_visualiser_follows_the_music_and_falls_still_when_it_stops() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("Music/Tones");
+    wav(&dir.join("01 low.wav"), 44_100, 2, 157.0, 5.0);
+    wav(&dir.join("02 high.wav"), 44_100, 2, 4_580.0, 5.0);
+    let mut core = loaded(&dir);
+    assert!(core.levels().iter().all(|l| *l == 0.0));
+    run(&mut core, 30);
+    let loudest = |levels: &[f32]| {
+        (0..levels.len())
+            .max_by(|a, b| levels[*a].total_cmp(&levels[*b]))
+            .unwrap()
+    };
+    let low = *core.levels();
+    assert!(
+        low[loudest(&low)] > 0.5,
+        "a loud tone barely moved the bars: {low:?}"
+    );
+    assert_eq!(loudest(&low), 2, "157 Hz lit the wrong bar: {low:?}");
+    let before = core.video_xrgb8888().to_vec();
+    tap(&mut core, ButtonMask::R);
+    run(&mut core, 30);
+    let high = *core.levels();
+    assert_eq!(loudest(&high), 9, "4580 Hz lit the wrong bar: {high:?}");
+    assert_ne!(
+        before,
+        core.video_xrgb8888(),
+        "the bars did not move on the picture"
+    );
+
+    tap(&mut core, ButtonMask::A);
+    run(&mut core, 120);
+    assert!(
+        core.levels().iter().all(|l| *l == 0.0),
+        "the bars hung in the air: {:?}",
+        core.levels()
+    );
+}

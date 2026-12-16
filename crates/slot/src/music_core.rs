@@ -30,6 +30,14 @@ const MAX_COVER_BYTES: usize = 24 << 20;
 /// How many tracks are opened looking for embedded art before giving up.
 const ART_PROBES: usize = 5;
 const LIST_ROWS: usize = 9;
+/// The visualiser's bars, spread evenly by pitch from the bass to the top of the treble.
+pub const BANDS: usize = 12;
+const BAND_LOW_HZ: f32 = 60.0;
+const BAND_HIGH_HZ: f32 = 12_000.0;
+/// How much of a bar is left a frame after its band falls silent.
+const BAND_FALL: f32 = 0.86;
+/// The quietest sound a bar still shows, in decibels below full scale.
+const BAND_FLOOR_DB: f32 = 54.0;
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 pub enum Repeat {
@@ -355,6 +363,8 @@ pub struct MusicCore {
     audio: Vec<i16>,
     video: Vec<u8>,
     drawn: Option<Drawn>,
+    /// How loud each band of the visualiser is, from 0 to 1.
+    levels: [f32; BANDS],
 }
 
 #[derive(PartialEq, Clone)]
@@ -398,6 +408,7 @@ impl MusicCore {
             audio: Vec::new(),
             video: vec![0; (W * H * 4) as usize],
             drawn: None,
+            levels: [0.0; BANDS],
         }
     }
 
@@ -636,6 +647,37 @@ impl MusicCore {
             }
         }
         self.audio.resize(FRAMES_PER_RUN * 2, 0);
+        self.listen();
+    }
+
+    /// Measures each band of the frame just made (a Goertzel filter a band) and lets the bars fall slowly.
+    fn listen(&mut self) {
+        let n = FRAMES_PER_RUN;
+        for (band, level) in self.levels.iter_mut().enumerate() {
+            let t = band as f32 / (BANDS - 1) as f32;
+            let hz = BAND_LOW_HZ * (BAND_HIGH_HZ / BAND_LOW_HZ).powf(t);
+            let coeff = 2.0 * (std::f32::consts::TAU * hz / OUT_RATE as f32).cos();
+            let (mut s1, mut s2) = (0.0f32, 0.0f32);
+            for frame in self.audio.chunks_exact(2) {
+                let x = (frame[0] as f32 + frame[1] as f32) / 65536.0;
+                let s0 = x + coeff * s1 - s2;
+                s2 = s1;
+                s1 = s0;
+            }
+            let power = (s1 * s1 + s2 * s2 - coeff * s1 * s2).max(0.0);
+            let loud = power.sqrt() / (n as f32 / 2.0);
+            let db = 20.0 * (loud + 1e-6).log10();
+            let now = ((db + BAND_FLOOR_DB) / BAND_FLOOR_DB).clamp(0.0, 1.0);
+            *level = now.max(*level * BAND_FALL);
+            if *level < 0.01 {
+                *level = 0.0;
+            }
+        }
+    }
+
+    /// The visualiser's bars, bass first, each from 0 to 1.
+    pub fn levels(&self) -> &[f32; BANDS] {
+        &self.levels
     }
 
     fn state_text(&self) -> String {
@@ -847,6 +889,9 @@ impl Page {
     }
 }
 
+/// Where the visualiser sits: under the album's name, beside the cover.
+const BARS: (u32, u32, u32, u32) = (150, 116, 156, 30);
+
 #[derive(Copy, Clone)]
 enum Set {
     Left,
@@ -866,6 +911,7 @@ impl MusicCore {
             list: self.list,
         };
         if self.drawn.as_ref() == Some(&now) {
+            self.draw_bars();
             return;
         }
         let mut page = Page {
@@ -883,6 +929,7 @@ impl MusicCore {
             out.copy_from_slice(&[px[2], px[1], px[0], 0]);
         }
         self.drawn = Some(now);
+        self.draw_bars();
     }
 
     fn draw_playing(&self, page: &mut Page) {
@@ -944,16 +991,6 @@ impl MusicCore {
             ink::FAINT,
             ink::GROUND,
         );
-        let place = format!("{} / {}", self.track() + 1, self.tracks.len());
-        page.line(
-            &place,
-            (tx, 122, tw, 18),
-            12.0,
-            Set::Left,
-            ink::DIM,
-            ink::GROUND,
-        );
-
         let (bx, by, bw) = (16, 170, W - 32);
         let pos = self.position_ms();
         let total = self.playing.as_ref().and_then(|p| p.total_ms);
@@ -985,6 +1022,11 @@ impl MusicCore {
             (false, true) => "Paused",
             (false, false) => "",
         };
+        let place = format!("{} / {}", self.track() + 1, self.tracks.len());
+        let status = match status.is_empty() {
+            true => place.as_str(),
+            false => status,
+        };
         page.line(
             status,
             (W / 2 - 60, by + 10, 120, 18),
@@ -1015,6 +1057,31 @@ impl MusicCore {
             mark(self.repeat != Repeat::Off),
             ink::GROUND,
         );
+    }
+
+    /// The visualiser, painted straight onto the picture each frame: nothing else is redrawn for it.
+    fn draw_bars(&mut self) {
+        if self.list.is_some() {
+            return;
+        }
+        let (x0, y0, w, h) = BARS;
+        let pitch = w / BANDS as u32;
+        let bar_w = pitch - 3;
+        for (band, level) in self.levels.iter().enumerate() {
+            let lit = (level * h as f32).round() as u32;
+            let x = x0 + band as u32 * pitch;
+            for y in 0..h {
+                let c = match h - y <= lit.max(1) {
+                    true if lit > 0 => ink::LIT,
+                    true => ink::BAR,
+                    false => ink::GROUND,
+                };
+                let row = (((y0 + y) * W + x) * 4) as usize;
+                for px in self.video[row..row + (bar_w * 4) as usize].chunks_exact_mut(4) {
+                    px.copy_from_slice(&[c[2], c[1], c[0], 0]);
+                }
+            }
+        }
     }
 
     fn draw_list(&self, page: &mut Page, cursor: usize) {
