@@ -2,7 +2,10 @@ use std::sync::OnceLock;
 
 use fontdue::{Font, FontSettings};
 
+#[cfg(not(feature = "snes"))]
 const LABEL_TTF: &[u8] = include_bytes!("../assets/label.ttf");
+#[cfg(feature = "snes")]
+const LABEL_TTF: &[u8] = include_bytes!("../assets/geist.ttf");
 
 pub struct Layout {
     pub lines: Vec<String>,
