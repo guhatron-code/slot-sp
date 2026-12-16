@@ -18,7 +18,7 @@ sha256() {
 stamp() {
 	echo "commit=$1"
 	echo "source=https://github.com/libretro/snes9x/archive/$1.tar.gz"
-	echo "recipe=make -C libretro platform=unix"
+	echo "recipe=make -C libretro platform=unix LTO=-flto"
 	echo "device_cflags=$device_cflags"
 	for p in "$here"/*.patch; do
 		[ -e "$p" ] || continue
@@ -43,7 +43,7 @@ build() {
 		patch -p1 --batch --forward -d "$src" <"$p"
 	done
 
-	CFLAGS="$device_cflags" CXXFLAGS="$device_cflags" make -C "$src/libretro" platform=unix \
+	CFLAGS="$device_cflags" CXXFLAGS="$device_cflags" make -C "$src/libretro" platform=unix LTO=-flto \
 		GIT_VERSION=" $(printf %s "$commit" | cut -c1-7)" \
 		-j"$(getconf _NPROCESSORS_ONLN)"
 

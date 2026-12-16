@@ -18,9 +18,9 @@ fn ink_columns(f: &UndoFace) -> (u32, u32) {
     )
 }
 
-#[cfg(not(feature = "snes"))]
+#[cfg(not(feature = "geist"))]
 const DIM_INK: [u8; 3] = [0x9a, 0x9a, 0xa4];
-#[cfg(feature = "snes")]
+#[cfg(feature = "geist")]
 const DIM_INK: [u8; 3] = [0xb2, 0xb2, 0xbc];
 
 #[test]
