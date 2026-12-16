@@ -50,7 +50,7 @@ pub fn heading_face(label: &str) -> UndoFace {
             h: 0,
         };
     };
-    let shown = label.to_uppercase();
+    let shown = text::cased(label);
     let ink = text::line_width(font, &shown, MENU_PX, text::tracking_for(MENU_PX)).ceil() as u32;
     let w = ink + 2 * MENU_PAD;
     let mut rgba = vec![0u8; (w * MENU_H * 4) as usize];
@@ -70,7 +70,7 @@ pub fn menu_detail_face(label: &str) -> UndoFace {
             h: 0,
         };
     };
-    let shown = label.to_uppercase();
+    let shown = text::cased(label);
     let ink =
         text::line_width(font, &shown, DETAIL_PX, text::tracking_for(DETAIL_PX)).ceil() as u32;
     let w = ink + 2 * MENU_PAD;

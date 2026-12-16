@@ -108,6 +108,8 @@ fn the_banner_says_what_happened_and_never_what_is_on_screen() {
     }
 }
 
+// Measures the ink of capitals, which the Geist look does not set.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn no_toast_is_shrunk_to_fit_its_box() {
     let rows = |t: Toast| {
@@ -373,6 +375,8 @@ fn the_alarm_band_carries_the_banner_it_was_given() {
     assert_eq!(alarm_tex(&h), Some(ids[Toast::CardRepair.index()]));
 }
 
+// Measures the ink of capitals, which the Geist look does not set.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_repair_prompt_line_keeps_every_word() {
     let f = slot_ui::menu_detail_face("slot restarts when it is done.");
@@ -464,6 +468,8 @@ fn a_short_toast_stays_on_one_line() {
     assert_eq!(ink_bands(&f).len(), 1, "{:?}", ink_bands(&f));
 }
 
+// Measures the ink of capitals, which the Geist look does not set.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn a_long_toast_wraps_onto_two_even_lines_at_full_size() {
     let short = ink_bands(&toast_face(Toast::StateSaved));

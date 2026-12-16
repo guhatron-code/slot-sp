@@ -18,7 +18,7 @@ fn line(label: &str, px: f32, ink: [u8; 3]) -> UndoFace {
             h: 0,
         };
     };
-    let layout = text::fit(font, &label.to_uppercase(), f32::INFINITY, 1, px, px);
+    let layout = text::fit(font, &text::cased(label), f32::INFINITY, 1, px, px);
     let set = layout
         .lines
         .iter()

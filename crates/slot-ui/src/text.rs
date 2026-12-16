@@ -40,7 +40,7 @@ pub fn fit_box(
     max_px: f32,
     min_px: f32,
 ) -> Layout {
-    let upper = text.to_uppercase();
+    let upper = cased(text);
     let mut px = max_px;
     while px > min_px {
         let tracking = tracking_for(px);
@@ -71,7 +71,7 @@ pub fn fit_box(
 }
 
 pub fn fit_even(font: &Font, text: &str, max_w: f32, max_px: f32, min_px: f32) -> Layout {
-    let upper = text.to_uppercase();
+    let upper = cased(text);
     let words: Vec<&str> = upper.split_whitespace().collect();
     let mut px = max_px;
     while px >= min_px {
@@ -191,9 +191,17 @@ pub fn line_width(font: &Font, line: &str, px: f32, tracking: f32) -> f32 {
 
 #[cfg(not(feature = "geist"))]
 const TRACKING: f32 = 0.10;
-/// Geist is set wider than Open Sans, so it takes half the letter spacing.
+/// Geist is set in mixed case, which reads best with no added letter spacing.
 #[cfg(feature = "geist")]
-const TRACKING: f32 = 0.05;
+const TRACKING: f32 = 0.0;
+
+/// The interface's type as it is shown: capitals in stock slot, as written in the Geist look.
+pub fn cased(text: &str) -> String {
+    match cfg!(feature = "geist") {
+        true => text.to_string(),
+        false => text.to_uppercase(),
+    }
+}
 
 pub(crate) fn tracking_for(px: f32) -> f32 {
     (px * TRACKING).round()

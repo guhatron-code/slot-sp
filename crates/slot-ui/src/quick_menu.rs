@@ -1843,7 +1843,8 @@ impl QuickMenu<'_> {
             let lit = row == self.row;
             let mut label_end = QUICK_LABEL_X;
             if let Some(&(tex, w, h)) = self.label_faces(faces, row).map(|l| &l[lit as usize]) {
-                let x = match row.centred() {
+                // The Geist look sets every page from one left edge, so no page is narrower than another.
+                let x = match row.centred() && !cfg!(feature = "geist") {
                     true => self.canvas.centred(main_w as f32),
                     false => QUICK_LABEL_X - pad,
                 };

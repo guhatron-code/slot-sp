@@ -409,7 +409,7 @@ impl ClockPicker {
         let part = self.part()?;
         let font = text::label_font()?;
         let layout = text::fit(font, "0", f32::INFINITY, 1, MENU_PX, MENU_PX);
-        let width = |s: &str| text::line_width(font, &s.to_uppercase(), layout.px, layout.tracking);
+        let width = |s: &str| text::line_width(font, &text::cased(s), layout.px, layout.tracking);
         let mut before = String::new();
         for (p, s) in self.pieces(self.row()) {
             if p == Some(part) {
