@@ -11,6 +11,8 @@ snes = ["slot-store/snes", "geist"]
 music = ["slot-store/music"]
 # The Home page, which draws carts and covers small.
 home = []
+# The Sleep Timer row of the System menu.
+timer = []
 # Geist Bold for the interface type, with the look tuned for it. On in the SNES build.
 geist = []
 

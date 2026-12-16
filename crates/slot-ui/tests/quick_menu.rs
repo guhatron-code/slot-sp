@@ -83,6 +83,8 @@ fn the_fast_forward_row_offers_off_a_slow_speed_and_the_four_ceilings() {
     }
 }
 
+// Lists stock slot's rows and values exactly; the sleep timer adds its own.
+#[cfg(not(feature = "timer"))]
 #[test]
 fn the_rows_run_in_the_order_the_user_chose() {
     assert_eq!(
@@ -281,6 +283,8 @@ fn a_hidden_row_is_stepped_over_and_takes_no_place() {
     );
 }
 
+// Lists stock slot's rows and values exactly; the sleep timer adds its own.
+#[cfg(not(feature = "timer"))]
 #[test]
 fn the_values_read_as_the_menu_prints_them() {
     assert_eq!(

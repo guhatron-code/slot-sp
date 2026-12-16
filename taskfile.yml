@@ -83,12 +83,12 @@ tasks:
     vars:
       SNES_TESTS:
         sh: >-
-          git grep -l -e 'feature = "snes"' -e 'feature = "music"' -e 'feature = "home"' -- 'crates/*/tests/*.rs'
+          git grep -l -e 'feature = "snes"' -e 'feature = "music"' -e 'feature = "home"' -e 'feature = "timer"' -- 'crates/*/tests/*.rs'
           | sed -E 's#crates/([^/]+)/tests/(.+)\.rs#(package(\1) \& binary(\2))#'
           | paste -sd'|' -
     cmds:
       - >-
-        cargo nextest run --workspace --features slot/romm,slot/snes,slot/music,slot/home --no-fail-fast
+        cargo nextest run --workspace --features slot/romm,slot/snes,slot/music,slot/home,slot/timer --no-fail-fast
         -E '(kind(lib) & (package(slot) | package(slot-ui) | package(slot-store))) | {{.SNES_TESTS}}'
 
   test:one:
@@ -134,11 +134,12 @@ tasks:
   lint:snes:
     desc: Clippy the SNES code, host and device, which the other lints never compile
     cmds:
-      - cargo clippy --keep-going --workspace --all-targets --features slot/snes,slot/music,slot/home -- -D warnings
-      - cargo clippy --keep-going -p slot --no-default-features --features device,snes,music,home -- -D warnings
+      - cargo clippy --keep-going --workspace --all-targets --features slot/snes,slot/music,slot/home,slot/timer -- -D warnings
+      - cargo clippy --keep-going -p slot --no-default-features --features device,snes,music,home,timer -- -D warnings
       - cargo clippy --keep-going -p slot --features snes -- -D warnings
       - cargo clippy --keep-going -p slot --features music -- -D warnings
       - cargo clippy --keep-going -p slot --features home -- -D warnings
+      - cargo clippy --keep-going -p slot --features timer -- -D warnings
 
   tag:
     desc: >-
@@ -322,7 +323,7 @@ tasks:
     cmds:
       - mkdir -p "$SLOT_ROOT/System/web"
       - cp -R web/dist/. "$SLOT_ROOT/System/web/"
-      - cargo run --release -p slot --features snes,music,home
+      - cargo run --release -p slot --features snes,music,home,timer
 
   run:bare:
     desc: Run with no title bar or border, for screenshots and screen capture
@@ -670,7 +671,7 @@ tasks:
         vars:
           CMD: >-
             cargo build --profile device --target-dir target-device
-            -p slot --no-default-features --features device,snes,music,home
+            -p slot --no-default-features --features device,snes,music,home,timer
       - mkdir -p target-device/device-snes
       - cp target-device/device/slot target-device/device-snes/slot
       - file target-device/device-snes/slot | grep -q aarch64

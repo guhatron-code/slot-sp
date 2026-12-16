@@ -150,11 +150,15 @@ pub enum QuickRow {
     Overlay,
     BatteryDisplay,
     System,
+    #[cfg(feature = "timer")]
+    SleepTimer,
 }
 
 impl QuickRow {
     pub const ALL: [QuickRow;
-        135 + cfg!(feature = "nds") as usize + 2 * cfg!(feature = "snes") as usize] = [
+        135 + cfg!(feature = "nds") as usize
+            + 2 * cfg!(feature = "snes") as usize
+            + cfg!(feature = "timer") as usize] = [
         QuickRow::FastForward,
         QuickRow::FastForwardSound,
         QuickRow::Screen,
@@ -296,6 +300,8 @@ impl QuickRow {
         QuickRow::Overlay,
         QuickRow::BatteryDisplay,
         QuickRow::System,
+        #[cfg(feature = "timer")]
+        QuickRow::SleepTimer,
     ];
 
     pub const MAIN: [QuickRow; 6] = [
@@ -318,11 +324,13 @@ impl QuickRow {
         QuickRow::KidShelf,
     ];
 
-    pub const SYSTEM: [QuickRow; 7] = [
+    pub const SYSTEM: [QuickRow; 7 + cfg!(feature = "timer") as usize] = [
         QuickRow::Wifi,
         QuickRow::DateTime,
         QuickRow::Nickname,
         QuickRow::LidOff,
+        #[cfg(feature = "timer")]
+        QuickRow::SleepTimer,
         QuickRow::BatteryDisplay,
         QuickRow::CheckUpdates,
         QuickRow::About,
@@ -579,6 +587,8 @@ impl QuickRow {
             | QuickRow::CheckUpdates
             | QuickRow::About
             | QuickRow::Nickname => &QuickRow::SYSTEM,
+            #[cfg(feature = "timer")]
+            QuickRow::SleepTimer => &QuickRow::SYSTEM,
             QuickRow::WifiPower | QuickRow::Networks => &QuickRow::WIFI,
             #[cfg(feature = "snes")]
             QuickRow::SnesScale => &QuickRow::SCREEN_SNES,
@@ -768,6 +778,8 @@ impl QuickRow {
             QuickRow::Wifi | QuickRow::WifiPower => "Wi-Fi",
             QuickRow::Networks => "Network",
             QuickRow::CheckUpdates => "Check for Updates",
+            #[cfg(feature = "timer")]
+            QuickRow::SleepTimer => "Sleep Timer",
             QuickRow::Server => "Gamebit",
             QuickRow::Nickname => "Nickname",
             QuickRow::Romm => "RomM",
@@ -1050,10 +1062,14 @@ pub enum QuickValue {
     Both,
     Icon,
     Percentage,
+    #[cfg(feature = "timer")]
+    Min60,
+    #[cfg(feature = "timer")]
+    Min90,
 }
 
 impl QuickValue {
-    pub const ALL: [QuickValue; 57] = [
+    pub const ALL: [QuickValue; 57 + 2 * cfg!(feature = "timer") as usize] = [
         QuickValue::Speed1_5,
         QuickValue::Speed2,
         QuickValue::Speed3,
@@ -1111,6 +1127,20 @@ impl QuickValue {
         QuickValue::Both,
         QuickValue::Icon,
         QuickValue::Percentage,
+        #[cfg(feature = "timer")]
+        QuickValue::Min60,
+        #[cfg(feature = "timer")]
+        QuickValue::Min90,
+    ];
+
+    /// What the sleep timer may be set to.
+    #[cfg(feature = "timer")]
+    pub const SLEEP: [QuickValue; 5] = [
+        QuickValue::Off,
+        QuickValue::Min15,
+        QuickValue::Min30,
+        QuickValue::Min60,
+        QuickValue::Min90,
     ];
 
     pub const LEVELS: [QuickValue; 16] = [
@@ -1179,6 +1209,10 @@ impl QuickValue {
             QuickValue::Min10 => "10 min",
             QuickValue::Min15 => "15 min",
             QuickValue::Min30 => "30 min",
+            #[cfg(feature = "timer")]
+            QuickValue::Min60 => "60 min",
+            #[cfg(feature = "timer")]
+            QuickValue::Min90 => "90 min",
             QuickValue::Level0 => "0",
             QuickValue::Level1 => "1",
             QuickValue::Level2 => "2",
@@ -1231,6 +1265,10 @@ impl QuickValue {
             QuickValue::Min10 => 10,
             QuickValue::Min15 => 15,
             QuickValue::Min30 => 30,
+            #[cfg(feature = "timer")]
+            QuickValue::Min60 => 60,
+            #[cfg(feature = "timer")]
+            QuickValue::Min90 => 90,
             _ => return None,
         })
     }

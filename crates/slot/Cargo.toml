@@ -15,6 +15,7 @@ snes = ["slot-store/snes", "slot-ui/snes"]
 geist = ["slot-ui/geist"]
 music = ["slot-store/music", "slot-ui/music", "dep:symphonia"]
 home = ["slot-ui/home"]
+timer = ["slot-ui/timer"]
 
 [dependencies]
 slot-gfx = { path = "../slot-gfx", default-features = false }

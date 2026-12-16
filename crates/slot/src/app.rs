@@ -807,6 +807,15 @@ pub struct App {
     power: Option<Power>,
     dozed_at: Millis,
     woke_on_press: bool,
+    /// How long the sleep timer was set for, in minutes; 0 is off.
+    #[cfg(feature = "timer")]
+    sleep_min: u8,
+    /// When the sleep timer runs out, on the app's own clock.
+    #[cfg(feature = "timer")]
+    sleep_at: Option<f64>,
+    /// The sleep timer is putting the device to sleep, whatever is playing.
+    #[cfg(feature = "timer")]
+    sleep_forced: bool,
     #[cfg(feature = "home")]
     home: Option<home_view::HomeView>,
     #[cfg(feature = "home")]
@@ -1364,6 +1373,12 @@ impl App {
             power: None,
             dozed_at: 0,
             woke_on_press: false,
+            #[cfg(feature = "timer")]
+            sleep_min: 0,
+            #[cfg(feature = "timer")]
+            sleep_at: None,
+            #[cfg(feature = "timer")]
+            sleep_forced: false,
             #[cfg(feature = "home")]
             home: None,
             #[cfg(feature = "home")]
@@ -2963,6 +2978,10 @@ impl App {
             QuickRow::GbcScale => Some(scale_value(self.resolved_scale(Platform::Gbc))),
             #[cfg(feature = "snes")]
             QuickRow::SnesScale => Some(scale_value(self.resolved_scale(Platform::Snes))),
+            #[cfg(feature = "timer")]
+            QuickRow::SleepTimer => QuickValue::SLEEP
+                .into_iter()
+                .find(|v| v.minutes().unwrap_or(0) == self.sleep_min),
             QuickRow::GbStretch => Some(stretch_value(self.resolved_stretch(Platform::Gb))),
             QuickRow::GbcStretch => Some(stretch_value(self.resolved_stretch(Platform::Gbc))),
             QuickRow::GbaBlending => Some(blending_value(self.state.blending_gba)),
@@ -6965,6 +6984,8 @@ impl App {
             }
             #[cfg(feature = "snes")]
             QuickRow::SnesScale => {}
+            #[cfg(feature = "timer")]
+            QuickRow::SleepTimer => {}
         }
     }
 
@@ -7043,6 +7064,22 @@ impl App {
         if row == QuickRow::SnesScale {
             self.cycle_scale(Platform::Snes, right);
             self.persist();
+            return;
+        }
+        #[cfg(feature = "timer")]
+        if row == QuickRow::SleepTimer {
+            let n = SLEEP_MIN.len();
+            let at = SLEEP_MIN
+                .iter()
+                .position(|m| *m == self.sleep_min)
+                .unwrap_or(0);
+            self.set_sleep_timer(
+                SLEEP_MIN[if right {
+                    (at + 1) % n
+                } else {
+                    (at + n - 1) % n
+                }],
+            );
             return;
         }
         if let QuickRow::GbaScale | QuickRow::GbScale | QuickRow::GbcScale = row {
@@ -7310,6 +7347,8 @@ impl App {
             QuickRow::FetchBoxArt => return,
             #[cfg(feature = "snes")]
             QuickRow::SnesScale | QuickRow::ScreenSnes => return,
+            #[cfg(feature = "timer")]
+            QuickRow::SleepTimer => return,
         }
         self.persist();
     }
@@ -7610,8 +7649,43 @@ impl App {
         }
     }
 
+    /// Sets the sleep timer running for `minutes` from now; 0 turns it off. It is not kept across a restart.
+    #[cfg(feature = "timer")]
+    pub fn set_sleep_timer(&mut self, minutes: u8) {
+        self.sleep_min = minutes;
+        self.sleep_at = (minutes > 0).then_some(self.clock + minutes as f64 * 60_000.0);
+    }
+
+    /// The minutes the sleep timer was set for, and the seconds it has left.
+    #[cfg(feature = "timer")]
+    pub fn sleep_timer(&self) -> Option<(u8, u64)> {
+        let left = ((self.sleep_at? - self.clock) / 1000.0).max(0.0) as u64;
+        Some((self.sleep_min, left))
+    }
+
+    /// Puts the device to sleep when the timer runs out, as shutting the lid would, and turns the timer off.
+    #[cfg(feature = "timer")]
+    fn tick_sleep_timer(&mut self) {
+        if self.sleep_at.is_none_or(|at| self.clock < at) {
+            return;
+        }
+        self.set_sleep_timer(0);
+        if matches!(self.phase, Phase::Doze { .. }) || self.shutting_down() {
+            return;
+        }
+        self.sleep_forced = true;
+        #[cfg(feature = "music")]
+        {
+            self.music_dark = false;
+        }
+        self.doze();
+        self.sleep_forced = false;
+    }
+
     pub fn update(&mut self, dt: f32) {
         self.clock += dt as f64 * 1000.0;
+        #[cfg(feature = "timer")]
+        self.tick_sleep_timer();
         #[cfg(feature = "home")]
         self.home_tick(dt);
         // A disc that stops with the screen off lets the device go to sleep after all.
@@ -11242,9 +11316,22 @@ impl App {
         self.music_dark
     }
 
+    /// The sleep timer has just run out: nothing may hold the device awake.
+    #[cfg(feature = "music")]
+    fn sleep_timer_fired(&self) -> bool {
+        #[cfg(feature = "timer")]
+        return self.sleep_forced;
+        #[cfg(not(feature = "timer"))]
+        false
+    }
+
     fn doze(&mut self) {
         #[cfg(feature = "music")]
-        if matches!(self.phase, Phase::Playing { .. }) && self.music_playing() && !self.music_idle {
+        if matches!(self.phase, Phase::Playing { .. })
+            && self.music_playing()
+            && !self.music_idle
+            && !self.sleep_timer_fired()
+        {
             self.close_game_menu();
             self.in_game_menu = None;
             self.keyboard = None;
@@ -16638,6 +16725,10 @@ const SNES_SHOWN: (u32, u32) = (640, 480);
 /// The player's 320x240 picture is laid out at twice its size.
 #[cfg(feature = "music")]
 const MUSIC_SHOWN: (u32, u32) = (640, 480);
+
+/// What the sleep timer may be set to, in minutes: the values of `QuickValue::SLEEP`.
+#[cfg(feature = "timer")]
+const SLEEP_MIN: [u8; 5] = [0, 15, 30, 60, 90];
 
 /// What a Music disc has no use for in the in-game menu.
 #[cfg(feature = "music")]

@@ -412,3 +412,24 @@ fn a_disc_comes_back_where_it_was_even_when_games_start_fresh() {
     p.eject();
     assert!(p.resume("Blue").unwrap().contains("track=02.wav"));
 }
+
+#[cfg(feature = "timer")]
+#[test]
+fn the_sleep_timer_stops_a_disc_that_would_play_all_night() {
+    let d = card(&["Blue", "Other"], "Blue");
+    let mut p = Pass::boot(d.path());
+    p.play();
+    settle(&mut p, 20);
+    p.event(RawEvent::Down(Btn::Lid));
+    settle(&mut p, 20);
+    assert!(p.session.app().music_dark());
+    p.session.app_mut().set_sleep_timer(15);
+    p.session.update(16.0 * 60.0);
+    settle(&mut p, 5);
+    assert!(!p.session.app().music_dark());
+    assert!(
+        matches!(p.session.app().phase(), Phase::Doze { .. }),
+        "the disc played on past the sleep timer: {:?}",
+        p.session.app().phase()
+    );
+}
