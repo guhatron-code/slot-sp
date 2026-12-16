@@ -83,12 +83,12 @@ tasks:
     vars:
       SNES_TESTS:
         sh: >-
-          git grep -l 'feature = "snes"' -- 'crates/*/tests/*.rs'
+          git grep -l -e 'feature = "snes"' -e 'feature = "music"' -- 'crates/*/tests/*.rs'
           | sed -E 's#crates/([^/]+)/tests/(.+)\.rs#(package(\1) \& binary(\2))#'
           | paste -sd'|' -
     cmds:
       - >-
-        cargo nextest run --workspace --features slot/romm,slot/snes --no-fail-fast
+        cargo nextest run --workspace --features slot/romm,slot/snes,slot/music --no-fail-fast
         -E '(kind(lib) & (package(slot) | package(slot-ui) | package(slot-store))) | {{.SNES_TESTS}}'
 
   test:one:
@@ -134,8 +134,8 @@ tasks:
   lint:snes:
     desc: Clippy the SNES code, host and device, which the other lints never compile
     cmds:
-      - cargo clippy --keep-going --workspace --all-targets --features slot/snes -- -D warnings
-      - cargo clippy --keep-going -p slot --no-default-features --features device,snes -- -D warnings
+      - cargo clippy --keep-going --workspace --all-targets --features slot/snes,slot/music -- -D warnings
+      - cargo clippy --keep-going -p slot --no-default-features --features device,snes,music -- -D warnings
 
   tag:
     desc: >-
@@ -319,7 +319,7 @@ tasks:
     cmds:
       - mkdir -p "$SLOT_ROOT/System/web"
       - cp -R web/dist/. "$SLOT_ROOT/System/web/"
-      - cargo run --release -p slot --features snes
+      - cargo run --release -p slot --features snes,music
 
   run:bare:
     desc: Run with no title bar or border, for screenshots and screen capture
@@ -667,7 +667,7 @@ tasks:
         vars:
           CMD: >-
             cargo build --profile device --target-dir target-device
-            -p slot --no-default-features --features device,snes
+            -p slot --no-default-features --features device,snes,music
       - mkdir -p target-device/device-snes
       - cp target-device/device/slot target-device/device-snes/slot
       - file target-device/device-snes/slot | grep -q aarch64
