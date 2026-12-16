@@ -40,6 +40,22 @@ pub fn url(folder: &str, name: &str) -> String {
 pub fn candidates(stem: &str) -> Vec<String> {
     let exact = thumb_name(stem);
     let mut names = vec![exact.clone()];
+    // Square-bracket notes (a translation's credits, a dump's flags) are never part of the collection's name.
+    let mut bare = String::with_capacity(exact.len());
+    let mut depth = 0u32;
+    for c in exact.chars() {
+        match c {
+            '[' => depth += 1,
+            ']' => depth = depth.saturating_sub(1),
+            c if depth == 0 => bare.push(c),
+            _ => {}
+        }
+    }
+    let bare = bare.split_whitespace().collect::<Vec<_>>().join(" ");
+    if bare != exact && !bare.is_empty() {
+        names.push(bare.clone());
+    }
+    let exact = bare;
     let mut groups: Vec<&str> = Vec::new();
     let mut rest = exact.as_str().trim_end();
     while rest.ends_with(')') {
@@ -51,7 +67,7 @@ pub fn candidates(stem: &str) -> Vec<String> {
     }
     if let Some(region) = groups.last() {
         let plain = format!("{rest}{region}");
-        if plain != exact {
+        if !names.contains(&plain) {
             names.push(plain);
         }
     }

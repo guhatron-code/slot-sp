@@ -41,6 +41,22 @@ fn a_games_file_name_is_its_picture_name_with_awkward_characters_swapped() {
     );
     assert_eq!(candidates("ActRaiser (USA)"), ["ActRaiser (USA)"]);
     assert_eq!(candidates("Plain Name"), ["Plain Name"]);
+    assert_eq!(
+        candidates("Bahamut Lagoon (Japan) [T-En by Tom & Near v1.2]"),
+        [
+            "Bahamut Lagoon (Japan) [T-En by Tom _ Near v1.2]",
+            "Bahamut Lagoon (Japan)"
+        ]
+    );
+    assert_eq!(
+        candidates("Tactics Ogre (Japan) (Rev 2) [T-En by AG v1.00b] [n]"),
+        [
+            "Tactics Ogre (Japan) (Rev 2) [T-En by AG v1.00b] [n]",
+            "Tactics Ogre (Japan) (Rev 2)",
+            "Tactics Ogre (Japan)"
+        ]
+    );
+    assert_eq!(candidates("[only notes]"), ["[only notes]"]);
     assert_eq!(candidates(""), [""]);
 }
 

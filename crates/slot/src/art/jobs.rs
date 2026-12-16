@@ -282,6 +282,38 @@ pub fn fetch_one(root: &Path, cart: Cart, index: &ArtIndex, agent: &ureq::Agent)
     matches!(outcome, Outcome::Landed(..))
 }
 
+/// Fetches a label for every Super Nintendo game on the card that has none, one at a time, telling `said`
+/// each game's name and whether a label landed. Returns how many landed and which games got none.
+#[cfg(feature = "snes")]
+pub fn fetch_snes_labels(
+    root: &Path,
+    kind: Kind,
+    mut said: impl FnMut(&str, bool),
+) -> Result<(usize, Vec<String>), UpdateFail> {
+    let agent = update::agent(std::time::Duration::from_secs(20));
+    let index = ArtIndex::parse("{}").ok_or(UpdateFail::Download)?;
+    let carts: Vec<Cart> = rom::missing_art(root)
+        .into_iter()
+        .filter(|c| c.platform == Platform::Snes)
+        .collect();
+    let (mut landed, mut missed) = (0, Vec::new());
+    for cart in carts {
+        let stem = cart.stem.clone();
+        match one_cart(root, cart, kind, &index, &|url| fetch_art(&agent, url)) {
+            Outcome::Landed(..) => {
+                landed += 1;
+                said(&stem, true);
+            }
+            Outcome::Lost(e) => return Err(e),
+            Outcome::Kept | Outcome::Missed(_) => {
+                said(&stem, false);
+                missed.push(stem);
+            }
+        }
+    }
+    Ok((landed, missed))
+}
+
 pub fn load_art_index(root: &Path) -> Result<ArtIndex, UpdateFail> {
     load_index(root, &mut get_index)
 }
