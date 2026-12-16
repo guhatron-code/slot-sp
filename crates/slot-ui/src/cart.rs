@@ -774,11 +774,21 @@ fn generated_label(s: &Spec, title: &str, bg: [u8; 3]) -> Vec<u8> {
     }
 
     if let Some(font) = text::label_font() {
-        let (max_px, max_h) = match s.mould {
-            Mould::Gba => (lh as f32 / (MAX_LINES as f32 * 1.36), f32::INFINITY),
+        let (max_px, max_h, lines) = match s.mould {
+            Mould::Gba => (
+                lh as f32 / (MAX_LINES as f32 * 1.36),
+                f32::INFINITY,
+                MAX_LINES,
+            ),
+            // A wide, short label: two big lines read better than three small ones.
+            #[cfg(feature = "snes")]
+            Mould::Snes => {
+                let room = (lh - 2 * PAD) as f32;
+                (room / 2.3, room, 2)
+            }
             _ => {
                 let room = (lh - 2 * PAD) as f32;
-                (room / MAX_LINES as f32, room)
+                (room / MAX_LINES as f32, room, MAX_LINES)
             }
         };
         let layout = text::fit_box(
@@ -786,7 +796,7 @@ fn generated_label(s: &Spec, title: &str, bg: [u8; 3]) -> Vec<u8> {
             title,
             (lw - 2 * PAD) as f32,
             max_h,
-            MAX_LINES,
+            lines,
             max_px,
             MIN_PX,
         );

@@ -1256,11 +1256,19 @@ const POINTER: [&str; 11] = [
     "XX....", "X.....",
 ];
 pub(crate) const POINTER_BLEED: u32 = 4;
+#[cfg(not(feature = "snes"))]
 const GROUND_SCRIM: f32 = 0.65;
+/// Darker than stock, so stickers and busy wallpapers stay behind the menu's type.
+#[cfg(feature = "snes")]
+const GROUND_SCRIM: f32 = 0.82;
 const GAME_SCRIM: f32 = 0.8;
 pub(crate) const TYPE_DROP: f32 = 4.0;
 pub(crate) const LEGEND_Y: f32 = 427.0;
+#[cfg(not(feature = "snes"))]
 pub(crate) const DIM_INK: [u8; 3] = [0x9a, 0x9a, 0xa4];
+/// Lighter than stock, for rows over a wallpaper.
+#[cfg(feature = "snes")]
+pub(crate) const DIM_INK: [u8; 3] = [0xb2, 0xb2, 0xbc];
 const DESCRIPTION_PX: f32 = 16.0;
 const DESCRIPTION_GAP: f32 = 8.0;
 const PANEL_GAP: f32 = 12.0;

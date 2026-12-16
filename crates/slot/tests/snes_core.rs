@@ -207,3 +207,85 @@ fn a_snes_battery_save_carries_into_a_fresh_core() {
     assert_eq!(read.len(), written.len());
     assert_eq!(read[at], written[at], "the changed byte did not come back");
 }
+
+#[test]
+fn skipped_frames_cost_snes9x_less_and_the_picture_comes_back() {
+    let _g = common::core_lock();
+    let dylib = host_core();
+    let rom = card_rom(YOSHI);
+    if !dylib.exists() || !rom.exists() {
+        eprintln!("no host Snes9x or no Yoshi's Island on the card, skipping");
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let mut opened = open_with(&dylib, d.path());
+    opened.core.load(&rom).expect("Snes9x refused the cart");
+    for _ in 0..600 {
+        opened.core.run_frame(ButtonMask::default());
+    }
+    let mut timed = |skip: bool| {
+        opened.core.set_frame_skip(skip);
+        let t = std::time::Instant::now();
+        let mut samples = 0;
+        for _ in 0..600 {
+            opened.core.run_frame(ButtonMask::default());
+            samples += opened.core.take_audio().len();
+        }
+        (t.elapsed(), samples)
+    };
+    let (drawn, _) = timed(false);
+    let (skipped, samples) = timed(true);
+    eprintln!("snes9x 600 frames: drawn {drawn:?}, skipped {skipped:?}");
+    assert!(samples > 0, "skipped frames made no sound");
+    assert!(
+        skipped < drawn,
+        "skipping the picture saved nothing: {skipped:?} against {drawn:?}"
+    );
+    opened.core.set_frame_skip(false);
+    opened.core.run_frame(ButtonMask::default());
+    assert!(
+        lit(opened.core.video_xrgb8888()) > 0,
+        "the picture did not come back"
+    );
+}
+
+#[test]
+fn snes9x_states_are_cheap_enough_to_rewind_with() {
+    let _g = common::core_lock();
+    let dylib = host_core();
+    let rom = card_rom(YOSHI);
+    if !dylib.exists() || !rom.exists() {
+        eprintln!("no host Snes9x or no Yoshi's Island on the card, skipping");
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let mut opened = open_with(&dylib, d.path());
+    opened.core.load(&rom).expect("Snes9x refused the cart");
+    let mut rewind = slot::rewind::Rewind::new(slot::rewind::REWIND_BYTES);
+    let mut took = std::time::Duration::ZERO;
+    let mut size = 0;
+    for f in 0..1200 {
+        let pad = match (f / 30) % 4 {
+            1 => ButtonMask(ButtonMask::START),
+            3 => ButtonMask(ButtonMask::B),
+            _ => ButtonMask::default(),
+        };
+        opened.core.run_frame(pad);
+        if f % 2 == 1 {
+            let t = std::time::Instant::now();
+            let state = opened.core.serialize().expect("no save state");
+            took += t.elapsed();
+            size = state.len();
+            rewind.push(&state);
+        }
+    }
+    let per = took / 600;
+    let held = rewind.bytes_used() / 600;
+    eprintln!("snes9x state {size} bytes, serialize {per:?}, rewind keeps {held} bytes a step");
+    assert!(held < 64 * 1024, "a rewind step costs {held} bytes");
+    let back = rewind.pop().expect("nothing to rewind to");
+    opened
+        .core
+        .unserialize(&back)
+        .expect("the rewound state would not load");
+}

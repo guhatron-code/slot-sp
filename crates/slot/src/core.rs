@@ -108,8 +108,11 @@ pub const SNES_H: u32 = 224;
 #[cfg(feature = "snes")]
 pub fn open_snes9x(dylib: &Path, root: &Path) -> Result<LibretroCore, slot_retro::CoreError> {
     let (bios, saves) = (root::bios_dir(root), root::saves_dir(root));
-    LibretroCore::open_preset(dylib, &bios, &saves, init_options(Core::Snes9x))
-        .map(|core| core.with_canvas(SNES_W, SNES_H).with_xy(true))
+    LibretroCore::open_preset(dylib, &bios, &saves, init_options(Core::Snes9x)).map(|core| {
+        core.with_canvas(SNES_W, SNES_H)
+            .with_xy(true)
+            .with_video_skip()
+    })
 }
 
 #[cfg(feature = "snes")]

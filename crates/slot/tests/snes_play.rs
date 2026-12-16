@@ -60,11 +60,11 @@ fn a_snes_game_reaches_playing() {
 }
 
 #[test]
-fn a_snes_game_fast_forwards_but_does_not_rewind() {
+fn a_snes_game_fast_forwards_and_rewinds() {
     let (_d, a) = playing_snes();
     assert!(a.may_fast_forward(), "a SNES game cannot fast forward");
-    assert!(!a.records_rewind(), "a SNES game still records rewind");
-    assert!(!a.may_rewind(), "a SNES game still rewinds");
+    assert!(a.records_rewind(), "a SNES game records no rewind");
+    assert!(a.may_rewind(), "a SNES game cannot rewind");
 }
 
 #[test]
@@ -72,7 +72,6 @@ fn the_quick_menu_hides_what_snes_does_not_have() {
     let (_d, a) = playing_snes();
     let hidden = a.in_game_hidden();
     for row in [
-        QuickRow::Rewind,
         QuickRow::Shader,
         QuickRow::ColourCorrection,
         QuickRow::Bezel,
@@ -87,6 +86,7 @@ fn the_quick_menu_hides_what_snes_does_not_have() {
     for row in [
         QuickRow::FastForward,
         QuickRow::FastForwardSound,
+        QuickRow::Rewind,
         QuickRow::Scale,
         QuickRow::GameL,
         QuickRow::GameR,

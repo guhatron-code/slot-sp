@@ -43,7 +43,7 @@ impl Pad {
     }
 
     /// The mask for a SNES game, whose core takes X and Y as buttons of their own. They come from the Turbo A
-    /// and Turbo B bindings, and while those are unbound, from the physical X and Y buttons.
+    /// and Turbo B bindings, and while those are unbound, from the physical X and Y buttons, unless another game button has taken that key.
     #[cfg(feature = "snes")]
     pub fn snes_mask(&self, controls: &Controls) -> ButtonMask {
         let mut mask = self.mask(controls);
@@ -51,7 +51,12 @@ impl Pad {
             (GameButton::TurboA, Btn::X, ButtonMask::X),
             (GameButton::TurboB, Btn::Y, ButtonMask::Y),
         ] {
-            if controls.game(turbo).is_none() && self.held.contains(&physical) {
+            let taken = GameButton::ALL.into_iter().any(|g| {
+                controls
+                    .game(g)
+                    .is_some_and(|b| b.modifier.is_none() && device_btn(b.button) == physical)
+            });
+            if controls.game(turbo).is_none() && !taken && self.held.contains(&physical) {
                 mask.0 |= bit;
             }
         }

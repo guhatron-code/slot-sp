@@ -18,6 +18,11 @@ fn ink_columns(f: &UndoFace) -> (u32, u32) {
     )
 }
 
+#[cfg(not(feature = "snes"))]
+const DIM_INK: [u8; 3] = [0x9a, 0x9a, 0xa4];
+#[cfg(feature = "snes")]
+const DIM_INK: [u8; 3] = [0xb2, 0xb2, 0xbc];
+
 #[test]
 fn the_type_sits_exactly_menu_pad_in_from_both_sides_of_its_face() {
     for f in [
@@ -378,7 +383,7 @@ fn a_value_is_grey_until_its_row_is_in_hand() {
             .expect("an empty face")
     };
     assert_eq!(inkiest(true), [0xf6, 0xf4, 0xef]);
-    assert_eq!(inkiest(false), [0x9a, 0x9a, 0xa4]);
+    assert_eq!(inkiest(false), DIM_INK);
 }
 
 #[test]
@@ -408,7 +413,7 @@ fn a_label_is_grey_until_its_row_is_in_hand() {
             .expect("an empty face")
     };
     assert_eq!(inkiest(true), [0xf6, 0xf4, 0xef]);
-    assert_eq!(inkiest(false), [0x9a, 0x9a, 0xa4]);
+    assert_eq!(inkiest(false), DIM_INK);
 }
 
 #[test]

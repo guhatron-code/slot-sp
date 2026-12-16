@@ -36,6 +36,7 @@ struct Host {
     net: Link,
     net_peer: Option<u16>,
     audio_status: Option<AudioBufferStatusFn>,
+    video_skip: Option<bool>,
     options: std::collections::HashMap<String, std::ffi::CString>,
     options_dirty: bool,
     declared: std::collections::HashMap<String, Vec<String>>,
@@ -201,6 +202,18 @@ unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
             }
             let cb = std::ptr::read(data as *const AudioBufferStatusCallback);
             with_host(|h| h.audio_status = cb.callback).is_some()
+        }
+        GET_AUDIO_VIDEO_ENABLE => {
+            if data.is_null() {
+                return false;
+            }
+            match with_host(|h| h.video_skip).flatten() {
+                Some(skip) => {
+                    *(data as *mut c_int) = if skip { 2 } else { 3 };
+                    true
+                }
+                None => false,
+            }
         }
         SET_NETPACKET_INTERFACE => {
             if data.is_null() {
@@ -456,6 +469,11 @@ impl LibretroCore {
         self
     }
 
+    pub fn with_video_skip(mut self) -> Self {
+        self.host.video_skip = Some(false);
+        self
+    }
+
     pub fn reported_system_dir(&self) -> String {
         self.host.system_dir.to_string_lossy().into_owned()
     }
@@ -531,6 +549,7 @@ impl LibretroCore {
             net: Link::default(),
             net_peer: None,
             audio_status: None,
+            video_skip: None,
             options: preset
                 .iter()
                 .filter_map(|(k, v)| Some((k.to_string(), CString::new(*v).ok()?)))
@@ -673,6 +692,9 @@ impl RetroCore for LibretroCore {
     }
 
     fn set_frame_skip(&mut self, skip: bool) {
+        if self.host.video_skip.is_some() {
+            self.host.video_skip = Some(skip);
+        }
         let _a = Active::bind(&mut self.host);
         unsafe { report_audio_status(skip) };
     }
@@ -805,6 +827,7 @@ mod tests {
             net: Link::default(),
             net_peer: None,
             audio_status: None,
+            video_skip: None,
             options,
             options_dirty,
             declared: HashMap::new(),

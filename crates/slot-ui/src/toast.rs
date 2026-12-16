@@ -42,6 +42,8 @@ pub enum Toast {
     TintHigh,
     Palette(GbColors),
     Duplicate(QuickRow),
+    #[cfg(feature = "snes")]
+    DuplicateSnes(QuickRow),
 }
 
 impl Toast {
@@ -85,6 +87,7 @@ impl Toast {
             .into_iter()
             .chain(GbColors::all().map(Toast::Palette))
             .chain(bound_rows().map(Toast::Duplicate))
+            .chain(Self::snes_renamed())
             .collect()
     }
 
@@ -96,13 +99,35 @@ impl Toast {
                     + GbColors::all().count()
                     + bound_rows().position(|r| r == row).unwrap_or(0)
             }
+            #[cfg(feature = "snes")]
+            Toast::DuplicateSnes(row) => {
+                Self::FIXED.len()
+                    + GbColors::all().count()
+                    + bound_rows().count()
+                    + QuickRow::SNES_RENAMED
+                        .iter()
+                        .position(|r| *r == row)
+                        .unwrap_or(0)
+            }
             fixed => Self::FIXED.iter().position(|t| *t == fixed).unwrap_or(0),
         }
+    }
+
+    #[cfg(feature = "snes")]
+    fn snes_renamed() -> impl Iterator<Item = Toast> {
+        QuickRow::SNES_RENAMED.into_iter().map(Toast::DuplicateSnes)
+    }
+
+    #[cfg(not(feature = "snes"))]
+    fn snes_renamed() -> impl Iterator<Item = Toast> {
+        std::iter::empty()
     }
 
     pub fn icon(self) -> Option<Icon> {
         match self {
             Toast::Duplicate(_) | Toast::ShotFailed => Some(Icon::Alert),
+            #[cfg(feature = "snes")]
+            Toast::DuplicateSnes(_) => Some(Icon::Alert),
             Toast::ShotCaptured => Some(Icon::Camera),
             _ => None,
         }
@@ -119,6 +144,8 @@ impl Toast {
         match self {
             Toast::CardRepaired | Toast::CardRepairFailed => REPAIR_HOLD_MS,
             Toast::Duplicate(_) | Toast::KidUnlocked => WARNING_HOLD_MS,
+            #[cfg(feature = "snes")]
+            Toast::DuplicateSnes(_) => WARNING_HOLD_MS,
             Toast::TintOff | Toast::TintLow | Toast::TintMedium | Toast::TintHigh => TINT_HOLD_MS,
             _ => crate::hud::HUD_MS,
         }
@@ -135,6 +162,8 @@ impl Toast {
 
     pub fn text(self) -> String {
         match self {
+            #[cfg(feature = "snes")]
+            Toast::DuplicateSnes(row) => format!("Same as Console {}", row.snes_label()),
             Toast::Duplicate(row) if row.game_button().is_some() => {
                 format!("Same as Console {}", row.label())
             }
@@ -178,6 +207,8 @@ impl Toast {
             Toast::TintHigh => "Wallpaper Tint: 65%",
             Toast::Palette(p) => p.label(),
             Toast::Duplicate(_) => "",
+            #[cfg(feature = "snes")]
+            Toast::DuplicateSnes(_) => "",
         }
     }
 }

@@ -2749,7 +2749,6 @@ impl App {
         #[cfg(feature = "snes")]
         if self.playing_platform() == Platform::Snes {
             hidden.extend([
-                QuickRow::Rewind,
                 QuickRow::Shader,
                 QuickRow::ColourCorrection,
                 QuickRow::Bezel,
@@ -4546,6 +4545,14 @@ impl App {
         self.set_binding(row, binding);
         if let Some(other) = self.clash(row) {
             let now = self.now();
+            #[cfg(feature = "snes")]
+            if self.snes_buttons()
+                && self.in_game_menu().is_some()
+                && QuickRow::SNES_RENAMED.contains(&other)
+            {
+                self.hud.toast(Toast::DuplicateSnes(other), now);
+                return;
+            }
             self.hud.toast(Toast::Duplicate(other), now);
         }
     }
@@ -4861,20 +4868,12 @@ impl App {
     }
 
     pub fn may_rewind(&self) -> bool {
-        #[cfg(feature = "snes")]
-        if self.playing_platform() == Platform::Snes {
-            return false;
-        }
         self.state.rewind && !self.link_active()
     }
 
     pub fn records_rewind(&self) -> bool {
         #[cfg(feature = "nds")]
         if self.playing_platform() == Platform::Nds {
-            return false;
-        }
-        #[cfg(feature = "snes")]
-        if self.playing_platform() == Platform::Snes {
             return false;
         }
         self.state.rewind

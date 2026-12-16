@@ -189,8 +189,14 @@ pub fn line_width(font: &Font, line: &str, px: f32, tracking: f32) -> f32 {
     w + tracking * (n as f32 - 1.0).max(0.0)
 }
 
+#[cfg(not(feature = "snes"))]
+const TRACKING: f32 = 0.10;
+/// Geist is set wider than Open Sans, so it takes half the letter spacing.
+#[cfg(feature = "snes")]
+const TRACKING: f32 = 0.05;
+
 pub(crate) fn tracking_for(px: f32) -> f32 {
-    (px * 0.10).round()
+    (px * TRACKING).round()
 }
 
 fn wrap(
