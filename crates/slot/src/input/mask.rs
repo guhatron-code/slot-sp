@@ -63,6 +63,29 @@ impl Pad {
         mask
     }
 
+    /// The held buttons as they are, whatever the game bindings say: the Music player's keys are its own.
+    #[cfg(feature = "music")]
+    pub fn raw_mask(&self) -> ButtonMask {
+        let bits = [
+            (Btn::Up, ButtonMask::UP),
+            (Btn::Down, ButtonMask::DOWN),
+            (Btn::Left, ButtonMask::LEFT),
+            (Btn::Right, ButtonMask::RIGHT),
+            (Btn::A, ButtonMask::A),
+            (Btn::B, ButtonMask::B),
+            (Btn::X, ButtonMask::X),
+            (Btn::Y, ButtonMask::Y),
+            (Btn::L1, ButtonMask::L),
+            (Btn::R1, ButtonMask::R),
+            (Btn::Start, ButtonMask::START),
+            (Btn::Select, ButtonMask::SELECT),
+        ]
+        .into_iter()
+        .filter(|(b, _)| self.held.contains(b))
+        .fold(0, |bits, (_, bit)| bits | bit);
+        ButtonMask(bits)
+    }
+
     pub fn clear(&mut self) {
         self.held.clear();
         self.chorded.clear();

@@ -80,10 +80,13 @@ fn scan_of(root: &Path, platforms: &[Platform]) -> Result<Vec<Cart>, StoreError>
         if platform == Platform::Music {
             let labels_dir = root.join("Labels").join(platform.dir_name());
             let labels = listing(&labels_dir);
+            let cache_dir = crate::music::cover_cache_dir(root);
             for (stem, rom) in crate::music::discs(root) {
+                let cached = crate::music::cached_cover(&cache_dir, &stem);
                 let label = labels
                     .get(&format!("{stem}.png").to_lowercase())
-                    .map(|name| labels_dir.join(name));
+                    .map(|name| labels_dir.join(name))
+                    .or_else(|| cached.is_file().then_some(cached));
                 carts.push(Cart {
                     platform,
                     title: String::new(),

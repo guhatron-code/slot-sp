@@ -65,6 +65,13 @@ pub fn open_core(
     if core == Core::Snes9x {
         return open_snes(root, &paths);
     }
+    #[cfg(feature = "music")]
+    if core == Core::Music {
+        return Opened {
+            core: Box::new(crate::music_core::MusicCore::new()),
+            named: true,
+        };
+    }
     match open_named(root, core, platform, serial, colour, palette, link, &paths) {
         Some(core) => Opened { core, named: true },
         None => {

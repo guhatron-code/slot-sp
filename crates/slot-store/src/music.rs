@@ -63,6 +63,16 @@ pub fn cover_file(disc: &Path) -> Option<PathBuf> {
     })
 }
 
+/// Where the shelf's small covers are kept.
+pub fn cover_cache_dir(root: &Path) -> PathBuf {
+    root.join("Cache").join(DIR)
+}
+
+/// The cached cover of the disc `stem`, whether or not it has been made.
+pub fn cached_cover(cache_dir: &Path, stem: &str) -> PathBuf {
+    cache_dir.join(format!("{stem}.png"))
+}
+
 /// Every disc on the card as (stem, folder). The stem is the path under `Music/` joined with " - ",
 /// so two albums of one name under different artists stay apart.
 pub fn discs(root: &Path) -> Vec<(String, PathBuf)> {

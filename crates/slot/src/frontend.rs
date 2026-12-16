@@ -534,7 +534,7 @@ struct Clocks {
 struct ShelfLook {
     slot: [[TexId; 2]; 2],
     ds_slot: Option<[[TexId; 2]; 2]>,
-    #[cfg(feature = "snes")]
+    #[cfg(any(feature = "snes", feature = "music"))]
     snes_slot: [[TexId; 2]; 2],
     plugged: [TexId; 2],
     bolt: [TexId; 2],
@@ -831,7 +831,7 @@ impl Frontend {
         };
         #[cfg(not(feature = "nds"))]
         let ds_slot = None;
-        #[cfg(feature = "snes")]
+        #[cfg(any(feature = "snes", feature = "music"))]
         let snes_slot = {
             let mut upload =
                 |bytes: &[u8]| compositor.create_texture(slot_ui::SLOT_W, slot_ui::SLOT_H, bytes);
@@ -875,7 +875,7 @@ impl Frontend {
         self.look = Some(ShelfLook {
             slot,
             ds_slot,
-            #[cfg(feature = "snes")]
+            #[cfg(any(feature = "snes", feature = "music"))]
             snes_slot,
             plugged,
             bolt,
@@ -951,7 +951,7 @@ impl Frontend {
             let ds = ds[usize::from(light)];
             self.session.app_mut().set_ds_slot_faces(ds[0], ds[1]);
         }
-        #[cfg(feature = "snes")]
+        #[cfg(any(feature = "snes", feature = "music"))]
         if let Some(snes) = self.look.as_ref().map(|look| look.snes_slot) {
             let snes = snes[usize::from(light)];
             self.session.app_mut().set_snes_slot_faces(snes[0], snes[1]);
@@ -1285,7 +1285,7 @@ impl Frontend {
         compositor.set_shake(self.session.app().screen_shake());
         compositor.set_screen_power(self.session.app().screen_power());
         compositor.set_screen_footer(self.session.app().screen_footer());
-        #[cfg(feature = "snes")]
+        #[cfg(any(feature = "snes", feature = "music"))]
         {
             let (w, h) = self
                 .session
@@ -1304,12 +1304,12 @@ impl Frontend {
         }
         if let Some([r, g, b]) = self.session.app().blank_panel() {
             self.picture_is(Picture::Blank, compositor);
-            #[cfg(feature = "snes")]
+            #[cfg(any(feature = "snes", feature = "music"))]
             let px = {
                 let (w, h) = compositor.game_source_size();
                 (w * h) as usize
             };
-            #[cfg(not(feature = "snes"))]
+            #[cfg(not(any(feature = "snes", feature = "music")))]
             let px = (slot_gfx::SRC_W * slot_gfx::SRC_H) as usize;
             compositor.upload_game(&[b, g, r, 0xff].repeat(px));
         } else if let Some(frame) = (!crate::ds_view::seated(&self.session))

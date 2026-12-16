@@ -813,7 +813,7 @@ pub struct App {
     two_panels: bool,
     bottom_lit: Option<bool>,
     ds_slot_faces: Option<(TexId, TexId)>,
-    #[cfg(feature = "snes")]
+    #[cfg(any(feature = "snes", feature = "music"))]
     snes_slot_faces: Option<(TexId, TexId)>,
     box_art: Option<BoxArtFaces>,
     ds_landed: Option<f64>,
@@ -1352,7 +1352,7 @@ impl App {
             two_panels: false,
             bottom_lit: None,
             ds_slot_faces: None,
-            #[cfg(feature = "snes")]
+            #[cfg(any(feature = "snes", feature = "music"))]
             snes_slot_faces: None,
             box_art: None,
             ds_landed: None,
@@ -1379,6 +1379,8 @@ impl App {
         crate::server::sweep_names(root);
         slot_store::header_index::load(root);
         crate::boot_time::mark("root");
+        #[cfg(feature = "music")]
+        crate::music_covers::prepare(root, MUSIC_COVER_BUDGET);
         let carts = scan(root).unwrap_or_default();
         retain_headers(&carts);
         crate::boot_time::mark("scan");
@@ -2756,6 +2758,10 @@ impl App {
                 QuickRow::Overlay,
             ]);
         }
+        #[cfg(feature = "music")]
+        if self.music_playing() {
+            hidden.extend(MUSIC_HIDDEN);
+        }
         if !self.left_stick {
             hidden.push(QuickRow::LeftStick);
         }
@@ -3343,6 +3349,10 @@ impl App {
         if platform == Platform::Snes {
             return choices;
         }
+        #[cfg(feature = "music")]
+        if platform == Platform::Music {
+            return choices;
+        }
         if platform.hardware() != Platform::Gba {
             choices.push(BezelPick::Default);
         }
@@ -3835,7 +3845,7 @@ impl App {
         if self.scale_choices(Platform::Snes).len() < 2 {
             hidden.extend([QuickRow::SnesScale, QuickRow::ScreenSnes]);
         }
-        #[cfg(feature = "snes")]
+        #[cfg(any(feature = "snes", feature = "music"))]
         hidden.push(QuickRow::CheckUpdates);
         for (row, platform) in [
             (QuickRow::GbStretch, Platform::Gb),
@@ -3978,7 +3988,7 @@ impl App {
         self.ds_slot_faces = Some((back, front));
     }
 
-    #[cfg(feature = "snes")]
+    #[cfg(any(feature = "snes", feature = "music"))]
     pub fn set_snes_slot_faces(&mut self, back: TexId, front: TexId) {
         self.snes_slot_faces = Some((back, front));
     }
@@ -4004,6 +4014,14 @@ impl App {
             .shelf()
             .find(stem)
             .is_some_and(|(c, _)| c.platform == Platform::Snes)
+        {
+            return self.snes_slot_faces.or(self.slot_faces);
+        }
+        #[cfg(feature = "music")]
+        if self
+            .shelf()
+            .find(stem)
+            .is_some_and(|(c, _)| c.platform == Platform::Music)
         {
             return self.snes_slot_faces.or(self.slot_faces);
         }
@@ -4278,6 +4296,10 @@ impl App {
             };
             return slot_gfx::game_layout(self.panel, picture, sizing);
         }
+        #[cfg(feature = "music")]
+        if platform == Platform::Music {
+            return slot_gfx::game_layout(self.panel, MUSIC_SHOWN, sizing);
+        }
         let picture = match source == WHOLE_TEXTURE {
             true => (slot_gfx::SRC_W, slot_gfx::SRC_H),
             false => platform.picture(),
@@ -4345,6 +4367,10 @@ impl App {
         }
         #[cfg(feature = "snes")]
         if platform == Platform::Snes {
+            return Vec::new();
+        }
+        #[cfg(feature = "music")]
+        if platform == Platform::Music {
             return Vec::new();
         }
         let mut seen = Vec::new();
@@ -4453,6 +4479,10 @@ impl App {
     }
 
     fn slot_owns_the_shoulders(&self) -> bool {
+        #[cfg(feature = "music")]
+        if self.platform == Platform::Music {
+            return false;
+        }
         matches!(self.phase, Phase::Playing { .. }) && self.platform.hardware() != Platform::Gba
     }
 
@@ -4478,8 +4508,18 @@ impl App {
         self.controls
     }
 
+    /// A Music disc is in the slot and playing: there is no game to save, rewind or photograph.
+    #[cfg(feature = "music")]
+    pub fn music_playing(&self) -> bool {
+        self.playing_platform() == Platform::Music
+    }
+
     /// What the held buttons press in the game now playing.
     pub fn pad_mask(&self, pad: &crate::input::Pad) -> slot_retro::ButtonMask {
+        #[cfg(feature = "music")]
+        if self.music_playing() {
+            return pad.raw_mask();
+        }
         #[cfg(feature = "snes")]
         if self.snes_buttons() {
             return pad.snes_mask(&self.controls);
@@ -4890,10 +4930,18 @@ impl App {
     }
 
     pub fn may_rewind(&self) -> bool {
+        #[cfg(feature = "music")]
+        if self.music_playing() {
+            return false;
+        }
         self.state.rewind && !self.link_active()
     }
 
     pub fn records_rewind(&self) -> bool {
+        #[cfg(feature = "music")]
+        if self.music_playing() {
+            return false;
+        }
         #[cfg(feature = "nds")]
         if self.playing_platform() == Platform::Nds {
             return false;
@@ -4904,6 +4952,10 @@ impl App {
     pub fn picture_rect(&self) -> [f32; 4] {
         #[cfg(feature = "snes")]
         if self.platform == Platform::Snes {
+            return [0.0, 0.0, 1.0, 1.0];
+        }
+        #[cfg(feature = "music")]
+        if self.platform == Platform::Music {
             return [0.0, 0.0, 1.0, 1.0];
         }
         let (w, h) = self.platform.picture();
@@ -4917,6 +4969,10 @@ impl App {
     }
 
     pub fn may_fast_forward(&self) -> bool {
+        #[cfg(feature = "music")]
+        if self.music_playing() {
+            return false;
+        }
         #[cfg(feature = "nds")]
         if self.playing_platform() == Platform::Nds {
             return false;
@@ -6421,6 +6477,16 @@ impl App {
                 {
                     self.set_picture(VideoMode::Actual)
                 }
+                #[cfg(feature = "music")]
+                Action::Polaroids
+                | Action::SaveState
+                | Action::Screenshot
+                | Action::LoadState
+                | Action::Reset
+                | Action::Guide
+                | Action::RewindStart
+                | Action::FfStart
+                    if self.music_playing() => {}
                 Action::Eject => self.eject(),
                 Action::GameMenu => self.game_menu_shortcut(),
                 Action::QuickMenu => self.tap_in_game_menu(Some(QuickRow::PLAY[0])),
@@ -13828,9 +13894,9 @@ impl App {
     }
 
     fn open_check_for_updates(&mut self) {
-        #[cfg(feature = "snes")]
+        #[cfg(any(feature = "snes", feature = "music"))]
         let offered = false;
-        #[cfg(not(feature = "snes"))]
+        #[cfg(not(any(feature = "snes", feature = "music")))]
         let offered = self.update_offered();
         if offered {
             self.check_for_update();
@@ -16465,6 +16531,36 @@ fn free_stamp(taken: &[String], now: i64) -> String {
 
 #[cfg(feature = "snes")]
 const SNES_SHOWN: (u32, u32) = (640, 480);
+
+/// The player's 320x240 picture is laid out at twice its size.
+#[cfg(feature = "music")]
+const MUSIC_SHOWN: (u32, u32) = (640, 480);
+
+/// How long a start may spend making the Music shelf's covers; the rest wait for the next start.
+#[cfg(feature = "music")]
+const MUSIC_COVER_BUDGET: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// What a Music disc has no use for in the in-game menu.
+#[cfg(feature = "music")]
+const MUSIC_HIDDEN: [QuickRow; 17] = [
+    QuickRow::UndoSave,
+    QuickRow::UndoLoad,
+    QuickRow::UndoReset,
+    QuickRow::States,
+    QuickRow::Screenshots,
+    QuickRow::Guide,
+    QuickRow::Rewind,
+    QuickRow::FastForward,
+    QuickRow::FastForwardSound,
+    QuickRow::Shader,
+    QuickRow::ColourCorrection,
+    QuickRow::Bezel,
+    QuickRow::Stretch,
+    QuickRow::Overlay,
+    QuickRow::Scale,
+    QuickRow::Palette,
+    QuickRow::ControlsInGame,
+];
 
 const OVERLAY_RESCAN: std::time::Duration = std::time::Duration::from_secs(1);
 

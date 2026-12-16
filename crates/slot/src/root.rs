@@ -34,7 +34,11 @@ pub const DIRS: &[&str] = &[
     "Labels/NDS",
     #[cfg(feature = "snes")]
     "Labels/SNES",
+    #[cfg(feature = "music")]
+    "Labels/Music",
     "Logs",
+    #[cfg(feature = "music")]
+    "Music",
     "Overlays",
     "Overlays/GBA",
     "Overlays/GB",
@@ -59,6 +63,8 @@ pub const DIRS: &[&str] = &[
     "States/NDS",
     #[cfg(feature = "snes")]
     "States/SNES",
+    #[cfg(feature = "music")]
+    "States/Music",
     "System",
     "Wallpapers",
 ];

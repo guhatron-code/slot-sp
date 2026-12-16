@@ -1,0 +1,271 @@
+#![cfg(feature = "music")]
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use slot::app::Phase;
+use slot::session::Session;
+use slot_input::{Btn, Millis, RawEvent};
+use slot_store::{write_slot_state, Core, Platform, SlotState};
+use slot_ui::QuickRow;
+
+const FRAME_MS: Millis = 16;
+const DT: f32 = 1.0 / 60.0;
+
+fn wav(path: &Path, seconds: f32) {
+    let rate = 44_100u32;
+    let n = (rate as f32 * seconds) as usize;
+    let mut data = Vec::with_capacity(n * 4);
+    for i in 0..n {
+        let s = (12000.0 * (std::f32::consts::TAU * 440.0 * i as f32 / rate as f32).sin()) as i16;
+        data.extend_from_slice(&s.to_le_bytes());
+        data.extend_from_slice(&s.to_le_bytes());
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 4).to_le_bytes());
+    out.extend_from_slice(&4u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(&data);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, out).unwrap();
+}
+
+/// A card whose slot holds the disc `seated`, so it goes in at boot.
+fn card(discs: &[&str], seated: &str) -> tempfile::TempDir {
+    let d = common::tmp_root_with_carts(&[]);
+    for disc in discs {
+        for track in ["01.wav", "02.wav", "03.wav"] {
+            wav(&d.path().join("Music").join(disc).join(track), 20.0);
+        }
+    }
+    seat(d.path(), seated);
+    d
+}
+
+fn seat(root: &Path, stem: &str) {
+    write_slot_state(
+        root,
+        &SlotState {
+            cart: Some(stem.into()),
+            cart_platform: Some(Platform::Music),
+            clock_set: true,
+            ..SlotState::default()
+        },
+    )
+    .unwrap();
+}
+
+struct Pass {
+    session: Session,
+    root: PathBuf,
+    now: Millis,
+}
+
+impl Pass {
+    fn boot(root: &Path) -> Self {
+        Pass {
+            session: Session::boot(root.to_path_buf()),
+            root: root.to_path_buf(),
+            now: 0,
+        }
+    }
+
+    fn step(&mut self) {
+        self.now += FRAME_MS;
+        self.session.feed([], self.now);
+        self.session.update(DT);
+    }
+
+    fn event(&mut self, ev: RawEvent) {
+        self.now += FRAME_MS;
+        self.session.feed([ev], self.now);
+        self.session.update(DT);
+    }
+
+    fn tap(&mut self, b: Btn) {
+        self.event(RawEvent::Down(b));
+        for _ in 0..3 {
+            self.step();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        self.event(RawEvent::Up(b));
+        for _ in 0..3 {
+            self.step();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn until(&mut self, what: &str, cond: impl Fn(&Session) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !cond(&self.session) {
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for {what} in {:?}",
+                self.session.app().phase()
+            );
+            self.step();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn play(&mut self) {
+        self.until("the disc to play", |s| {
+            matches!(s.app().phase(), Phase::Playing { .. })
+        });
+    }
+
+    fn frame(&mut self) -> Vec<u8> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(frame) = self.session.frame() {
+                return frame.to_vec();
+            }
+            assert!(Instant::now() < deadline, "timed out waiting for a frame");
+            self.step();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn eject(&mut self) {
+        self.event(RawEvent::Down(Btn::Menu));
+        self.until("the eject", |s| matches!(s.app().phase(), Phase::Shelf));
+        self.event(RawEvent::Up(Btn::Menu));
+    }
+
+    fn resume(&self, stem: &str) -> Option<String> {
+        slot::persist::read_resume(&self.root, Platform::Music, Core::Music, stem)
+            .unwrap()
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+    }
+}
+
+#[test]
+fn a_disc_goes_in_and_plays_on_a_320_by_240_picture() {
+    let d = card(&["Blue"], "Blue");
+    let mut p = Pass::boot(d.path());
+    p.play();
+    assert_eq!(p.session.app().playing_platform(), Platform::Music);
+    assert_eq!(p.session.video_size(), Some((320, 240)));
+    let lit = |frame: &[u8]| {
+        frame
+            .chunks_exact(4)
+            .filter(|px| px[0] > 0xc0 && px[1] > 0xc0 && px[2] > 0xc0)
+            .count()
+    };
+    let mut frame = p.frame();
+    for _ in 0..200 {
+        if lit(&frame) > 30 {
+            break;
+        }
+        p.step();
+        std::thread::sleep(Duration::from_millis(5));
+        frame = p.frame();
+    }
+    assert_eq!(frame.len(), 320 * 240 * 4);
+    assert!(lit(&frame) > 30, "the now-playing screen is blank");
+}
+
+#[test]
+fn a_disc_has_no_states_rewind_or_fast_forward() {
+    let d = card(&["Blue"], "Blue");
+    let mut p = Pass::boot(d.path());
+    p.play();
+    let app = p.session.app();
+    assert!(!app.may_rewind() && !app.records_rewind() && !app.may_fast_forward());
+    let hidden = app.in_game_hidden();
+    for row in [
+        QuickRow::States,
+        QuickRow::Screenshots,
+        QuickRow::Rewind,
+        QuickRow::FastForward,
+        QuickRow::Scale,
+        QuickRow::Shader,
+        QuickRow::ControlsInGame,
+    ] {
+        assert!(hidden.contains(&row), "{row:?} is offered for a disc");
+    }
+    assert!(!hidden.contains(&QuickRow::Resume));
+    assert!(app.hidden_rows().contains(&QuickRow::CheckUpdates));
+    let ring = slot_store::StateRing::new(d.path(), Platform::Music, Core::Music, "Blue");
+    p.event(RawEvent::Down(Btn::Select));
+    p.tap(Btn::R1);
+    p.event(RawEvent::Up(Btn::Select));
+    for _ in 0..30 {
+        p.step();
+    }
+    assert!(
+        ring.list().unwrap_or_default().is_empty(),
+        "a save state was made of a disc"
+    );
+}
+
+#[test]
+fn the_shoulders_skip_tracks_and_the_disc_comes_back_where_it_was() {
+    let d = card(&["Blue", "Other"], "Blue");
+    let mut p = Pass::boot(d.path());
+    p.play();
+    p.tap(Btn::R1);
+    p.tap(Btn::Right);
+    p.eject();
+    let left = p.resume("Blue").expect("the disc left no resume state");
+    assert!(left.contains("track=02.wav"), "{left}");
+    let at: u64 = left
+        .lines()
+        .find_map(|l| l.strip_prefix("pos_ms=")?.parse().ok())
+        .unwrap();
+    assert!(at >= 9_000, "the seek was not kept: {at} ms");
+
+    drop(p);
+    seat(d.path(), "Blue");
+    let mut p = Pass::boot(d.path());
+    p.play();
+    for _ in 0..30 {
+        p.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    p.eject();
+    let again = p.resume("Blue").unwrap();
+    assert!(again.contains("track=02.wav"), "{again}");
+    let now: u64 = again
+        .lines()
+        .find_map(|l| l.strip_prefix("pos_ms=")?.parse().ok())
+        .unwrap();
+    assert!(now >= at, "the disc started over: {now} ms after {at} ms");
+}
+
+#[test]
+fn two_albums_of_one_name_keep_their_own_place() {
+    let d = card(&["A/Hits", "B/Hits"], "B - Hits");
+    let mut p = Pass::boot(d.path());
+    p.play();
+    p.tap(Btn::R1);
+    p.eject();
+    assert!(p.resume("B - Hits").unwrap().contains("track=02.wav"));
+    assert_eq!(p.resume("A - Hits"), None);
+}
+
+#[test]
+fn a_disc_that_will_not_play_comes_back_out() {
+    let d = common::tmp_root_with_carts(&[]);
+    let dir = d.path().join("Music/Bad");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("01.mp3"), b"").unwrap();
+    std::fs::write(dir.join("02.flac"), vec![7u8; 500]).unwrap();
+    seat(d.path(), "Bad");
+    let mut p = Pass::boot(d.path());
+    p.until("the disc to come back out", |s| {
+        matches!(s.app().phase(), Phase::Shelf)
+    });
+    assert!(p.session.frame().is_none());
+}

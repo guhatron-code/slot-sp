@@ -128,6 +128,10 @@ fn writable(cart: &Cart) -> bool {
     if cart.platform == Platform::Snes {
         return false;
     }
+    #[cfg(feature = "music")]
+    if cart.platform == Platform::Music {
+        return false;
+    }
     let _ = cart;
     true
 }
