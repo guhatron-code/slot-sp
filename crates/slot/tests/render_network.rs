@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 #![cfg(target_os = "macos")]
 
 mod common;
@@ -453,6 +454,8 @@ fn the_list_says_it_is_scanning_until_results_arrive_then_offers_other() {
     }
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn menu_on_the_keyboard_shows_a_full_screen_help() {
     for panel in [(640, 480), (720, 480)] {

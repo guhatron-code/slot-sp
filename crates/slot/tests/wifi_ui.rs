@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "snes", allow(unused_imports, dead_code))]
 mod common;
 
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -230,6 +231,8 @@ impl UpdateJobs for FakeJobs {
     }
 }
 
+// Stock slot's consoles and menu rows; the personal build has more consoles and no update check.
+#[cfg(not(feature = "snes"))]
 #[test]
 fn an_ota_check_leaves_the_radio_held() {
     let _g = serial();

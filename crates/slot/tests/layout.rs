@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 mod common;
 
 use slot::app::{App, Phase};
@@ -312,6 +313,8 @@ fn plates(out: &[Draw]) -> Vec<(f32, f32)> {
         .collect()
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_hud_over_a_game_spans_the_top_of_a_4_by_3_panel() {
     let mut a = playing(PANEL_4_3);
@@ -337,6 +340,8 @@ fn the_photo_bars_over_a_game_span_a_4_by_3_panel() {
     );
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_hud_spans_a_720_panel() {
     let mut a = playing((720, 480));

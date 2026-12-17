@@ -1,3 +1,7 @@
+#![cfg_attr(
+    any(feature = "geist", feature = "home", feature = "snes"),
+    allow(unused_imports, dead_code)
+)]
 #![cfg(target_os = "macos")]
 
 mod common;
@@ -104,6 +108,8 @@ fn composed(f: &mut Frontend, c: &mut Compositor, name: &str) -> Vec<u8> {
     px
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_quick_menu_renders_full_screen() {
     let Ok(surface) = HeadlessSurface::new() else {
@@ -221,6 +227,8 @@ fn the_quick_menu_renders_full_screen() {
     );
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn every_fast_forward_speed_sits_on_the_rows_right_edge_and_clears_the_label() {
     let Ok(surface) = HeadlessSurface::new() else {
@@ -273,6 +281,8 @@ fn every_fast_forward_speed_sits_on_the_rows_right_edge_and_clears_the_label() {
     }
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_game_boy_page_shows_the_palette_by_name() {
     let Ok(surface) = HeadlessSurface::new() else {
@@ -394,6 +404,8 @@ fn the_general_page_renders() {
     composed(&mut f, &mut c, "general-bottom");
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_general_screen_page_renders() {
     let Ok(surface) = HeadlessSurface::new() else {
@@ -608,6 +620,8 @@ fn resume_on_power_on_stays_clear_of_its_value() {
     );
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn a_duplicate_binding_shows_a_warning_naming_the_other_row() {
     let Ok(surface) = HeadlessSurface::new() else {
@@ -727,6 +741,8 @@ fn open_check_for_updates(f: &mut Frontend, input: &mut Script) {
     tap(f, input, Btn::A);
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_tools_page_renders_centred() {
     let Ok(surface) = HeadlessSurface::new() else {
@@ -771,6 +787,8 @@ fn ink_at(px: &[u8], xs: std::ops::Range<usize>, top: usize) -> bool {
     !inked(px, xs, top).is_empty()
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_wifi_page_renders() {
     let Ok(surface) = HeadlessSurface::new() else {
@@ -911,6 +929,8 @@ fn baseos_release() -> slot::update::Release {
     }
 }
 
+// Stock slot's consoles and menu rows; the personal build has more consoles and no update check.
+#[cfg(not(feature = "snes"))]
 #[test]
 fn the_baseos_update_scene_renders_beside_slot() {
     let Ok(surface) = HeadlessSurface::new() else {
@@ -957,6 +977,8 @@ fn the_baseos_update_scene_renders_beside_slot() {
     assert!(f.app().restarting(), "a BaseOS update did not reboot");
 }
 
+// Stock slot's consoles and menu rows; the personal build has more consoles and no update check.
+#[cfg(not(feature = "snes"))]
 #[test]
 fn the_update_scene_renders_each_moment() {
     let Ok(surface) = HeadlessSurface::new() else {
@@ -1018,6 +1040,8 @@ fn the_update_scene_renders_each_moment() {
     composed(&mut f, &mut c, "update-logo");
 }
 
+// Stock slot's consoles and menu rows; the personal build has more consoles and no update check.
+#[cfg(not(feature = "snes"))]
 #[test]
 fn a_cancelled_download_puts_the_carts_back_without_dropping_them() {
     let Ok(surface) = HeadlessSurface::new() else {
@@ -1113,6 +1137,8 @@ fn footer_cols(px: &[u8]) -> Vec<usize> {
         .collect()
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_shelf_footer_shows_what_battery_display_asks_for() {
     let Ok(surface) = HeadlessSurface::new() else {

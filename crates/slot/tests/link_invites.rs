@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 mod common;
 
 use std::io;
@@ -1580,6 +1581,8 @@ fn the_joiner_shows_the_friend_unplugged(own: Core, host: Core) {
     );
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn a_joiner_shows_the_friend_unplugged_on_the_way_back() {
     the_joiner_shows_the_friend_unplugged(Core::Mgba, Core::Mgba);
@@ -1633,6 +1636,8 @@ fn drew(app: &App, n: usize) -> bool {
     })
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn a_kid_joining_a_wireless_host_sees_the_adapter() {
     let mut kid = emerald_on(Core::Gpsp, Far::Waits);
@@ -1660,6 +1665,8 @@ fn a_kid_joining_a_wireless_host_sees_the_adapter() {
     );
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn a_kid_joining_a_cable_host_sees_the_plug() {
     let mut kid = emerald_on(Core::Gpsp, Far::Waits);

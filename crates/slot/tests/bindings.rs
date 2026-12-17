@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "home", allow(unused_imports, dead_code))]
 mod common;
 
 use std::path::Path;
@@ -265,6 +266,8 @@ fn on_shelf(root: &Path) -> (Session, Millis) {
     panic!("never reached the shelf: {:?}", s.app().phase());
 }
 
+// Stock slot's shelves; in the personal build the shoulders also lead to Home.
+#[cfg(not(feature = "home"))]
 #[test]
 fn the_controls_shelf_page_rebinds_shelf_switching_and_saves_at_once() {
     let d = shelf_card();
@@ -736,6 +739,8 @@ fn chord(s: &mut Session, now: &mut Millis, first: Btn, second: Btn) {
     }
 }
 
+// Stock slot's shelves; in the personal build the shoulders also lead to Home.
+#[cfg(not(feature = "home"))]
 #[test]
 fn a_brightness_pair_on_the_shoulders_works_on_the_shelf_without_switching() {
     let mut keys = ShortcutKeys::default();

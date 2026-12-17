@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 mod common;
 
 use common::{app_booting_at, app_booting_with_clock, tmp_root_with_carts, Clock};
@@ -156,6 +157,8 @@ fn a_on_the_city_opens_the_list_at_the_city_already_picked() {
     assert_eq!(c.highlighted(), Some(city("New York")));
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn up_and_down_move_one_city_and_left_and_right_skip_a_page() {
     let mut c = ClockPicker::new(at("2026-08-12_12-00-00"), city("New York"), true);

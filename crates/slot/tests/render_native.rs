@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 #![cfg(target_os = "macos")]
 
 mod common;
@@ -209,6 +210,8 @@ fn a_panel_sized_wallpaper_lands_pixel_for_pixel_on_a_4_by_3_panel() {
     }
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn changing_the_tint_peeks_at_the_shelf_then_darkens_the_menu() {
     let Ok(surface) = HeadlessSurface::new() else {
@@ -771,6 +774,8 @@ fn the_integer_bezel_frames_the_integer_picture_on_4_by_3() {
     }
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_change_legend_clears_the_cart_slot_on_a_4_by_3_panel() {
     let Ok(surface) = HeadlessSurface::new() else {

@@ -80,6 +80,7 @@ tasks:
       crates that have it, built with snes on
     env:
       SLOT_SILENT: '1'
+      SLOT_NO_HOME: '1'
     vars:
       SNES_TESTS:
         sh: >-
@@ -90,6 +91,22 @@ tasks:
       - >-
         cargo nextest run --workspace --features slot/romm,slot/snes,slot/music,slot/home,slot/timer --no-fail-fast
         -E '(kind(lib) & (package(slot) | package(slot-ui) | package(slot-store))) | {{.SNES_TESTS}}'
+
+  test:sp:
+    desc: >-
+      Run every test in the workspace on the personal build (SNES, music, Home and the sleep timer). Home is
+      turned off for the run so that stock slot's tests start on the shelf; the Home tests turn it back on
+    env:
+      SLOT_SILENT: '1'
+      SLOT_NO_HOME: '1'
+    cmds:
+      - >-
+        cargo nextest run --workspace --features slot/romm,slot/snes,slot/music,slot/home,slot/timer --no-fail-fast
+        -E 'not ({{.IN_PROCESS}})'
+      - cargo test -p slot --features romm,snes,music,home,timer --no-fail-fast {{.SLOT_IN_PROCESS}}
+      - cargo test -p slot-gfx --test pipeline
+      - cargo test -p slot-ui --features snes,music,home,timer --test render_row_edges
+      - cargo test -p slot-retro --test options --test netpacket --test libretro
 
   test:one:
     desc: Run tests matching FILTER, eg task test:one FILTER=gesture

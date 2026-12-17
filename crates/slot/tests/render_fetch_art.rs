@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 mod common;
 
 use std::collections::VecDeque;
@@ -267,6 +268,8 @@ fn example_up(f: &mut Frontend, c: &mut Compositor) {
     f.compose(c);
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn connecting_is_centered_text_alone() {
     let Some((_d, mut f, mut c, _s, _art)) = setup() else {

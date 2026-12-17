@@ -1,3 +1,7 @@
+#![cfg_attr(
+    any(feature = "geist", feature = "snes"),
+    allow(unused_imports, dead_code)
+)]
 mod common;
 
 use common::{
@@ -384,6 +388,8 @@ fn the_game_page_flips_rewind_and_both_resume_rows_and_saves_each() {
     assert_eq!(a.quick_menu(), Some(QuickRow::Game));
 }
 
+// Stock slot's consoles and menu rows; the personal build has more consoles and no update check.
+#[cfg(not(feature = "snes"))]
 #[test]
 fn screen_opens_a_page_of_its_own_and_b_comes_back_to_it() {
     let (_d, mut a, _) = on_carousel();
@@ -598,6 +604,8 @@ fn select_start_on_about_still_restarts() {
     assert!(a.restarting() && !a.powering_off());
 }
 
+// Stock slot's consoles and menu rows; the personal build has more consoles and no update check.
+#[cfg(not(feature = "snes"))]
 #[test]
 fn tools_sits_between_screen_and_system() {
     let at = |row| QuickRow::MAIN.iter().position(|r| *r == row);
@@ -847,6 +855,8 @@ fn b_on_the_first_boot_clock_saves_it_and_goes_on() {
     );
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn brightness_and_volume_still_answer_over_the_quick_menu() {
     let (d, mut a, _) = on_carousel();
@@ -958,6 +968,8 @@ fn drawn(out: &[Draw], id: usize) -> bool {
     placed(out, id).is_some()
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_carousel_menu_keeps_the_empty_footer_where_the_shelf_left_it() {
     let (_d, mut a, _) = on_carousel();
@@ -1100,6 +1112,8 @@ fn only_the_selected_rows_value_is_lit() {
     assert!(drawn(&out, 501), "the date and time in hand is not lit");
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_pointer_stands_left_of_the_selected_row_and_only_it_is_lit() {
     let (_d, mut a, _) = on_carousel();
@@ -1527,6 +1541,8 @@ fn the_tint_darkens_your_own_wallpaper_on_the_shelf() {
     );
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_tint_darkens_the_menu_as_you_change_it() {
     use slot_store::WallpaperTint;
@@ -1557,6 +1573,8 @@ fn the_tint_darkens_the_menu_as_you_change_it() {
     assert_eq!(menu_washes(&a), lit[0], "Off does not bring the menu back");
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn changing_the_tint_peeks_at_the_shelf_then_fades_back() {
     use slot_store::WallpaperTint;
@@ -1637,6 +1655,8 @@ fn slot_ground_drawn(wallpaper: WallpaperPick, menu: bool) -> bool {
     })
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn slot_wallpaper_shows_only_when_picked() {
     for menu in [false, true] {

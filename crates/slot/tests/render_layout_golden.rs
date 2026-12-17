@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 #![cfg(target_os = "macos")]
 
 mod common;
@@ -215,6 +216,8 @@ fn write_png(name: &str, w: u32, h: u32, rgba: &[u8]) {
         .expect("png data");
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn frames_match_the_recorded_hashes() {
     let Ok(surface) = HeadlessSurface::new() else {

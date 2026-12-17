@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 mod common;
 
 use common::{app_playing_in, tmp_root_with_carts};
@@ -661,6 +662,8 @@ fn menu_faces(a: &mut App) {
     });
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_pause_menu_slides_the_carousel_footer_up_and_back_down() {
     let (_d, mut a) = playing();
@@ -695,6 +698,8 @@ fn the_pause_menu_slides_the_carousel_footer_up_and_back_down() {
     );
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn pause_legends_sit_on_the_link_line_at_either_end() {
     let (_d, mut a) = playing();
@@ -722,6 +727,8 @@ fn legend_missing(a: &App, id: usize) -> bool {
         .any(|d| matches!(*d, Draw::Tex { tex, .. } if tex == TexId::from_raw(id)))
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn a_value_row_puts_change_on_the_right_of_the_footer() {
     let (_d, mut a) = playing();

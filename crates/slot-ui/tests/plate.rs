@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 use slot_ui::{
     arrows_hint_face, arrows_hint_width, hint_face, hint_width, title_face, UndoFace, ARROW_GAP,
     CAP, CAP_GAP, HINT_GAP, HINT_H, TITLE_H, TITLE_W,
@@ -12,6 +13,8 @@ fn ink(face: &UndoFace, x: u32, y: u32) -> bool {
     face.rgba[i] > 128 && face.rgba[i + 3] > 128
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_hint_is_a_key_cap_and_type_on_nothing_else() {
     let face = hint_face("B", "Back");

@@ -1,3 +1,7 @@
+#![cfg_attr(
+    any(feature = "geist", feature = "home"),
+    allow(unused_imports, dead_code)
+)]
 mod common;
 
 use std::path::Path;
@@ -329,6 +333,8 @@ fn tap(a: &mut App, btn: Btn) {
     common::through(a, btn);
 }
 
+// Stock slot's shelves; in the personal build the shoulders also lead to Home.
+#[cfg(not(feature = "home"))]
 #[test]
 fn the_shoulders_ring_over_the_shelves() {
     let mut a = app_with_platforms(&[(Platform::Gba, "Emerald"), (Platform::Gb, "Tetris")]);
@@ -353,6 +359,8 @@ fn the_shoulders_ring_over_the_shelves() {
     );
 }
 
+// Stock slot's shelves; in the personal build the shoulders also lead to Home.
+#[cfg(not(feature = "home"))]
 #[test]
 fn a_colour_cart_stands_on_a_shelf_of_its_own() {
     let mut a = app_with_platforms(&[
@@ -467,6 +475,8 @@ fn the_shoulders_do_nothing_when_there_is_one_shelf_to_be_on() {
     }
 }
 
+// Stock slot's shelves; in the personal build the shoulders also lead to Home.
+#[cfg(not(feature = "home"))]
 #[test]
 fn the_switch_changes_the_name_on_the_band_and_says_nothing() {
     let mut a = app_with_platforms(&[
@@ -1280,6 +1290,8 @@ fn let_it_open(app: &mut App) {
     app.update(0.5);
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_open_cart_rests_over_the_shelf_with_its_lid_turned() {
     let (_d, mut app) = on_shelf(&["Emerald", "Zzz"]);
@@ -1950,6 +1962,8 @@ fn l_and_r_change_the_mode_on_a_game_boy_cart_and_not_on_a_gba_one() {
     );
 }
 
+// Stock slot's shelves; in the personal build the shoulders also lead to Home.
+#[cfg(not(feature = "home"))]
 #[test]
 fn a_shoulder_held_across_the_insert_does_not_stick_on_the_pad() {
     let d = common::tmp_root_with_gb_carts(&["Tetris", "Zzz"]);
@@ -1972,6 +1986,8 @@ fn a_shoulder_held_across_the_insert_does_not_stick_on_the_pad() {
     );
 }
 
+// Stock slot's shelves; in the personal build the shoulders also lead to Home.
+#[cfg(not(feature = "home"))]
 #[test]
 fn a_shoulder_still_held_when_the_cart_seats_never_reaches_a_game_boy_core() {
     for (label, root, want_held) in [

@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "snes", allow(unused_imports, dead_code))]
 use slot_store::{
     read_carousel, read_controls, read_shortcuts, write_carousel, write_controls, write_shortcuts,
     Binding, CarouselAction, CarouselKeys, Controls, Device, GameButton, Modifier, Platform,
@@ -156,6 +157,8 @@ fn a_pair_with_select_is_a_select_chord() {
     );
 }
 
+// Stock slot's consoles and menu rows; the personal build has more consoles and no update check.
+#[cfg(not(feature = "snes"))]
 #[test]
 fn start_leads_any_pair_it_is_in() {
     assert_eq!(

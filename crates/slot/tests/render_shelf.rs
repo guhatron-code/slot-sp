@@ -1,3 +1,7 @@
+#![cfg_attr(
+    any(feature = "geist", feature = "home", feature = "snes"),
+    allow(unused_imports, dead_code)
+)]
 #![cfg(target_os = "macos")]
 
 mod common;
@@ -313,6 +317,8 @@ fn render_core_picker_gb() {
     }
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_open_picker_footer_reads_in_light_mode() {
     let Some((_g, _s, mut c)) = compositor() else {
@@ -335,6 +341,8 @@ fn the_open_picker_footer_reads_in_light_mode() {
     );
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_card_says_which_tetris_is_in_the_slot() {
     let Some((_g, _s, mut c)) = compositor() else {

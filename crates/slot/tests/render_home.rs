@@ -60,6 +60,8 @@ fn the_home_page_draws_over_the_wallpaper() {
         ring.push(b"state", &thumb, &format_stamp(wall - ago))
             .unwrap();
     }
+    // The suite is run with Home turned off; this test is about Home.
+    std::env::remove_var("SLOT_NO_HOME");
     let mut f = Frontend::boot(Box::new(SimPlatform::at(d.path().to_path_buf())));
     f.upload_faces(&mut c);
     assert!(f.app().home_open(), "slot did not open on Home");

@@ -16,7 +16,9 @@ use slot_ui::{QuickRow, ShotMode};
 const SHOTS: usize = 1000;
 const WINDOW: (u32, u32) = (720, 480);
 const SLOW_FRAME: Duration = Duration::from_millis(60);
-const MAX_TEXTURES: usize = 18;
+/// Six rows of thumbnails are kept in hand: the three on screen, one above and two below. Stock slot's grid
+/// is three across and the Geist one four.
+const MAX_TEXTURES: usize = if cfg!(feature = "geist") { 24 } else { 18 };
 
 struct Script(VecDeque<Vec<RawEvent>>);
 
@@ -216,7 +218,7 @@ fn a_thousand_shots_never_stall_the_gallery() {
     r.run_for(0.5);
     let decoded = r.f.gallery_decodes();
     assert!(
-        decoded <= 15,
+        decoded <= 5 * slot_ui::GRID_COLS,
         "opening decoded {decoded} shots, not just the window"
     );
 
@@ -228,7 +230,7 @@ fn a_thousand_shots_never_stall_the_gallery() {
     let decoded = r.f.gallery_decodes();
     let rows = index / slot_ui::GRID_COLS;
     assert!(
-        decoded <= 15 + 3 * rows + 3,
+        decoded <= (5 + rows + 1) * slot_ui::GRID_COLS,
         "{decoded} decodes for {rows} rows scrolled"
     );
     assert!(scroll < SLOW_FRAME, "a {scroll:?} frame while scrolling");

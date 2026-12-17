@@ -1,3 +1,5 @@
+// Stock slot's update check; the personal build hides it, so nothing here can be reached.
+#![cfg(not(any(feature = "snes", feature = "music")))]
 mod common;
 
 use std::collections::VecDeque;

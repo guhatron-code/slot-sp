@@ -1,3 +1,7 @@
+#![cfg_attr(
+    any(feature = "geist", feature = "home", feature = "snes"),
+    allow(unused_imports, dead_code)
+)]
 #![cfg(target_os = "macos")]
 
 mod common;
@@ -61,6 +65,8 @@ fn bright(p: [u8; 3]) -> u32 {
     p.iter().map(|&c| u32::from(c)).sum()
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_in_game_menu_darkens_the_game_and_screen_leaves_it_bare() {
     let Ok(surface) = HeadlessSurface::new() else {
@@ -159,6 +165,8 @@ fn the_in_game_menu_darkens_the_game_and_screen_leaves_it_bare() {
     );
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_brightness_rows_render_on_the_screen_page() {
     let Ok(surface) = HeadlessSurface::new() else {

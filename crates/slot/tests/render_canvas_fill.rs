@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 #![cfg(target_os = "macos")]
 
 mod common;
@@ -121,6 +122,8 @@ fn the_footer_reaches_both_edges_at_1024() {
     }
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_footer_sits_on_the_bottom_at_720_square() {
     let Some((_s, mut c)) = compositor() else {
@@ -238,6 +241,8 @@ fn bounds(mask: &[bool]) -> (usize, usize, usize, usize) {
     )
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn menu_text_is_the_same_size_on_every_panel() {
     let Some((_s, mut c)) = compositor() else {

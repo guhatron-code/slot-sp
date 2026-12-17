@@ -45,6 +45,12 @@ fn data(last: bool, recents: usize, saves: usize, album: bool, games: usize) -> 
     }
 }
 
+/// The suite is run with Home turned off so that stock slot's tests start on the shelf; these start on Home.
+fn boot(root: &std::path::Path) -> App {
+    std::env::remove_var("SLOT_NO_HOME");
+    App::boot(root)
+}
+
 #[test]
 fn an_age_reads_in_the_largest_unit_that_fits() {
     assert_eq!(age(1000, 1000), "now");
@@ -219,7 +225,7 @@ fn tap(a: &mut App, b: Btn) {
 #[test]
 fn slot_opens_on_home_and_the_shoulders_lead_in_and_out() {
     let d = card(&["Fusion", "Emerald"], None);
-    let mut a = App::boot(d.path());
+    let mut a = boot(d.path());
     assert!(a.home_open(), "slot did not open on Home");
     assert_eq!(a.home_cursor(), Some(Tile::Continue));
     let (_, page, w, h) = a.home_page().unwrap();
@@ -241,7 +247,7 @@ fn slot_opens_on_home_and_the_shoulders_lead_in_and_out() {
 #[test]
 fn a_game_going_straight_back_in_and_a_one_cart_card_skip_home() {
     let d = card(&["Fusion"], Some("Fusion"));
-    assert!(!App::boot(d.path()).home_open());
+    assert!(!boot(d.path()).home_open());
     let one = tmp_root_with_carts(&["Only"]);
     write_slot_state(
         one.path(),
@@ -251,13 +257,13 @@ fn a_game_going_straight_back_in_and_a_one_cart_card_skip_home() {
         },
     )
     .unwrap();
-    assert!(!App::boot(one.path()).home_open());
+    assert!(!boot(one.path()).home_open());
 }
 
 #[test]
 fn continue_puts_the_last_game_in_and_a_recent_only_shows_it() {
     let d = card(&["Fusion", "Emerald"], None);
-    let mut a = App::boot(d.path());
+    let mut a = boot(d.path());
     tap(&mut a, Btn::A);
     assert!(!a.home_open());
     assert!(
@@ -266,7 +272,7 @@ fn continue_puts_the_last_game_in_and_a_recent_only_shows_it() {
         a.phase()
     );
 
-    let mut a = App::boot(d.path());
+    let mut a = boot(d.path());
     tap(&mut a, Btn::Right);
     assert_eq!(a.home_cursor(), Some(Tile::Recent(0)));
     tap(&mut a, Btn::A);
@@ -283,7 +289,7 @@ fn the_latest_saves_are_listed_newest_first_and_random_lands_on_a_game() {
     let d = card(&["Fusion", "Emerald", "Zero"], None);
     save(d.path(), "Emerald", NOW - 7200);
     save(d.path(), "Zero", NOW - 60);
-    let mut a = App::boot(d.path());
+    let mut a = boot(d.path());
     tap(&mut a, Btn::Right);
     assert_eq!(a.home_cursor(), Some(Tile::Save(0)));
     tap(&mut a, Btn::A);
@@ -293,7 +299,7 @@ fn the_latest_saves_are_listed_newest_first_and_random_lands_on_a_game() {
         a.phase()
     );
 
-    let mut a = App::boot(d.path());
+    let mut a = boot(d.path());
     tap(&mut a, Btn::Right);
     for _ in 0..4 {
         tap(&mut a, Btn::Down);
@@ -309,7 +315,7 @@ fn the_latest_saves_are_listed_newest_first_and_random_lands_on_a_game() {
 #[test]
 fn time_is_counted_only_while_a_game_is_being_played() {
     let d = card(&["Fusion"], Some("Fusion"));
-    let mut a = App::boot(d.path());
+    let mut a = boot(d.path());
     a.set_snapshot(StubSnapshot::boxed());
     a.on_core_ready();
     for _ in 0..120 {
@@ -350,7 +356,7 @@ fn a_locked_kid_mode_never_sees_home() {
         },
     )
     .unwrap();
-    let mut a = App::boot(d.path());
+    let mut a = boot(d.path());
     assert!(a.kid_locked());
     assert!(!a.home_open(), "a locked kid mode opened on Home");
     for _ in 0..6 {
@@ -365,7 +371,7 @@ fn a_locked_kid_mode_never_sees_home() {
 #[test]
 fn the_right_shoulder_leaves_home_for_the_first_shelf() {
     let d = card(&["Fusion", "Emerald"], None);
-    let mut a = App::boot(d.path());
+    let mut a = boot(d.path());
     assert!(a.home_open());
     press(&mut a, Action::NextShelf);
     assert!(!a.home_open());

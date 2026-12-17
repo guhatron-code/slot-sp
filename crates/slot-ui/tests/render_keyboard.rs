@@ -113,6 +113,8 @@ fn the_keyboard_renders_with_icons() {
     }
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_number_pad_and_its_help_render() {
     let Some((_g, _s, mut c)) = compositor() else {

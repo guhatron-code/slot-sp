@@ -1,3 +1,7 @@
+#![cfg_attr(
+    any(feature = "geist", feature = "home", feature = "snes"),
+    allow(unused_imports, dead_code)
+)]
 #![cfg(target_os = "macos")]
 
 mod common;
@@ -277,11 +281,15 @@ fn run_until(
     f.render(c, window);
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn a_shot_on_the_rg_sp_is_the_screen_without_the_toast_or_the_tint() {
     a_shot_is_the_screen_without_the_toast_or_the_tint((720, 480), "rgsp");
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn a_shot_on_the_rg35xxsp_is_the_screen_without_the_toast_or_the_tint() {
     a_shot_is_the_screen_without_the_toast_or_the_tint((640, 480), "rg35xxsp");

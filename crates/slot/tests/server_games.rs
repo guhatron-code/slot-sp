@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "snes", allow(unused_imports, dead_code))]
 use slot::server::Server;
 use slot_store::{Core, Platform, StateRing};
 use std::io::{Read, Write};
@@ -61,6 +62,8 @@ fn library(root: &Path) {
     put(root, "Guides/GBA/Alpha.txt", b"guide text");
 }
 
+// Stock slot's consoles and menu rows; the personal build has more consoles and no update check.
+#[cfg(not(feature = "snes"))]
 #[test]
 fn tags_are_the_four_platforms() {
     let (_d, server) = start();

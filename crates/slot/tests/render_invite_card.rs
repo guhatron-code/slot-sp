@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 #![cfg(target_os = "macos")]
 
 mod common;
@@ -278,6 +279,8 @@ fn the_card_on_the_shelf_at_720() {
     render_card((720, 480), "720", LinkKind::Cable);
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_card_on_the_shelf_at_640() {
     render_card((640, 480), "640", LinkKind::Cable);
@@ -288,6 +291,8 @@ fn a_wireless_card_on_the_shelf_at_720() {
     render_card((720, 480), "wireless-720", LinkKind::Wireless);
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn a_wireless_card_on_the_shelf_at_640() {
     render_card((640, 480), "wireless-640", LinkKind::Wireless);

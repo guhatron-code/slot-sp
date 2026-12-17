@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "home", allow(unused_imports, dead_code))]
 mod common;
 
 use std::path::Path;
@@ -173,6 +174,8 @@ fn l2_r2_on_the_stack_never_toast() {
     assert_eq!(a.toast(), None);
 }
 
+// Stock slot's shelves; in the personal build the shoulders also lead to Home.
+#[cfg(not(feature = "home"))]
 #[test]
 fn l1_r1_from_a_collection_move_as_if_on_favorites() {
     let d = card();
