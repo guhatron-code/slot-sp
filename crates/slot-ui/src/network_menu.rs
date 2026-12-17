@@ -202,6 +202,9 @@ impl NetworkList<'_> {
             let lit = at == self.selected;
             let y = top + TYPE_DROP;
             let mut end = right;
+            if lit && cfg!(feature = "geist") {
+                out.push(crate::quick_menu::row_box(self.canvas, y));
+            }
             if let (Some(bars), Some(icons)) = (line.bars, self.icons) {
                 let [x, gy, _, _] = bars_rect(self.canvas, top);
                 push(out, icons.bars[bars.min(3) as usize][lit as usize], x, gy);

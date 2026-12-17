@@ -773,6 +773,8 @@ fn the_tools_page_is_centred_like_the_screen_page() {
     assert!(!slot_ui::QuickRow::RommProtocol.centred());
 }
 
+// Stock slot's footer; the Geist look has one status bar instead.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn skip_keeps_its_button_on_the_outer_edge() {
     let ink = [240, 240, 232];

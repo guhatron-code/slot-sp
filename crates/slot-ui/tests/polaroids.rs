@@ -112,6 +112,8 @@ fn the_index_clamps_at_both_ends() {
     );
 }
 
+// Stock slot's footer; the Geist look has one status bar instead.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_gauge_stays_clear_of_the_title_on_the_left() {
     let p = switcher();
@@ -150,6 +152,8 @@ fn the_gauge_stays_clear_of_the_title_on_the_left() {
     );
 }
 
+// Stock slot's footer; the Geist look has one status bar instead.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_clock_stays_clear_of_the_title_on_the_right() {
     let p = switcher();
@@ -179,6 +183,8 @@ fn the_clock_stays_clear_of_the_title_on_the_right() {
     assert_eq!(rightmost, OUT_W as f32 - 16.0, "the plate margin is 16");
 }
 
+// Stock slot's footer; the Geist look has one status bar instead.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn a_switcher_with_no_gauge_still_shows_its_clock() {
     let p = switcher();

@@ -20,9 +20,19 @@ impl PowerChoice {
     }
 }
 
+#[cfg(not(feature = "geist"))]
 pub(crate) const MENU_PX: f32 = 30.0;
+#[cfg(not(feature = "geist"))]
 const MENU_MIN_PX: f32 = 18.0;
+#[cfg(not(feature = "geist"))]
 pub(crate) const MENU_H: u32 = 40;
+/// The Geist look sets menu rows smaller, as the lists are.
+#[cfg(feature = "geist")]
+pub(crate) const MENU_PX: f32 = 20.0;
+#[cfg(feature = "geist")]
+const MENU_MIN_PX: f32 = 14.0;
+#[cfg(feature = "geist")]
+pub(crate) const MENU_H: u32 = 28;
 pub const MENU_PAD: u32 = 18;
 pub(crate) const MENU_INK: [u8; 3] = [0xf6, 0xf4, 0xef];
 

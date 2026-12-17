@@ -5,7 +5,7 @@ use crate::board::{board_in, Placed};
 use crate::cart::{cart_box, label_colour, label_rect, label_text, shelf_shape, CART_H, CART_W};
 use crate::hud::Millis;
 use crate::silhouette::GbShell;
-use crate::slot_chrome::{draw_empty_slot, MOUTH_H};
+use crate::slot_chrome::MOUTH_H;
 
 const SIDE_SCALE: f32 = 0.78;
 const HIDDEN_BELOW: f32 = 0.25;
@@ -522,7 +522,7 @@ impl Shelf {
         out: &mut Vec<Draw>,
     ) {
         self.draw_row(canvas, None, shake, 0.0, 1.0, out);
-        draw_empty_slot(canvas, slot, out);
+        crate::slot_chrome::draw_cart_slot(canvas, slot, out);
     }
 
     fn layers(&self, i: usize, rect: [f32; 4], alpha: f32, out: &mut Vec<Draw>) {

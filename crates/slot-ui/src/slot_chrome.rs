@@ -44,10 +44,42 @@ fn bay_x(canvas: Canvas) -> f32 {
     canvas.centred(BAY_W)
 }
 
+#[cfg(not(feature = "geist"))]
 const HOUSING: [u8; 3] = [0x24, 0x24, 0x29];
+#[cfg(not(feature = "geist"))]
 const RECESS: [u8; 3] = [0x1a, 0x1a, 0x1d];
 const OPENING: [u8; 3] = [0x05, 0x05, 0x08];
+#[cfg(not(feature = "geist"))]
 const EDGE: [u8; 3] = [0x4d, 0x4d, 0x57];
+/// The status bar's own fill, the slot's well and the hairline along the bar's top.
+#[cfg(feature = "geist")]
+const HOUSING: [u8; 3] = [0x10, 0x11, 0x16];
+#[cfg(feature = "geist")]
+const RECESS: [u8; 3] = [0x1b, 0x1c, 0x22];
+#[cfg(feature = "geist")]
+const EDGE: [u8; 3] = [0x2c, 0x2d, 0x35];
+
+/// The status bar along the foot of every screen in the Geist look.
+pub const BAR_H: f32 = 32.0;
+
+pub fn bar_y(canvas: Canvas) -> f32 {
+    canvas.h - BAR_H
+}
+
+/// The plain status bar: its fill and the hairline on top.
+pub fn draw_bar(canvas: Canvas, alpha: f32, out: &mut Vec<Draw>) {
+    let y = bar_y(canvas);
+    out.push(band(0.0, y, canvas.w, BAR_H, housing(), alpha));
+    out.push(band(0.0, y, canvas.w, 1.0, edge(), alpha));
+}
+
+/// The Geist look draws the slot in code, flat: the leather strips are stock slot's.
+fn flat(slot: Option<(TexId, TexId)>) -> Option<(TexId, TexId)> {
+    match cfg!(feature = "geist") {
+        true => None,
+        false => slot,
+    }
+}
 
 fn rgb(c: [u8; 3]) -> [f32; 4] {
     [
@@ -134,7 +166,7 @@ impl SlotChrome<'_> {
             out.push(Draw::Game);
         }
 
-        draw_slot_back(canvas, self.slot, slot_alpha, out);
+        draw_slot_back(canvas, flat(self.slot), slot_alpha, out);
 
         let (cw, ch) = cart_box(self.cart.platform);
         let (cw, ch) = (cw as f32, ch as f32);
@@ -201,7 +233,7 @@ impl SlotChrome<'_> {
             });
         }
 
-        if self.over && chrome < 1.0 && self.slot.is_none() {
+        if self.over && chrome < 1.0 && flat(self.slot).is_none() {
             front_bands(canvas, |x, y, w, h, _| {
                 out.push(Draw::Rect {
                     x,
@@ -214,7 +246,7 @@ impl SlotChrome<'_> {
         }
         draw_slot_front(
             canvas,
-            self.slot,
+            flat(self.slot),
             if self.over { chrome } else { slot_alpha },
             out,
         );
@@ -281,7 +313,7 @@ pub fn draw_slot_back(
     alpha: f32,
     out: &mut Vec<Draw>,
 ) {
-    if let Some((back, _)) = slot {
+    if let Some((back, _)) = flat(slot) {
         strip(canvas, back, alpha, out);
         return;
     }
@@ -308,7 +340,7 @@ pub fn draw_slot_front(
     alpha: f32,
     out: &mut Vec<Draw>,
 ) {
-    if let Some((_, front)) = slot {
+    if let Some((_, front)) = flat(slot) {
         strip(canvas, front, alpha, out);
         return;
     }
@@ -321,8 +353,17 @@ fn front_bands(canvas: Canvas, mut band: impl FnMut(f32, f32, f32, f32, [f32; 4]
     let right = bay_x + BAY_W;
     let (band_top, scoop_y) = (BAND_Y + dy, SCOOP_Y + dy);
     let floor = scoop_y + SCOOP_D + RIM_W;
-    band(0.0, band_top, bay_x, MOUTH_H, housing());
-    band(right, band_top, w - right, MOUTH_H, housing());
+    if cfg!(feature = "geist") {
+        // The slot stands on the status bar: either side of it the shelf shows down to the bar.
+        let top = bar_y(canvas);
+        band(0.0, top, bay_x, BAR_H, housing());
+        band(right, top, w - right, BAR_H, housing());
+        band(0.0, top, bay_x, 1.0, edge());
+        band(right, top, w - right, 1.0, edge());
+    } else {
+        band(0.0, band_top, bay_x, MOUTH_H, housing());
+        band(right, band_top, w - right, MOUTH_H, housing());
+    }
 
     let near = cx - SCOOP_W / 2.0;
     band(bay_x, scoop_y, near - bay_x, floor - scoop_y, housing());
@@ -381,7 +422,17 @@ pub fn draw_plugged_slot(canvas: Canvas, plugged: Option<TexId>, alpha: f32, out
     }
 }
 
+/// The foot of a screen with no cart in play: stock slot's empty slot, or in the Geist look the plain
+/// status bar, since only the cart shelf shows the slot there.
 pub fn draw_empty_slot(canvas: Canvas, slot: Option<(TexId, TexId)>, out: &mut Vec<Draw>) {
+    if cfg!(feature = "geist") {
+        return draw_bar(canvas, 1.0, out);
+    }
+    draw_cart_slot(canvas, slot, out);
+}
+
+/// The empty cart slot itself, for the cart shelf.
+pub fn draw_cart_slot(canvas: Canvas, slot: Option<(TexId, TexId)>, out: &mut Vec<Draw>) {
     draw_slot_back(canvas, slot, 1.0, out);
     draw_slot_front(canvas, slot, 1.0, out);
 }

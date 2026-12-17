@@ -644,6 +644,9 @@ pub fn keyboard_cap_faces(kb: &Keyboard, canvas: Canvas) -> Vec<Vec<[UndoFace; 2
 }
 
 fn legend(button: UndoFace, word: &str, button_first: bool) -> UndoFace {
+    if cfg!(feature = "geist") {
+        return crate::quick_menu::with_hint(button, word, None, button_first);
+    }
     let word = word_ink(word, footer_ink(false));
     let w = button.w + CAP_GAP + word.w + HINT_EDGE;
     let h = button.h;
@@ -836,14 +839,16 @@ pub fn draw_keyboard(
 pub fn draw_keyboard_legends(canvas: Canvas, faces: &KeyboardTex, out: &mut Vec<Draw>) {
     let y = canvas.h - MOUTH_H;
     let [(cancel, cw, _), (done, dw, _)] = faces.legends;
-    for (tex, w, x) in [
-        (cancel, cw, 0.0),
-        (
-            done,
-            dw,
+    let mid = (canvas.w / 2.0).round();
+    let (left, right) = match cfg!(feature = "geist") {
+        // Hints meet in the middle of the status bar.
+        true => (mid - 7.0 - cw.saturating_sub(HINT_EDGE) as f32, mid + 7.0),
+        false => (
+            0.0,
             (canvas.w - dw.saturating_sub(HINT_EDGE) as f32).round(),
         ),
-    ] {
+    };
+    for (tex, w, x) in [(cancel, cw, left), (done, dw, right)] {
         out.push(Draw::Tex {
             x,
             y,

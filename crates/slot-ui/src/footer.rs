@@ -3,10 +3,19 @@ use slot_gfx::{Canvas, Draw, TexId, OUT_H};
 use crate::battery::{draw_gauge, Gauge, GAUGE_H};
 use crate::hud::{HUD_INK, PLATE_H};
 use crate::plate::HINT_H;
+#[cfg(not(feature = "geist"))]
 use crate::slot_chrome::MOUTH_H;
 
+#[cfg(not(feature = "geist"))]
 pub const FOOTER_Y: f32 = OUT_H as f32 - MOUTH_H + (MOUTH_H - HINT_H as f32) / 2.0;
+#[cfg(not(feature = "geist"))]
 const FOOTER_MARGIN: f32 = 24.0;
+/// In the Geist look the battery and the clock sit in the status bar.
+#[cfg(feature = "geist")]
+pub const FOOTER_Y: f32 =
+    OUT_H as f32 - crate::slot_chrome::BAR_H + (crate::slot_chrome::BAR_H - HINT_H as f32) / 2.0;
+#[cfg(feature = "geist")]
+const FOOTER_MARGIN: f32 = 16.0;
 
 pub fn footer_y(canvas: Canvas) -> f32 {
     FOOTER_Y + canvas.h - OUT_H as f32
@@ -106,6 +115,10 @@ pub fn draw_corners(
     clock: Printed,
     out: &mut Vec<Draw>,
 ) {
+    if cfg!(feature = "geist") {
+        // One place for the battery and the clock on every screen: the status bar.
+        return draw_footer(canvas, gauge, bolt, clock, HUD_INK, out);
+    }
     let y = (PLATE_H - GAUGE_H) / 2.0;
     draw_gauge(CORNER_MARGIN, y, gauge, bolt, HUD_INK, out);
     let x = canvas.w - CORNER_MARGIN - clock.w as f32;

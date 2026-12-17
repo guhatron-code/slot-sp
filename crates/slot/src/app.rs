@@ -206,6 +206,8 @@ const WRITE_SPAN: f32 = 0.80;
 pub const LINK_SCRIM: [f32; 4] = [0.0, 0.0, 0.0, 0.5];
 const LINK_LEGEND_GAP: f32 = 40.0;
 const LINK_LEGEND_EDGE: f32 = 0.0;
+/// Between two hints in the status bar.
+const HINT_SPACE: f32 = 14.0;
 
 fn link_keys_w(faces: &[(TexId, u32)]) -> f32 {
     faces
@@ -8549,7 +8551,7 @@ impl App {
 
     fn draw_ds_power_bottom(&self, out: &mut Vec<Draw>) {
         self.draw_background(out);
-        draw_empty_slot(self.canvas(), self.slot_faces, out);
+        self.draw_foot(out);
         self.draw_status_footer(out);
         if self.screen > 0.0 && self.panel_lit() {
             out.push(Draw::Game);
@@ -8614,7 +8616,7 @@ impl App {
                 self.draw_moving_cart(stem, face, [rest + (w - w2) / 2.0, at - h2, w2, h2], out);
             }
         }
-        draw_empty_slot(canvas, self.slot_faces, out);
+        self.draw_foot(out);
         self.draw_status_footer(out);
     }
 
@@ -8654,6 +8656,18 @@ impl App {
                     1.0,
                 ];
                 out.push(Draw::Rect { x, y, w, h, colour });
+            }
+        }
+    }
+
+    /// The foot of a screen with no cart in play. In the Geist look that is the status bar, so the
+    /// battery, Wi-Fi and the clock go on it here and every such screen shows them.
+    fn draw_foot(&self, out: &mut Vec<Draw>) {
+        draw_empty_slot(self.canvas(), self.slot_faces, out);
+        if cfg!(feature = "geist") {
+            self.draw_status_footer(out);
+            if self.wifi_up() {
+                slot_ui::draw_wifi_icon(self.canvas(), self.gauge(), self.wifi_face(), out);
             }
         }
     }
@@ -8954,7 +8968,7 @@ impl App {
                             dim,
                             out,
                         );
-                        draw_empty_slot(self.canvas(), self.slot_faces, out);
+                        self.draw_foot(out);
                     }
                     _ => {
                         if self.edit.is_some() {
@@ -8962,7 +8976,7 @@ impl App {
                         } else if self.draw_leaving(out) || self.draw_pressing(out) {
                         } else if let Some(part) = self.ds_parted() {
                             self.shelf().draw_row_parted(self.canvas(), None, part, out);
-                            draw_empty_slot(self.canvas(), self.slot_faces, out);
+                            self.draw_foot(out);
                         } else if !self.draw_unwrap(out) {
                             self.shelf().draw(
                                 self.canvas(),
@@ -9241,11 +9255,11 @@ impl App {
                 Some(*row)
             }
             Phase::QuickMenu { row } => {
-                draw_empty_slot(self.canvas(), self.slot_faces, out);
+                self.draw_foot(out);
                 Some(*row)
             }
             Phase::About => {
-                draw_empty_slot(self.canvas(), self.slot_faces, out);
+                self.draw_foot(out);
                 self.draw_about_legend(out);
                 return;
             }
@@ -9412,9 +9426,15 @@ impl App {
     ) {
         let seen = |w: u32| w.saturating_sub(HINT_EDGE) as f32;
         let room = self.canvas().w - 2.0 * LINK_LEGEND_EDGE;
-        let gap =
-            (room - legends.iter().map(|l| seen(l.1)).sum::<f32>()) / (legends.len() - 1) as f32;
-        let mut x = LINK_LEGEND_EDGE;
+        let set: f32 = legends.iter().map(|l| seen(l.1)).sum();
+        let (gap, mut x) = match cfg!(feature = "geist") {
+            // Hints sit together in the middle of the status bar.
+            true => {
+                let all = set + HINT_SPACE * legends.len().saturating_sub(1) as f32;
+                (HINT_SPACE, ((self.canvas().w - all) / 2.0).round())
+            }
+            false => ((room - set) / (legends.len() - 1) as f32, LINK_LEGEND_EDGE),
+        };
         for (&(tex, w), &alpha) in legends.iter().zip(alphas) {
             out.push(Draw::Tex {
                 x: x.round(),
@@ -9706,7 +9726,7 @@ impl App {
             [x + w / 2.0, rect[1] + h / 2.0],
             crate::editing::hold_jiggle(t),
         );
-        draw_empty_slot(canvas, self.slot_faces, out);
+        self.draw_foot(out);
         true
     }
 
@@ -10674,7 +10694,15 @@ impl App {
 
     fn draw_side_legend(&self, face: (TexId, u32), right: bool, y: f32, out: &mut Vec<Draw>) {
         let seen = face.1.saturating_sub(HINT_EDGE) as f32;
-        let x = if right {
+        let x = if cfg!(feature = "geist") {
+            // Hints meet in the middle of the status bar.
+            let mid = (self.canvas().w / 2.0).round();
+            if right {
+                mid + HINT_SPACE / 2.0
+            } else {
+                mid - HINT_SPACE / 2.0 - seen
+            }
+        } else if right {
             (self.canvas().w - LINK_LEGEND_EDGE - seen).round()
         } else {
             LINK_LEGEND_EDGE
@@ -12262,7 +12290,7 @@ impl App {
                 .draw_row(canvas, Some(&studio.cart.stem), 0.0, 0.0, 1.0, out);
             self.draw_studio_ground((e - 1.0) * self.canvas().h, out);
             self.draw_studio_cart(out);
-            return draw_empty_slot(canvas, self.slot_faces, out);
+            return self.draw_foot(out);
         }
         self.draw_studio_ground(0.0, out);
         let shown = view(studio, canvas.w);
@@ -12317,7 +12345,7 @@ impl App {
         if shown.closed_bar {
             slot_ui::draw_plugged_slot(canvas, self.plugged_face, 1.0, out);
         } else {
-            draw_empty_slot(canvas, self.slot_faces, out);
+            self.draw_foot(out);
         }
         if let (Some(scene), Some(tex)) = (&self.studio_scene, &self.studio_tex) {
             self.draw_apply_cart(scene, tex, true, out);
@@ -13541,7 +13569,7 @@ impl App {
             }
             None => return,
         };
-        draw_empty_slot(canvas, self.slot_faces, out);
+        self.draw_foot(out);
         if let Some(legends) = self.fetch_legends {
             let legends = legends[usize::from(self.light())];
             self.draw_side_legend(legends[legend], false, self.legend_y(), out);
@@ -14484,7 +14512,7 @@ impl App {
             canvas,
             out,
         );
-        draw_empty_slot(canvas, self.slot_faces, out);
+        self.draw_foot(out);
         true
     }
 
@@ -14648,7 +14676,7 @@ impl App {
             canvas: self.canvas(),
         }
         .draw(out);
-        draw_empty_slot(self.canvas(), self.slot_faces, out);
+        self.draw_foot(out);
         let Some(net) = self.net_legends.as_ref() else {
             return;
         };
@@ -14972,7 +15000,7 @@ impl App {
             if kb.help() {
                 return;
             }
-            draw_empty_slot(self.canvas(), self.slot_faces, out);
+            self.draw_foot(out);
             slot_ui::draw_keyboard_legends(self.canvas(), tex, out);
             return;
         }
@@ -14986,7 +15014,7 @@ impl App {
             canvas: self.canvas(),
         }
         .draw(out);
-        draw_empty_slot(self.canvas(), self.slot_faces, out);
+        self.draw_foot(out);
         let Some(faces) = &self.quick_menu_faces else {
             return;
         };

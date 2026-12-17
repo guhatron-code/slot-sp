@@ -597,6 +597,8 @@ fn the_travel_eases_out_into_the_seat() {
     }
 }
 
+// Stock slot's footer; the Geist look has one status bar instead.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn nothing_is_ever_ruled_across_the_cart() {
     for (_, c) in both() {

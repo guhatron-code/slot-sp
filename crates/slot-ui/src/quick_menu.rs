@@ -1282,9 +1282,38 @@ impl QuickValue {
     }
 }
 
+#[cfg(not(feature = "geist"))]
 pub const QUICK_PITCH: f32 = 52.0;
+#[cfg(not(feature = "geist"))]
 pub const QUICK_EDGE: f32 = 32.0;
+#[cfg(not(feature = "geist"))]
 pub const QUICK_LABEL_X: f32 = 53.0;
+#[cfg(feature = "geist")]
+pub const QUICK_PITCH: f32 = 38.0;
+#[cfg(feature = "geist")]
+pub const QUICK_EDGE: f32 = 28.0;
+#[cfg(feature = "geist")]
+pub const QUICK_LABEL_X: f32 = 28.0;
+/// The box behind the row in hand in the Geist look: its ink, and how far it reaches past the type.
+pub(crate) const ROW_LIT: [u8; 3] = [0x2a, 0x2b, 0x34];
+pub(crate) const ROW_BLEED: f32 = 4.0;
+pub(crate) const ROW_INSET: f32 = 16.0;
+
+/// The box behind the row in hand, for a row whose type sits at `y`.
+pub(crate) fn row_box(canvas: Canvas, y: f32) -> Draw {
+    Draw::Rect {
+        x: ROW_INSET,
+        y: (y - ROW_BLEED).round(),
+        w: canvas.w - 2.0 * ROW_INSET,
+        h: MENU_H as f32 + 2.0 * ROW_BLEED,
+        colour: [
+            f32::from(ROW_LIT[0]) / 255.0,
+            f32::from(ROW_LIT[1]) / 255.0,
+            f32::from(ROW_LIT[2]) / 255.0,
+            1.0,
+        ],
+    }
+}
 pub const QUICK_VALUE_GAP: f32 = 24.0;
 pub(crate) const VALUE_MIN_SCALE: f32 = 0.6;
 pub(crate) const POINTER_GAP: f32 = 17.0;
@@ -1300,6 +1329,10 @@ const GROUND_SCRIM: f32 = 0.65;
 #[cfg(feature = "geist")]
 const GROUND_SCRIM: f32 = 0.82;
 const GAME_SCRIM: f32 = 0.8;
+/// The ground every screen but the cart shelf stands on in the Geist look.
+pub const PLAIN_GROUND: [u8; 3] = [0x0d, 0x0f, 0x16];
+/// Between a button's name and what it does, in a hint.
+const KEY_GAP: u32 = 4;
 pub(crate) const TYPE_DROP: f32 = 4.0;
 pub(crate) const LEGEND_Y: f32 = 427.0;
 #[cfg(not(feature = "geist"))]
@@ -1344,6 +1377,14 @@ pub fn quick_pointer_face() -> UndoFace {
     let tip = POINTER.len() / 2 * s + s / 2;
     let top = (centre - tip as f32).round() as usize;
     let mut rgba = vec![0u8; w * h * 4];
+    if cfg!(feature = "geist") {
+        // The row in hand has a box behind it instead of an arrow beside it.
+        return UndoFace {
+            rgba,
+            w: w as u32,
+            h: h as u32,
+        };
+    }
     for (y, row) in POINTER.iter().enumerate() {
         for (x, _) in row.chars().enumerate().filter(|(_, ch)| *ch != '.') {
             for py in top + y * s..top + (y + 1) * s {
@@ -1662,7 +1703,30 @@ pub fn prompt_legends(ink: [u8; 3], no: &str, yes: &str) -> [UndoFace; 2] {
 }
 
 /// `hint_on_right` puts the word after the button, for a legend parked on the left of the footer.
-fn with_hint(button: UndoFace, label: &str, ink: Option<[u8; 3]>, hint_on_right: bool) -> UndoFace {
+pub(crate) fn with_hint(
+    button: UndoFace,
+    label: &str,
+    ink: Option<[u8; 3]>,
+    hint_on_right: bool,
+) -> UndoFace {
+    if cfg!(feature = "geist") {
+        // A hint in the status bar: the button's name, then what it does in quieter ink.
+        let word = word_ink(label, DIM_INK);
+        let w = button.w + KEY_GAP + word.w + HINT_EDGE;
+        let h = button.h;
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        blit(&mut rgba, w, &button.rgba, button.w, button.h, 0, 0);
+        blit(
+            &mut rgba,
+            w,
+            &word.rgba,
+            word.w,
+            word.h,
+            button.w + KEY_GAP,
+            BAR_TEXT_Y.min(h.saturating_sub(word.h)),
+        );
+        return UndoFace { rgba, w, h };
+    }
     let word = match ink {
         Some(ink) => word_ink(label, ink),
         None => word_face(label),
@@ -1680,7 +1744,41 @@ fn with_hint(button: UndoFace, label: &str, ink: Option<[u8; 3]>, hint_on_right:
     UndoFace { rgba, w, h }
 }
 
+/// Where a hint's type sits in a face as tall as the old footer: level with the status bar's middle.
+const BAR_TEXT_Y: u32 =
+    MOUTH_H as u32 - (crate::slot_chrome::BAR_H as u32 + crate::plate::HINT_H) / 2;
+
+/// A button as the Geist look shows it: its name in type, placed for the status bar.
+fn key_face(name: &str) -> UndoFace {
+    let word = word_ink(name, MENU_INK);
+    let (w, h) = (word.w, MOUTH_H as u32);
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    blit(&mut rgba, w, &word.rgba, word.w, word.h, 0, BAR_TEXT_Y);
+    UndoFace { rgba, w, h }
+}
+
+fn key_name(which: ButtonLegend, paired: bool) -> &'static str {
+    match which {
+        ButtonLegend::A => "A",
+        ButtonLegend::B => "B",
+        ButtonLegend::X => "X",
+        ButtonLegend::Y => "Y",
+        ButtonLegend::Left => "Left",
+        ButtonLegend::Right => "Right",
+        ButtonLegend::Select => "Select",
+        ButtonLegend::Start => "Start",
+        ButtonLegend::Menu => "Menu",
+        ButtonLegend::L1 if paired => "L",
+        ButtonLegend::R1 if paired => "R",
+        ButtonLegend::L1 => "L1",
+        ButtonLegend::R1 => "R1",
+    }
+}
+
 pub(crate) fn button_face(which: ButtonLegend) -> UndoFace {
+    if cfg!(feature = "geist") {
+        return key_face(key_name(which, false));
+    }
     let (rgba, w, h) = button_legend(which);
     UndoFace {
         rgba: rgba.to_vec(),
@@ -1692,6 +1790,9 @@ pub(crate) fn button_face(which: ButtonLegend) -> UndoFace {
 const ARROW_EDGE: u32 = 480;
 
 pub(crate) fn up_down_pair() -> UndoFace {
+    if cfg!(feature = "geist") {
+        return key_face("Up Down");
+    }
     let (left, lw, lh) = button_legend(ButtonLegend::Left);
     let (right, rw, rh) = button_legend(ButtonLegend::Right);
     join(
@@ -1751,6 +1852,10 @@ fn arrow_turned(px: &[u8], w: u32, h: u32) -> Vec<u8> {
 }
 
 pub(crate) fn button_pair(left: ButtonLegend, right: ButtonLegend) -> UndoFace {
+    if cfg!(feature = "geist") {
+        let both = format!("{} {}", key_name(left, true), key_name(right, true));
+        return key_face(&both);
+    }
     let (a, aw, ah) = button_legend(left);
     let (b, bw, bh) = button_legend(right);
     join((a, aw, ah), (b, bw, bh))
@@ -1880,6 +1985,9 @@ impl QuickMenu<'_> {
             let y = quick_row_top_at(self.canvas, row, self.row, self.hidden) + TYPE_DROP;
             let lit = row == self.row;
             let mut label_end = QUICK_LABEL_X;
+            if lit && cfg!(feature = "geist") {
+                out.push(row_box(self.canvas, y));
+            }
             if let Some(&(tex, w, h)) = self.label_faces(faces, row).map(|l| &l[lit as usize]) {
                 // The Geist look sets every page from one left edge, so no page is narrower than another.
                 let x = match row.centred() && !cfg!(feature = "geist") {
@@ -1888,7 +1996,7 @@ impl QuickMenu<'_> {
                 };
                 label_end = x + w as f32 - pad;
                 push(out, tex, x, y, w, h);
-                if lit {
+                if lit && !cfg!(feature = "geist") {
                     let (tex, pw, ph) = faces.pointer;
                     let px = x + pad - POINTER_GAP - pw as f32;
                     push(out, tex, px, y - POINTER_BLEED as f32, pw, ph);
@@ -1973,6 +2081,23 @@ pub struct MenuGround {
 
 pub fn draw_menu_ground(canvas: Canvas, ground: Option<MenuGround>, out: &mut Vec<Draw>) {
     let (w, h) = (canvas.w, canvas.h);
+    if cfg!(feature = "geist") {
+        // Menus stand on the plain ground, with no wallpaper behind them.
+        let _ = ground;
+        out.push(Draw::Rect {
+            x: 0.0,
+            y: 0.0,
+            w,
+            h,
+            colour: [
+                f32::from(PLAIN_GROUND[0]) / 255.0,
+                f32::from(PLAIN_GROUND[1]) / 255.0,
+                f32::from(PLAIN_GROUND[2]) / 255.0,
+                1.0,
+            ],
+        });
+        return;
+    }
     match ground {
         Some(ground) => {
             out.push(Draw::Part {
@@ -2011,7 +2136,10 @@ pub fn draw_menu_ground(canvas: Canvas, ground: Option<MenuGround>, out: &mut Ve
     }
 }
 
+#[cfg(not(feature = "geist"))]
 pub const QUICK_VISIBLE: usize = 6;
+#[cfg(feature = "geist")]
+pub const QUICK_VISIBLE: usize = 9;
 
 const PANEL_VISIBLE: usize = 3;
 
