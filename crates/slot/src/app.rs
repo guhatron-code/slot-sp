@@ -906,6 +906,9 @@ pub struct App {
     /// What is moving in the list view and on Home.
     #[cfg(feature = "home")]
     motion: crate::motion::Motion,
+    /// The rows a settings menu last drew, kept for the page that follows to slide over.
+    #[cfg(feature = "home")]
+    menu_rows: std::cell::RefCell<Vec<Draw>>,
     #[cfg(all(feature = "home", feature = "music"))]
     music_menu: music_menu::MusicMenu,
     /// Each console's synopses, read the first time its list is shown.
@@ -1550,6 +1553,8 @@ impl App {
             list_strip_faces: [None; 3],
             #[cfg(feature = "home")]
             motion: crate::motion::Motion::default(),
+            #[cfg(feature = "home")]
+            menu_rows: std::cell::RefCell::new(Vec::new()),
             #[cfg(all(feature = "home", feature = "music"))]
             music_menu: music_menu::MusicMenu::default(),
             #[cfg(feature = "home")]
@@ -9419,6 +9424,12 @@ impl App {
     }
 
     fn draw_app(&self, below: bool, out: &mut Vec<Draw>) {
+        self.draw_app_scene(below, out);
+        #[cfg(feature = "home")]
+        self.draw_menu_leaving(out);
+    }
+
+    fn draw_app_scene(&self, below: bool, out: &mut Vec<Draw>) {
         #[cfg(feature = "home")]
         if self.home_shown() {
             return self.draw_home(out);
@@ -9510,7 +9521,7 @@ impl App {
             }
             Phase::QuickMenu { .. } if self.keyboard.is_some() => self.draw_networks(out),
             Phase::QuickMenu { row } => {
-                QuickMenu {
+                let menu = QuickMenu {
                     row: *row,
                     hidden: &self.hidden_rows(),
                     bound: Some(&self.bound_faces()),
@@ -9540,8 +9551,11 @@ impl App {
                     over_game: false,
                     footer_top: self.canvas().h,
                     canvas: self.canvas(),
-                }
-                .draw(out);
+                };
+                #[cfg(feature = "home")]
+                self.draw_menu_moving(out, |out, hand| menu.draw_with(out, hand));
+                #[cfg(not(feature = "home"))]
+                menu.draw(out);
                 if !self.two_panels {
                     slot_ui::draw_corners(
                         self.canvas(),
@@ -9774,7 +9788,7 @@ impl App {
         ) {
             let hidden = self.in_game_hidden();
             let bound = self.bound_faces();
-            QuickMenu {
+            let menu = QuickMenu {
                 row,
                 bound: Some(&bound),
                 description: self.description(row),
@@ -9809,8 +9823,11 @@ impl App {
                         false => MOUTH_H,
                     },
                 canvas: self.canvas(),
-            }
-            .draw(out);
+            };
+            #[cfg(feature = "home")]
+            self.draw_menu_moving(out, |out, hand| menu.draw_with(out, hand));
+            #[cfg(not(feature = "home"))]
+            menu.draw(out);
             if row.page() != QuickRow::PLAY_SCREEN && !self.two_panels {
                 slot_ui::draw_corners(
                     self.canvas(),
@@ -15785,7 +15802,7 @@ impl App {
             slot_ui::draw_keyboard_legends(self.canvas(), tex, out);
             return;
         }
-        slot_ui::NetworkList {
+        let list = slot_ui::NetworkList {
             lines: &self.net_lines,
             icons: self.net_icons,
             selected: self.network_screen().map_or(0, |s| s.selected),
@@ -15793,8 +15810,11 @@ impl App {
             pointer: self.quick_menu_faces.as_ref().map(|f| f.pointer),
             ground: self.menu_ground(),
             canvas: self.canvas(),
-        }
-        .draw(out);
+        };
+        #[cfg(feature = "home")]
+        self.draw_menu_moving(out, |out, hand| list.draw_with(out, hand));
+        #[cfg(not(feature = "home"))]
+        list.draw(out);
         self.draw_foot(out);
         let Some(faces) = &self.quick_menu_faces else {
             return;

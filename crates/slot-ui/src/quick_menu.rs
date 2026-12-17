@@ -1,6 +1,7 @@
 use crate::bitmaps::{button_legend, ButtonLegend};
 use crate::draw::{Canvas, Draw, TexId, OUT_H, OUT_W};
 use crate::icon::{Icon, WARNING_INK};
+use crate::menu_hand::Hand;
 use crate::plate::{blit, word_face, word_ink, UndoFace, CAP_GAP, HINT_EDGE};
 use crate::power_menu::{MENU_H, MENU_INK, MENU_PAD, MENU_PX};
 use crate::slot_chrome::{opening, MOUTH_H};
@@ -1469,20 +1470,19 @@ pub(crate) const ROW_LIT: [u8; 3] = [0x2a, 0x2b, 0x34];
 pub(crate) const ROW_BLEED: f32 = 4.0;
 pub(crate) const ROW_INSET: f32 = 16.0;
 
-/// The box behind the row in hand, for a row whose type sits at `y`.
-pub(crate) fn row_box(canvas: Canvas, y: f32) -> Draw {
-    Draw::Rect {
-        x: ROW_INSET,
-        y: (y - ROW_BLEED).round(),
-        w: canvas.w - 2.0 * ROW_INSET,
-        h: MENU_H as f32 + 2.0 * ROW_BLEED,
-        colour: [
-            f32::from(ROW_LIT[0]) / 255.0,
-            f32::from(ROW_LIT[1]) / 255.0,
-            f32::from(ROW_LIT[2]) / 255.0,
-            1.0,
-        ],
-    }
+/// The box behind the row in hand, for a row whose type sits at `y`, with its corners smoothed.
+pub(crate) fn row_box(canvas: Canvas, y: f32, out: &mut Vec<Draw>) {
+    crate::menu_hand::rounded_box(
+        out,
+        (
+            ROW_INSET,
+            (y - ROW_BLEED).round(),
+            canvas.w - 2.0 * ROW_INSET,
+            MENU_H as f32 + 2.0 * ROW_BLEED,
+        ),
+        crate::menu_hand::BOX_RADIUS,
+        ROW_LIT,
+    );
 }
 pub const QUICK_VALUE_GAP: f32 = 24.0;
 pub(crate) const VALUE_MIN_SCALE: f32 = 0.6;
@@ -1503,7 +1503,7 @@ const GAME_SCRIM: f32 = 0.8;
 pub const PLAIN_GROUND: [u8; 3] = [0x0d, 0x0f, 0x16];
 /// Between a button's name and what it does, in a hint.
 const KEY_GAP: u32 = 4;
-pub(crate) const TYPE_DROP: f32 = 4.0;
+pub const TYPE_DROP: f32 = 4.0;
 pub(crate) const LEGEND_Y: f32 = 427.0;
 #[cfg(not(feature = "geist"))]
 pub(crate) const DIM_INK: [u8; 3] = [0x9a, 0x9a, 0xa4];
@@ -2148,6 +2148,12 @@ impl QuickMenu<'_> {
     }
 
     pub fn draw(&self, out: &mut Vec<Draw>) {
+        self.draw_with(out, Hand::STILL);
+    }
+
+    /// Draws the menu with the row in hand and the rows where `hand` puts them, and says where in `out`
+    /// the rows begin, after the ground.
+    pub fn draw_with(&self, out: &mut Vec<Draw>, hand: Hand) -> usize {
         match (self.over_game, self.row.page() == QuickRow::PLAY_SCREEN) {
             (false, _) => draw_menu_ground(self.canvas, self.ground, out),
             (true, panel) => {
@@ -2165,8 +2171,9 @@ impl QuickMenu<'_> {
                 });
             }
         }
+        let first = out.len();
         let Some(faces) = self.faces else {
-            return;
+            return first;
         };
         let (right, pad) = (self.canvas.w - QUICK_EDGE, MENU_PAD as f32);
         let main_w = self
@@ -2179,12 +2186,18 @@ impl QuickMenu<'_> {
             .unwrap_or(0);
         let shown = self.row.shown(self.hidden);
         let (start, len) = quick_window(self.canvas, self.row, self.hidden);
-        for row in shown.into_iter().skip(start).take(len) {
-            let y = quick_row_top_at(self.canvas, row, self.row, self.hidden) + TYPE_DROP;
+        // While the rows slide by a row, the one coming in and the one going out are drawn too.
+        let (from, to) = match hand.off != 0.0 {
+            true => (start.saturating_sub(1), start + len + 1),
+            false => (start, start + len),
+        };
+        for row in shown.iter().copied().skip(from).take(to - from) {
+            let at = quick_row_top_at(self.canvas, row, self.row, self.hidden) + TYPE_DROP;
+            let y = at + hand.off;
             let lit = row == self.row;
             let mut label_end = QUICK_LABEL_X;
             if lit && cfg!(feature = "geist") {
-                out.push(row_box(self.canvas, y));
+                row_box(self.canvas, hand.box_y.unwrap_or(at), out);
             }
             if let Some(&(tex, w, h)) = self.label_faces(faces, row).map(|l| &l[lit as usize]) {
                 // The Geist look sets every page from one left edge, so no page is narrower than another.
@@ -2246,6 +2259,11 @@ impl QuickMenu<'_> {
                 alpha: 1.0,
             });
         }
+        if let (true, Some(top)) = (hand.off != 0.0, shown.get(start)) {
+            let top = quick_row_top_at(self.canvas, *top, self.row, self.hidden);
+            let band = (0.0, top, self.canvas.w, QUICK_PITCH * len as f32);
+            crate::menu_hand::clip_from(out, first, band);
+        }
         if let Some(bar) = quick_scroll(self.canvas, self.row, self.hidden) {
             let x = self.canvas.w - SCROLL_INSET - SCROLL_W;
             let ink = DIM_INK.map(|c| f32::from(c) / 255.0);
@@ -2269,6 +2287,7 @@ impl QuickMenu<'_> {
             let y = self.canvas.h - MOUTH_H - h as f32 - DESCRIPTION_GAP;
             push(out, tex, self.canvas.centred(w as f32), y, w, h);
         }
+        first
     }
 }
 

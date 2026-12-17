@@ -3,6 +3,7 @@ use std::sync::OnceLock;
 use crate::draw::{Canvas, Draw, TexId};
 use crate::hud::HUD_INK;
 use crate::icon::symbols_font;
+use crate::menu_hand::Hand;
 use crate::plate::UndoFace;
 use crate::power_menu::{MENU_H, MENU_INK, MENU_PAD};
 use crate::quick_menu::{
@@ -184,13 +185,25 @@ fn push(out: &mut Vec<Draw>, (tex, w, h): NetFace, x: f32, y: f32) {
 
 impl NetworkList<'_> {
     pub fn draw(&self, out: &mut Vec<Draw>) {
+        self.draw_with(out, Hand::STILL);
+    }
+
+    /// Draws the list with the row in hand and the rows where `hand` puts them, and says where in `out` the
+    /// rows begin, after the ground.
+    pub fn draw_with(&self, out: &mut Vec<Draw>, hand: Hand) -> usize {
         draw_menu_ground(self.canvas, self.ground, out);
+        let first = out.len();
         let pad = MENU_PAD as f32;
         let right = self.canvas.w - QUICK_EDGE;
         let count = self.lines.len() + self.message.is_some() as usize;
         let (start, len) = net_window(self.canvas, count, self.selected);
-        for at in start..start + len {
-            let top = net_row_top(self.canvas, count, self.selected, at);
+        // While the rows slide by a row, the one coming in and the one going out are drawn too.
+        let (from, to) = match hand.off != 0.0 {
+            true => (start.saturating_sub(1), (start + len + 1).min(count)),
+            false => (start, start + len),
+        };
+        for at in from..to {
+            let top = net_row_top(self.canvas, count, self.selected, at) + hand.off;
             let Some(line) = self.lines.get(at) else {
                 if let Some(message) = self.message {
                     let y = top + TYPE_DROP + (MENU_H as f32 - message.2 as f32) / 2.0;
@@ -202,7 +215,8 @@ impl NetworkList<'_> {
             let y = top + TYPE_DROP;
             let mut end = right;
             if lit && cfg!(feature = "geist") {
-                out.push(crate::quick_menu::row_box(self.canvas, y));
+                let at = hand.box_y.unwrap_or(y);
+                crate::quick_menu::row_box(self.canvas, at, out);
             }
             if let (Some(bars), Some(icons)) = (line.bars, self.icons) {
                 let [x, gy, _, _] = bars_rect(self.canvas, top);
@@ -258,6 +272,11 @@ impl NetworkList<'_> {
                 }
             }
         }
+        if hand.off != 0.0 {
+            let top = net_row_top(self.canvas, count, self.selected, start);
+            let band = (0.0, top, self.canvas.w, QUICK_PITCH * len as f32);
+            crate::menu_hand::clip_from(out, first, band);
+        }
         if len < count {
             let x = self.canvas.w - SCROLL_INSET - SCROLL_W;
             let y = net_row_top(self.canvas, count, self.selected, start);
@@ -281,6 +300,7 @@ impl NetworkList<'_> {
                 colour: [lit[0], lit[1], lit[2], 1.0],
             });
         }
+        first
     }
 }
 

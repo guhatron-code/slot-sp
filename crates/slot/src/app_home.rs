@@ -9,7 +9,9 @@ use slot_ui::TexId;
 
 use super::{App, Phase};
 use crate::home::{self, Dir, Game, HomeData, Save, Tile};
-use crate::motion::{self, Glide, Motion, Ring};
+use crate::motion::{self, Glide, MenuAt, MenuSpot, Motion, Ring};
+use slot_ui::menu_hand::{self, Hand};
+use slot_ui::{QuickRow, QUICK_PITCH, TYPE_DROP};
 
 /// How many recent games are looked through for the latest saves.
 const SAVE_SEARCH: usize = 8;
@@ -619,6 +621,7 @@ impl App {
     pub(super) fn home_tick(&mut self, dt: f32) {
         let now = self.now();
         self.motion.frame(now);
+        self.menu_tick(now);
         match &self.phase {
             Phase::Playing { cart } => {
                 if self.in_game_menu.is_none() && !self.game_menu_open() {
@@ -644,5 +647,149 @@ impl App {
         {
             self.redraw_home();
         }
+    }
+}
+
+/// How many menus down a row's page is.
+fn depth_of(row: QuickRow, in_game: bool) -> i32 {
+    let (mut depth, mut row) = (0, row);
+    while let Some(up) = if in_game {
+        row.parent_in_game()
+    } else {
+        row.parent()
+    } {
+        depth += 1;
+        row = up;
+    }
+    depth
+}
+
+impl App {
+    /// Which page of the settings menus is on screen, and where the row in hand is on it.
+    fn menu_view(&self) -> (MenuAt, Option<MenuSpot>) {
+        let canvas = self.canvas();
+        let quick = |row: QuickRow, hidden: &[QuickRow], in_game: bool| {
+            let (start, _) = slot_ui::quick_window(canvas, row, hidden);
+            let spot = MenuSpot {
+                box_y: slot_ui::quick_row_top(canvas, row, hidden) + TYPE_DROP,
+                start,
+                pitch: QUICK_PITCH,
+            };
+            let at = MenuAt::Page {
+                key: ((row.page()[0].index() as u64) << 1) | in_game as u64,
+                depth: depth_of(row, in_game),
+            };
+            (at, Some(spot))
+        };
+        match &self.phase {
+            Phase::QuickMenu { .. } | Phase::Shelf if self.keyboard.is_some() => {
+                (MenuAt::Other, None)
+            }
+            Phase::QuickMenu { row } => quick(*row, &self.hidden_rows(), false),
+            Phase::Playing { .. } => match self.in_game_menu_shown() {
+                Some(row) if self.screen >= 1.0 => quick(row, &self.in_game_hidden(), true),
+                _ => (MenuAt::Scene, None),
+            },
+            Phase::Networks { .. } | Phase::NetworkScan { .. } | Phase::NetworkPage { .. } => {
+                let Some(screen) = self.network_screen() else {
+                    return (MenuAt::Other, None);
+                };
+                let page = matches!(self.phase, Phase::NetworkPage { .. }) as i32;
+                let count = screen.lines.len() + screen.message.is_some() as usize;
+                let (start, _) = slot_ui::net_window(canvas, count, screen.selected);
+                let spot = MenuSpot {
+                    box_y: slot_ui::net_row_top(canvas, count, screen.selected, screen.selected)
+                        + TYPE_DROP,
+                    start,
+                    pitch: QUICK_PITCH,
+                };
+                let at = MenuAt::Page {
+                    key: (1 << 40) | page as u64,
+                    depth: depth_of(QuickRow::Networks, false) + 1 + page,
+                };
+                (at, Some(spot))
+            }
+            Phase::Shelf | Phase::Inserting { .. } | Phase::Ejecting { .. } => {
+                (MenuAt::Scene, None)
+            }
+            _ => (MenuAt::Other, None),
+        }
+    }
+
+    /// Looks at where the settings menus are, once a frame, and starts what moves from where they were.
+    fn menu_tick(&mut self, now: slot_ui::Millis) {
+        if !Motion::on() {
+            return;
+        }
+        let (at, spot) = self.menu_view();
+        let w = self.canvas().w;
+        let kept = &self.menu_rows;
+        self.motion
+            .menu_seen(now, at, spot, w, || kept.borrow().clone());
+    }
+
+    /// Draws a settings menu with whatever moves in it. `draw` puts the menu in `out` with the row in hand
+    /// as it is told, and says where its rows begin. Once nothing moves the rows are drawn as they come.
+    pub(super) fn draw_menu_moving(
+        &self,
+        out: &mut Vec<Draw>,
+        draw: impl FnOnce(&mut Vec<Draw>, Hand) -> usize,
+    ) {
+        if !Motion::on() {
+            draw(out, Hand::STILL);
+            return;
+        }
+        let now = self.now();
+        let hand = match self.motion.menu_rows.filter(|g| !g.done(now)) {
+            Some(g) => {
+                let at = g.at(now);
+                Hand {
+                    box_y: Some(at[0].round()),
+                    off: at[1].round(),
+                }
+            }
+            None => Hand::STILL,
+        };
+        let first = draw(out, hand).min(out.len());
+        let rows = out.split_off(first);
+        self.menu_rows.borrow_mut().clone_from(&rows);
+        let canvas = self.canvas();
+        let screen = (0.0, 0.0, canvas.w, canvas.h);
+        if let Some(s) = self
+            .motion
+            .menu_slide
+            .as_ref()
+            .filter(|s| !s.glide.done(now))
+        {
+            let x = s.glide.at(now)[0].round();
+            menu_hand::lay(out, &s.old, (x - s.dir * canvas.w, 0.0), 1.0, screen);
+            menu_hand::lay(out, &rows, (x, 0.0), 1.0, screen);
+        } else if let Some(f) = self
+            .motion
+            .menu_fade
+            .as_ref()
+            .filter(|f| !f.glide.done(now))
+        {
+            menu_hand::lay(out, &rows, (0.0, 0.0), f.glide.at(now)[0], screen);
+        } else {
+            out.extend(rows);
+        }
+    }
+
+    /// Draws the rows of a menu that has just closed, fading out over what is behind it.
+    pub(super) fn draw_menu_leaving(&self, out: &mut Vec<Draw>) {
+        let now = self.now();
+        let Some((old, glide)) = self
+            .motion
+            .menu_fade
+            .as_ref()
+            .and_then(|f| f.old.as_ref().map(|old| (old, f.glide)))
+            .filter(|(_, g)| !g.done(now))
+        else {
+            return;
+        };
+        let canvas = self.canvas();
+        let screen = (0.0, 0.0, canvas.w, canvas.h);
+        menu_hand::lay(out, old, (0.0, 0.0), glide.at(now)[0], screen);
     }
 }

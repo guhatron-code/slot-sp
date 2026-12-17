@@ -27,6 +27,13 @@ fn tap(f: &mut Frontend, input: &mut Script, btn: Btn) {
 }
 
 fn picture(f: &mut Frontend, c: &mut Compositor, name: &str) -> Vec<u8> {
+    // A page or a fade that has just begun is still moving; the personal build's menus are looked at once
+    // they have come to rest.
+    if cfg!(feature = "geist") {
+        for _ in 0..6 {
+            f.app_mut().update(0.1);
+        }
+    }
     f.compose(c);
     let px = c.read_frame();
     if let Ok(dir) = std::env::var("SCRATCH_PNG_DIR") {

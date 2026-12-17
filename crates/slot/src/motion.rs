@@ -1,6 +1,10 @@
 //! Movement in the list view and on Home: the row in hand glides, a new console or menu level slides in,
 //! the details beside the list fade across, and Home's lit edge moves from tile to tile.
 //!
+//! The settings menus move too: the box round the row in hand glides, a page of rows slides in from the
+//! side it was opened from, and the menu's rows fade as it opens and closes. Those are drawn from the rows'
+//! own textures, laid at other places, with nothing made for the movement.
+//!
 //! Nothing here draws a page. Each page is still drawn once, in software, when what it shows changes; the
 //! frontend keeps the page before it in a second texture, and a change is shown by moving and fading those
 //! two pictures and a few plain boxes for a moment. Once a movement has run its course the page is drawn
@@ -17,6 +21,9 @@ pub const LEVEL_MS: Millis = 140;
 pub const DETAIL_MS: Millis = 120;
 pub const TILE_MS: Millis = 110;
 pub const HOME_MS: Millis = 150;
+/// A page of a settings menu making way for another, and a menu's rows fading as it opens or closes.
+pub const MENU_PAGE_MS: Millis = LEVEL_MS;
+pub const MENU_FADE_MS: Millis = 120;
 
 /// Fast at first and settling gently: how far along a movement is when `u` of its time has passed.
 pub fn ease_out(u: f32) -> f32 {
@@ -97,6 +104,41 @@ pub struct Ring {
     pub glide: Glide,
 }
 
+/// Where a settings menu is: not on screen, on a screen that is not one of the movable ones, or on a page.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum MenuAt {
+    /// The shelf, Home or the game: no menu.
+    Scene,
+    /// A screen of its own, such as the clock or the keyboard, which is changed to and from at once.
+    Other,
+    /// A page of rows. `key` tells pages apart and `depth` how far down the menus it is.
+    Page { key: u64, depth: i32 },
+}
+
+/// Where the row in hand is on a page: the top of its type, the first row of the window, and the rows' pitch.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct MenuSpot {
+    pub box_y: f32,
+    pub start: usize,
+    pub pitch: f32,
+}
+
+/// One page of a settings menu making way for another. The rows are what the old page last drew.
+#[derive(Clone, Debug)]
+pub struct MenuSlide {
+    pub dir: f32,
+    /// Where the new page's left edge is.
+    pub glide: Glide,
+    pub old: Vec<Draw>,
+}
+
+/// A menu's rows fading in as it opens, or the ones it had fading out as it closes.
+#[derive(Clone, Debug)]
+pub struct MenuFade {
+    pub glide: Glide,
+    pub old: Option<Vec<Draw>>,
+}
+
 /// What is moving now, and the textures it is drawn from.
 #[derive(Default)]
 pub struct Motion {
@@ -117,6 +159,12 @@ pub struct Motion {
     /// can take longer on the handheld than the movement lasts, so a movement is timed from the frame that
     /// first shows it and not from the press.
     pub fresh: u8,
+    /// Where the settings menus were when last looked at, and the movements of them.
+    pub menu_at: Option<(MenuAt, MenuSpot)>,
+    /// The fill's top and how far the rows sit below their place, going to the row in hand and to none.
+    pub menu_rows: Option<Glide>,
+    pub menu_slide: Option<MenuSlide>,
+    pub menu_fade: Option<MenuFade>,
 }
 
 impl Motion {
@@ -146,6 +194,15 @@ impl Motion {
                 }
                 if let Some(r) = &mut self.ring {
                     r.glide.start = now;
+                }
+                if let Some(g) = &mut self.menu_rows {
+                    g.start = now;
+                }
+                if let Some(s) = &mut self.menu_slide {
+                    s.glide.start = now;
+                }
+                if let Some(f) = &mut self.menu_fade {
+                    f.glide.start = now;
                 }
             }
         }
@@ -188,6 +245,115 @@ impl Motion {
         }
         if self.ring.is_some_and(|r| r.glide.done(now)) {
             self.ring = None;
+        }
+    }
+}
+
+impl Motion {
+    /// Lets go of the menu movements that have run their course.
+    pub fn settle_menu(&mut self, now: Millis) {
+        if self.menu_rows.is_some_and(|g| g.done(now)) {
+            self.menu_rows = None;
+        }
+        if self.menu_slide.as_ref().is_some_and(|s| s.glide.done(now)) {
+            self.menu_slide = None;
+        }
+        if self.menu_fade.as_ref().is_some_and(|f| f.glide.done(now)) {
+            self.menu_fade = None;
+        }
+    }
+
+    /// Says where the menus are now, with `old` the rows they last drew, and starts whatever moves from
+    /// where they were: the fill to another row, a page sliding in or out, the rows fading in or out. `w` is
+    /// the screen's width.
+    pub fn menu_seen(
+        &mut self,
+        now: Millis,
+        at: MenuAt,
+        spot: Option<MenuSpot>,
+        w: f32,
+        old: impl FnOnce() -> Vec<Draw>,
+    ) {
+        self.settle_menu(now);
+        let spot = spot.unwrap_or(MenuSpot {
+            box_y: 0.0,
+            start: 0,
+            pitch: 0.0,
+        });
+        let before = self.menu_at.replace((at, spot));
+        let Some((was, was_spot)) = before else {
+            return;
+        };
+        if !Motion::on() {
+            return;
+        }
+        match (was, at) {
+            (MenuAt::Scene, MenuAt::Page { .. }) => {
+                self.menu_slide = None;
+                self.menu_rows = None;
+                self.menu_fade = Some(MenuFade {
+                    glide: Glide::new([0.0; 4], [1.0, 0.0, 0.0, 0.0], now, MENU_FADE_MS),
+                    old: None,
+                });
+                self.began();
+            }
+            (MenuAt::Page { .. }, MenuAt::Scene) => {
+                self.menu_slide = None;
+                self.menu_rows = None;
+                self.menu_fade = Some(MenuFade {
+                    glide: Glide::new([1.0, 0.0, 0.0, 0.0], [0.0; 4], now, MENU_FADE_MS),
+                    old: Some(old()),
+                });
+                self.began();
+            }
+            (
+                MenuAt::Page {
+                    key: was_key,
+                    depth: was_depth,
+                },
+                MenuAt::Page { key, depth },
+            ) if was_key != key => {
+                let dir = if depth >= was_depth { 1.0 } else { -1.0 };
+                let x = match &self.menu_slide {
+                    Some(s) if !s.glide.done(now) => s.glide.at(now)[0],
+                    _ => 0.0,
+                };
+                self.menu_slide = Some(MenuSlide {
+                    dir,
+                    glide: Glide::new([x + dir * w, 0.0, 0.0, 0.0], [0.0; 4], now, MENU_PAGE_MS),
+                    old: old(),
+                });
+                self.menu_rows = None;
+                self.menu_fade = None;
+                self.began();
+            }
+            (MenuAt::Page { .. }, MenuAt::Page { .. }) => {
+                if was_spot == spot || self.menu_slide.is_some() {
+                    return;
+                }
+                // A move already under way goes on from where the fill and the rows have got to.
+                let (y, off) = match self.menu_rows {
+                    Some(g) if !g.done(now) => {
+                        let at = g.at(now);
+                        (at[0], at[1])
+                    }
+                    _ => (was_spot.box_y, 0.0),
+                };
+                let shift = spot.start as f32 - was_spot.start as f32;
+                self.menu_rows = Some(Glide::new(
+                    [y, off + shift * spot.pitch, 0.0, 0.0],
+                    [spot.box_y, 0.0, 0.0, 0.0],
+                    now,
+                    ROW_MS,
+                ));
+                self.began();
+            }
+            (MenuAt::Scene, MenuAt::Scene) | (MenuAt::Other, MenuAt::Other) => {}
+            _ => {
+                self.menu_slide = None;
+                self.menu_rows = None;
+                self.menu_fade = None;
+            }
         }
     }
 }

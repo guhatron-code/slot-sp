@@ -30,6 +30,7 @@ mod hud;
 mod icon;
 mod keyboard;
 mod link_art;
+pub mod menu_hand;
 mod network_menu;
 mod plate;
 mod polaroids;
@@ -157,7 +158,7 @@ pub use quick_menu::{
     quick_row_top, quick_row_top_at, quick_scroll, quick_value_face, quick_warning_value_face,
     quick_window, repair_legends, small_prompt_legends, studio_legend, update_legends,
     visible_rows, MenuGround, QuickMenu, QuickMenuFaces, QuickRow, QuickScroll, QuickValue,
-    StudioGlyph, PLAIN_GROUND, QUICK_EDGE, QUICK_LABEL_X, QUICK_PITCH, QUICK_VISIBLE,
+    StudioGlyph, PLAIN_GROUND, QUICK_EDGE, QUICK_LABEL_X, QUICK_PITCH, QUICK_VISIBLE, TYPE_DROP,
 };
 #[cfg(feature = "snes")]
 pub use quick_menu::{cut_to_fit, quick_snes_label_face};

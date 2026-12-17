@@ -467,7 +467,7 @@ impl ClockScreen<'_> {
                 let y = top + QUICK_PITCH * i as f32 + TYPE_DROP;
                 let lit = i == selected;
                 if lit && cfg!(feature = "geist") {
-                    out.push(crate::quick_menu::row_box(self.canvas, y));
+                    crate::quick_menu::row_box(self.canvas, y, out);
                 }
                 let (tex, w, h) = label[lit as usize];
                 let x = QUICK_LABEL_X - pad;
