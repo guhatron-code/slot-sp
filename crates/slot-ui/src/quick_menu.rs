@@ -157,6 +157,9 @@ pub enum QuickRow {
     ListView,
     #[cfg(feature = "timer")]
     SleepTimer,
+    /// Rings the motor and a chime after a set time, wherever the owner is.
+    #[cfg(feature = "snes")]
+    WakeMe,
     /// Evens out the loudness of one track to the next in the Music player.
     #[cfg(feature = "music")]
     LevelVolume,
@@ -173,7 +176,8 @@ impl QuickRow {
             + cfg!(feature = "music") as usize
             + cfg!(feature = "home") as usize
             + cfg!(feature = "snes") as usize
-            + cfg!(all(feature = "snes", feature = "home")) as usize] = [
+            + cfg!(all(feature = "snes", feature = "home")) as usize
+            + cfg!(feature = "snes") as usize] = [
         QuickRow::FastForward,
         QuickRow::FastForwardSound,
         QuickRow::Screen,
@@ -321,6 +325,8 @@ impl QuickRow {
         QuickRow::ListView,
         #[cfg(feature = "timer")]
         QuickRow::SleepTimer,
+        #[cfg(feature = "snes")]
+        QuickRow::WakeMe,
         #[cfg(feature = "music")]
         QuickRow::LevelVolume,
         #[cfg(all(feature = "snes", feature = "home"))]
@@ -353,13 +359,16 @@ impl QuickRow {
         7 + cfg!(feature = "timer") as usize
             + cfg!(feature = "music") as usize
             + cfg!(feature = "snes") as usize
-            + cfg!(all(feature = "snes", feature = "home")) as usize] = [
+            + cfg!(all(feature = "snes", feature = "home")) as usize
+            + cfg!(feature = "snes") as usize] = [
         QuickRow::Wifi,
         QuickRow::DateTime,
         QuickRow::Nickname,
         QuickRow::LidOff,
         #[cfg(feature = "timer")]
         QuickRow::SleepTimer,
+        #[cfg(feature = "snes")]
+        QuickRow::WakeMe,
         #[cfg(feature = "music")]
         QuickRow::LevelVolume,
         QuickRow::BatteryDisplay,
@@ -624,6 +633,8 @@ impl QuickRow {
             | QuickRow::Nickname => &QuickRow::SYSTEM,
             #[cfg(feature = "timer")]
             QuickRow::SleepTimer => &QuickRow::SYSTEM,
+            #[cfg(feature = "snes")]
+            QuickRow::WakeMe => &QuickRow::SYSTEM,
             #[cfg(feature = "music")]
             QuickRow::LevelVolume => &QuickRow::SYSTEM,
             #[cfg(feature = "snes")]
@@ -825,6 +836,8 @@ impl QuickRow {
             QuickRow::CheckUpdates => "Check for Updates",
             #[cfg(feature = "timer")]
             QuickRow::SleepTimer => "Sleep Timer",
+            #[cfg(feature = "snes")]
+            QuickRow::WakeMe => "Wake me in",
             #[cfg(feature = "music")]
             QuickRow::LevelVolume => "Level volume",
             #[cfg(all(feature = "snes", feature = "home"))]
@@ -1971,6 +1984,9 @@ pub struct QuickMenu<'a> {
     pub romm: [Option<[(TexId, u32, u32); 2]>; 4],
     pub kid_shelf: Option<[(TexId, u32, u32); 2]>,
     pub nickname: Option<[(TexId, u32, u32); 2]>,
+    /// What the wake-me row says: "Off", or the time left.
+    #[cfg(feature = "snes")]
+    pub wake: Option<[(TexId, u32, u32); 2]>,
     pub faces: Option<&'a QuickMenuFaces>,
     pub ground: Option<MenuGround>,
     pub palette: Option<[(TexId, u32, u32); 2]>,
@@ -2076,6 +2092,8 @@ impl QuickMenu<'_> {
                 QuickRow::RommStatus => self.romm[3].map(|c| c[lit as usize]),
                 QuickRow::KidShelf => self.kid_shelf.map(|c| c[lit as usize]),
                 QuickRow::Nickname => self.nickname.map(|c| c[lit as usize]),
+                #[cfg(feature = "snes")]
+                QuickRow::WakeMe => self.wake.map(|c| c[lit as usize]),
                 QuickRow::Palette | QuickRow::GbPalette => self.palette.map(|c| c[lit as usize]),
                 QuickRow::GbaBezel => self.gba_bezel.map(|c| c[lit as usize]),
                 QuickRow::GbBezel => self.gb_bezel.map(|c| c[lit as usize]),

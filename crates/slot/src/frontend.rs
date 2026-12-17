@@ -95,6 +95,8 @@ pub struct Frontend {
     quick_romm: [QuickClock; 4],
     quick_kid_shelf: QuickClock,
     quick_nickname: QuickClock,
+    #[cfg(feature = "snes")]
+    quick_wake: (QuickClock, Option<TexId>),
     invite: InviteSync,
     networks: crate::network_faces::NetworkSync,
     quick_palette: QuickPalette,
@@ -692,6 +694,8 @@ impl Frontend {
             quick_romm: Default::default(),
             quick_kid_shelf: Default::default(),
             quick_nickname: Default::default(),
+            #[cfg(feature = "snes")]
+            quick_wake: Default::default(),
             invite: Default::default(),
             networks: Default::default(),
             quick_palette: QuickPalette::default(),
@@ -1508,6 +1512,8 @@ impl Frontend {
             &mut self.quick_kid_shelf,
         );
         sync_quick_nickname(self.session.app_mut(), compositor, &mut self.quick_nickname);
+        #[cfg(feature = "snes")]
+        sync_quick_wake(self.session.app_mut(), compositor, &mut self.quick_wake);
         sync_invite(self.session.app_mut(), compositor, &mut self.invite);
         self.networks.sync(self.session.app_mut(), compositor);
         sync_quick_palette(self.session.app_mut(), compositor, &mut self.quick_palette);
@@ -2816,6 +2822,38 @@ fn sync_quick_nickname(app: &mut App, compositor: &mut Compositor, state: &mut Q
     let lit = upload(compositor, &mut state.lit, lit);
     app.set_quick_nickname_faces((dim, dim_size.0, dim_size.1), (lit, lit_size.0, lit_size.1));
     state.shown = key;
+}
+
+/// The wake-me row's value, which counts down while the menu is open, and the line that explains it.
+#[cfg(feature = "snes")]
+fn sync_quick_wake(
+    app: &mut App,
+    compositor: &mut Compositor,
+    (state, note): &mut (QuickClock, Option<TexId>),
+) {
+    if app.quick_menu().is_none() && app.in_game_menu().is_none() {
+        return;
+    }
+    if note.is_none() {
+        let face =
+            quick_description_face(&["Buzzes and chimes when time is up, even with rumble off."]);
+        let size = (face.w, face.h);
+        let tex = upload(compositor, note, face);
+        app.set_quick_wake_note((tex, size.0, size.1));
+    }
+    let text = app.wake_text();
+    if text == state.shown {
+        return;
+    }
+    let (dim, lit) = (
+        quick_value_face(&text, false),
+        quick_value_face(&text, true),
+    );
+    let (dim_size, lit_size) = ((dim.w, dim.h), (lit.w, lit.h));
+    let dim = upload(compositor, &mut state.dim, dim);
+    let lit = upload(compositor, &mut state.lit, lit);
+    app.set_quick_wake_faces((dim, dim_size.0, dim_size.1), (lit, lit_size.0, lit_size.1));
+    state.shown = text;
 }
 
 fn sync_invite(app: &mut App, compositor: &mut Compositor, state: &mut InviteSync) {

@@ -18,6 +18,9 @@ pub enum Sfx {
     DsEject,
     PrintBuzz,
     Tear,
+    /// The wake-me alarm: three rising bell notes, made in code so no clip is carried.
+    #[cfg(feature = "snes")]
+    Chime,
 }
 
 impl Sfx {
@@ -30,11 +33,13 @@ impl Sfx {
             #[cfg(feature = "nds")]
             Sfx::DsEject => 0.011,
             Sfx::PrintBuzz | Sfx::Tear => 0.0,
+            #[cfg(feature = "snes")]
+            Sfx::Chime => 0.0,
         }
     }
 
-    fn pcm(self) -> &'static [u8] {
-        match self {
+    fn pcm(self) -> std::borrow::Cow<'static, [u8]> {
+        std::borrow::Cow::Borrowed(match self {
             Sfx::Insert => INSERT,
             Sfx::Eject => EJECT,
             #[cfg(feature = "nds")]
@@ -43,7 +48,9 @@ impl Sfx {
             Sfx::DsEject => DS_EJECT,
             Sfx::PrintBuzz => PRINT_BUZZ,
             Sfx::Tear => TEAR,
-        }
+            #[cfg(feature = "snes")]
+            Sfx::Chime => return std::borrow::Cow::Owned(chime()),
+        })
     }
 
     fn level(self) -> f32 {
@@ -51,6 +58,8 @@ impl Sfx {
             Sfx::Insert | Sfx::Eject => 1.0,
             #[cfg(feature = "nds")]
             Sfx::DsInsert | Sfx::DsEject => 1.0,
+            #[cfg(feature = "snes")]
+            Sfx::Chime => 0.9,
             Sfx::PrintBuzz => 0.40,
             Sfx::Tear => 0.45,
         }
@@ -64,7 +73,7 @@ impl Sfx {
         let pcm = self.pcm();
         let level = self.level();
         let mut out = Vec::with_capacity(pcm.len());
-        for v in resampled(pcm, sample_rate) {
+        for v in resampled(&pcm, sample_rate) {
             let s = (v * level).clamp(-32768.0, 32767.0) as i16;
             out.push(s);
             out.push(s);
@@ -92,4 +101,29 @@ fn resampled(pcm: &[u8], sample_rate: u32) -> Vec<f32> {
             src[a] * (1.0 - f) + src[b] * f
         })
         .collect()
+}
+
+/// Three bell notes, a major triad climbing, each ringing out as it fades: 16-bit mono at `ASSET_HZ`.
+#[cfg(feature = "snes")]
+fn chime() -> Vec<u8> {
+    const NOTES: [(f32, f32); 3] = [(880.0, 0.0), (1108.7, 0.18), (1318.5, 0.36)];
+    const LENGTH: f32 = 1.1;
+    let n = (LENGTH * ASSET_HZ) as usize;
+    let mut out = Vec::with_capacity(n * 2);
+    for i in 0..n {
+        let t = i as f32 / ASSET_HZ;
+        let mut v = 0.0;
+        for (hz, start) in NOTES {
+            let age = t - start;
+            if age < 0.0 {
+                continue;
+            }
+            let ring = (-age * 4.5).exp() * (age * 400.0).min(1.0);
+            let tone = (std::f32::consts::TAU * hz * age).sin()
+                + 0.3 * (std::f32::consts::TAU * hz * 2.0 * age).sin();
+            v += tone * ring;
+        }
+        out.extend_from_slice(&((v * 7_000.0).clamp(-32768.0, 32767.0) as i16).to_le_bytes());
+    }
+    out
 }

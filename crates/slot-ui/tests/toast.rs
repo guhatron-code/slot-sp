@@ -86,8 +86,11 @@ fn the_banner_says_what_happened_and_never_what_is_on_screen() {
     );
     // The personal build adds one fixed banner, for the low battery.
     #[cfg(feature = "snes")]
-    assert_eq!(all[32], Toast::BatteryLow);
-    let fixed = 32 + cfg!(feature = "snes") as usize;
+    {
+        assert_eq!(all[32], Toast::BatteryLow);
+        assert_eq!(all[33], Toast::TimesUp);
+    }
+    let fixed = 32 + 2 * cfg!(feature = "snes") as usize;
     let palettes = GbColors::all().count();
     assert_eq!(palettes, 49);
     assert_eq!(

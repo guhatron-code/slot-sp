@@ -846,6 +846,16 @@ pub struct App {
     /// The sleep timer is putting the device to sleep, whatever is playing.
     #[cfg(feature = "timer")]
     sleep_forced: bool,
+    /// The wake-me timer: its count down and its alarm.
+    #[cfg(feature = "snes")]
+    wake: crate::wake_me::WakeMe,
+    /// The device is dark but awake for the wake-me timer, in place of asleep.
+    #[cfg(feature = "snes")]
+    wake_dark: bool,
+    #[cfg(feature = "snes")]
+    quick_wake_faces: Option<[(TexId, u32, u32); 2]>,
+    #[cfg(feature = "snes")]
+    quick_wake_note: Option<(TexId, u32, u32)>,
     /// How long the battery will last, worked out from how fast it has been falling.
     #[cfg(feature = "snes")]
     estimator: slot_power::Estimator,
@@ -1461,6 +1471,14 @@ impl App {
             sleep_at: None,
             #[cfg(feature = "timer")]
             sleep_forced: false,
+            #[cfg(feature = "snes")]
+            wake: Default::default(),
+            #[cfg(feature = "snes")]
+            wake_dark: false,
+            #[cfg(feature = "snes")]
+            quick_wake_faces: None,
+            #[cfg(feature = "snes")]
+            quick_wake_note: None,
             #[cfg(feature = "snes")]
             estimator: slot_power::Estimator::new(),
             #[cfg(feature = "snes")]
@@ -3124,6 +3142,8 @@ impl App {
             } else {
                 QuickValue::Off
             }),
+            #[cfg(feature = "snes")]
+            QuickRow::WakeMe => None,
             #[cfg(feature = "timer")]
             QuickRow::SleepTimer => QuickValue::SLEEP
                 .into_iter()
@@ -5046,6 +5066,10 @@ impl App {
 
     fn description(&self, row: QuickRow) -> Option<(TexId, u32, u32)> {
         let faces = self.quick_menu_faces.as_ref()?;
+        #[cfg(feature = "snes")]
+        if row == QuickRow::WakeMe {
+            return self.quick_wake_note;
+        }
         if row.shortcut().is_some() || row.carousel_action().is_some() {
             Some(faces.descriptions[1])
         } else if row.binds() {
@@ -7218,6 +7242,8 @@ impl App {
             QuickRow::SnesScale => {}
             #[cfg(feature = "timer")]
             QuickRow::SleepTimer => {}
+            #[cfg(feature = "snes")]
+            QuickRow::WakeMe => {}
             #[cfg(feature = "music")]
             QuickRow::LevelVolume => {}
             #[cfg(feature = "snes")]
@@ -7321,6 +7347,22 @@ impl App {
                     if on { "on" } else { "off" },
                 );
             }
+            return;
+        }
+        #[cfg(feature = "snes")]
+        if row == QuickRow::WakeMe {
+            let n = crate::wake_me::MINUTES.len();
+            let at = crate::wake_me::MINUTES
+                .iter()
+                .position(|m| *m == self.wake.minutes())
+                .unwrap_or(0);
+            self.set_wake_timer(
+                crate::wake_me::MINUTES[if right {
+                    (at + 1) % n
+                } else {
+                    (at + n - 1) % n
+                }],
+            );
             return;
         }
         #[cfg(feature = "timer")]
@@ -7608,6 +7650,8 @@ impl App {
             QuickRow::SnesScale | QuickRow::ScreenSnes => return,
             #[cfg(feature = "timer")]
             QuickRow::SleepTimer => return,
+            #[cfg(feature = "snes")]
+            QuickRow::WakeMe => return,
             #[cfg(feature = "music")]
             QuickRow::LevelVolume => return,
             #[cfg(feature = "home")]
@@ -7948,8 +7992,109 @@ impl App {
         self.sleep_forced = false;
     }
 
+    /// Sets the wake-me timer running for `minutes` from now; 0 turns it off. It is not kept across a restart.
+    #[cfg(feature = "snes")]
+    pub fn set_wake_timer(&mut self, minutes: u8) {
+        self.wake.set(minutes, self.clock);
+        self.release_wake_hold();
+    }
+
+    /// The minutes the wake-me timer was set for, and the seconds it has left.
+    #[cfg(feature = "snes")]
+    pub fn wake_timer(&self) -> Option<(u8, u64)> {
+        Some((self.wake.minutes(), self.wake.left(self.clock)?))
+    }
+
+    /// What the wake-me row says: Off, or the time left.
+    #[cfg(feature = "snes")]
+    pub fn wake_text(&self) -> String {
+        self.wake.row_text(self.clock)
+    }
+
+    /// The wake-me alarm is going off.
+    #[cfg(feature = "snes")]
+    pub fn wake_ringing(&self) -> bool {
+        self.wake.ringing()
+    }
+
+    /// The motor should be running for the wake-me alarm now, whatever the rumble setting says.
+    #[cfg(feature = "snes")]
+    pub fn wake_motor(&self) -> bool {
+        self.wake.motor(self.clock)
+    }
+
+    /// Stops the wake-me alarm and swallows the press that did it, and the ones that follow it at once.
+    /// Returns true when the action was taken.
+    #[cfg(feature = "snes")]
+    pub fn wake_takes(&mut self, action: Action) -> bool {
+        if !self.wake.ringing() && !self.wake.hushed(self.clock) {
+            return false;
+        }
+        let release = matches!(
+            action,
+            Action::LidClose
+                | Action::LidOpen
+                | Action::PowerOff
+                | Action::GbaUp(_)
+                | Action::MenuChordUp(_)
+                | Action::RewindStop
+                | Action::FfStop
+        );
+        if release {
+            return false;
+        }
+        if self.wake.ringing() {
+            self.wake.stop(self.clock);
+            self.release_wake_hold();
+        }
+        true
+    }
+
+    #[cfg(feature = "snes")]
+    pub fn set_quick_wake_faces(&mut self, dim: (TexId, u32, u32), lit: (TexId, u32, u32)) {
+        self.quick_wake_faces = Some([dim, lit]);
+    }
+
+    #[cfg(feature = "snes")]
+    pub fn set_quick_wake_note(&mut self, face: (TexId, u32, u32)) {
+        self.quick_wake_note = Some(face);
+    }
+
+    /// Ends the wake-me alarm's hold on the device: one that was kept awake for it goes to sleep as the lid
+    /// had asked, and counts its time asleep from now.
+    #[cfg(feature = "snes")]
+    fn release_wake_hold(&mut self) {
+        if !self.wake_dark || self.wake.counting() || self.wake.ringing() {
+            return;
+        }
+        self.wake_dark = false;
+        if !matches!(self.phase, Phase::Doze { .. }) || self.music_dark {
+            return;
+        }
+        self.dozed_at = self.now();
+        if let Some(power) = &mut self.power {
+            power.on_close();
+        }
+    }
+
+    /// Starts the alarm when the count down ends, and sounds it again at each round of pulses.
+    #[cfg(feature = "snes")]
+    fn tick_wake(&mut self) {
+        self.wake.tick(self.clock);
+        if self.wake.ringing() {
+            if self.wake.round_begins(self.clock) {
+                self.hud.toast(Toast::TimesUp, self.now());
+                self.sfx = Some(Sfx::Chime);
+            }
+        } else {
+            self.release_wake_hold();
+        }
+    }
+
     pub fn update(&mut self, dt: f32) {
         self.clock += dt as f64 * 1000.0;
+        #[cfg(feature = "snes")]
+        self.tick_wake();
         #[cfg(feature = "timer")]
         self.tick_sleep_timer();
         #[cfg(feature = "snes")]
@@ -8675,6 +8820,10 @@ impl App {
     }
 
     pub fn expects_sound(&self) -> bool {
+        #[cfg(feature = "snes")]
+        if self.wake.ringing() {
+            return true;
+        }
         matches!(
             self.phase,
             Phase::Inserting { resumed: false, .. } | Phase::Ejecting { .. }
@@ -9159,6 +9308,8 @@ impl App {
                     romm: self.quick_romm_faces,
                     kid_shelf: self.quick_kid_shelf_faces,
                     nickname: self.quick_nickname_faces,
+                    #[cfg(feature = "snes")]
+                    wake: self.quick_wake_faces,
                     faces: self.quick_menu_faces.as_ref(),
                     ground: self.menu_ground(),
                     palette: self.quick_palette_faces,
@@ -9399,6 +9550,8 @@ impl App {
                 romm: [None; 4],
                 kid_shelf: None,
                 nickname: None,
+                #[cfg(feature = "snes")]
+                wake: self.quick_wake_faces,
                 faces: self.quick_menu_faces.as_ref(),
                 ground: None,
                 palette: self.quick_palette_faces,
@@ -11886,6 +12039,16 @@ impl App {
         self.phase = Phase::Doze { cart };
         self.dozed_at = self.now();
         self.radio.ask(RadioJob::Cool);
+        // A wake-me timer that is counting must not be slept through: the screen goes dark and the game stops,
+        // but the device stays awake so the clock keeps running.
+        #[cfg(feature = "snes")]
+        if self.wake.counting() || self.wake.ringing() {
+            self.wake_dark = true;
+            if let Some(power) = &mut self.power {
+                power.screen_off();
+            }
+            return;
+        }
         if let Some(power) = &mut self.power {
             power.on_close();
         }
@@ -11898,6 +12061,10 @@ impl App {
                 power.on_open();
             }
             return;
+        }
+        #[cfg(feature = "snes")]
+        {
+            self.wake_dark = false;
         }
         let Phase::Doze { cart } = &mut self.phase else {
             return;
@@ -16353,6 +16520,10 @@ impl App {
 
     fn doze_expired(&self) -> bool {
         if self.link_active() {
+            return false;
+        }
+        #[cfg(feature = "snes")]
+        if self.wake_dark {
             return false;
         }
         let (Phase::Doze { .. }, Some(power)) = (&self.phase, &self.power) else {

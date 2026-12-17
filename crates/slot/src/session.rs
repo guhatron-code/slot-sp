@@ -70,6 +70,10 @@ const LID_TICK_STRENGTH: u16 = 30_000;
 #[cfg(all(feature = "snes", feature = "music"))]
 const LID_AWAKE_MS: Millis = 300_000;
 
+/// How hard the motor runs for the wake-me alarm.
+#[cfg(feature = "snes")]
+const WAKE_STRENGTH: u16 = 50_000;
+
 /// What the shoulder buttons are doing while the lid is shut over a disc.
 #[derive(Default)]
 #[cfg(all(feature = "snes", feature = "music"))]
@@ -659,6 +663,12 @@ impl Session {
     }
 
     fn act(&mut self, action: Action) {
+        // A press that stops the wake-me alarm does nothing else.
+        #[cfg(feature = "snes")]
+        if self.app.wake_takes(action) {
+            self.sync_rumble();
+            return;
+        }
         #[cfg(all(feature = "snes", feature = "music"))]
         if self.lid_keys(action) {
             return;
@@ -806,6 +816,11 @@ impl Session {
     }
 
     fn sync_rumble(&mut self) {
+        // The wake-me alarm is the point of the buzz, so it runs whether or not rumble is turned on.
+        #[cfg(feature = "snes")]
+        if self.app.wake_motor() {
+            return self.rumble(WAKE_STRENGTH);
+        }
         #[cfg(all(feature = "snes", feature = "music"))]
         if self.app.rumble_enabled() && self.lid.tick_until.is_some_and(|at| self.app.now() < at) {
             return self.rumble(LID_TICK_STRENGTH);

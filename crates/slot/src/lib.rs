@@ -109,6 +109,8 @@ pub mod trip;
 pub mod unwrap_scene;
 pub mod update;
 pub mod video_mode;
+#[cfg(feature = "snes")]
+pub mod wake_me;
 pub mod wallpaper;
 pub mod wifi;
 #[cfg(all(feature = "snes", feature = "home"))]
