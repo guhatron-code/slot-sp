@@ -431,21 +431,20 @@ fn a_skipped_print_still_closes_after_b() {
 }
 
 #[test]
-fn the_plain_page_fades_in_once_the_menu_is_away_and_out_on_stop() {
+fn the_plain_page_fades_in_quickly_when_the_print_would_start_and_out_on_stop() {
     let s = PrintScene::new(0);
-    for t in [0, 130, SLIDE] {
+    for t in [0, 130, SLIDE, PRINT_AT - 1] {
         assert_eq!(s.frame(t).fade, 0.0, "at {t}");
     }
     let mut last = 0.0;
     for step in 1..=6 {
-        let f = s.frame(SLIDE + 50 * step).fade;
+        let f = s.frame(PRINT_AT + 50 * step).fade;
         assert!(f > last && f < 1.0 || step == 6, "{f} after {last}");
         last = f;
     }
-    assert!(near(s.frame(SLIDE + 150).fade, 0.5));
+    assert!(near(s.frame(PRINT_AT + 150).fade, 0.5));
     for t in [
-        SLIDE + 300,
-        PRINT_AT,
+        PRINT_AT + 300,
         PRINT_AT + 3200,
         RIP_AT + 300,
         CARRY_AT + 100,
@@ -466,10 +465,10 @@ fn the_plain_page_fades_in_once_the_menu_is_away_and_out_on_stop() {
 #[test]
 fn a_stop_mid_print_fades_from_where_it_was() {
     let mut s = PrintScene::new(0);
-    let before = s.frame(SLIDE + 150).fade;
-    s.stop(SLIDE + 150);
-    assert!(near(s.frame(SLIDE + 150).fade, before));
-    let half = s.frame(SLIDE + 150 + 190).fade;
+    let before = s.frame(PRINT_AT + 150).fade;
+    s.stop(PRINT_AT + 150);
+    assert!(near(s.frame(PRINT_AT + 150).fade, before));
+    let half = s.frame(PRINT_AT + 150 + 190).fade;
     assert!(half > 0.0 && half < before, "{half} from {before}");
-    assert_eq!(s.frame(SLIDE + 150 + 380).fade, 0.0);
+    assert_eq!(s.frame(PRINT_AT + 150 + 380).fade, 0.0);
 }

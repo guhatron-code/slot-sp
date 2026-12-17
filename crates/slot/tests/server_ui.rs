@@ -1008,12 +1008,25 @@ mod screen {
                 return;
             };
             r.wait_scene();
-            r.run(400);
-            let px = r.shot("geist-printing");
+            // How far the scene has run when its picture lands differs from run to run, so step until the
+            // page is well on its way in.
+            let (pw, ph) = (
+                slot_ui::PLAIN_PAGE_W as usize,
+                slot_ui::PLAIN_PAGE_H as usize,
+            );
+            let (x0, y0) = ((OUT_W as usize - pw) / 2, (ABOVE - ph) / 2);
+            let mut px = r.shot("geist-printing");
+            for _ in 0..300 {
+                if at(&px, x0 + 8, y0 + 120)[2] >= GROUND[2] + 6 {
+                    break;
+                }
+                r.step(16);
+                px = r.shot("geist-printing");
+            }
             centred_above_the_bar(&px);
-            let (x0, y0, ..) = page_box(&px).unwrap();
             let c = at(&px, x0 + 8, y0 + 120);
             assert!(c[2] > GROUND[2] && c[2] < PANEL[2], "{c:?}");
+            assert_eq!(page_box(&px).map(|b| (b.0, b.1)), Some((x0, y0)));
             the_bar_is_there(&px);
             r.run(REST);
             let rest = r.shot("geist-rest-after");
