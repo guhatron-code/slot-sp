@@ -589,3 +589,88 @@ fn the_lid_shut_over_a_background_disc_darkens_the_screen_and_plays_on() {
     settle(&mut p, 10);
     assert!(matches!(p.session.app().phase(), Phase::Doze { .. }));
 }
+
+/// The Music menu of the list view, from choosing a song to coming back to the menu with it playing.
+#[cfg(feature = "home")]
+#[test]
+fn the_menu_plays_a_chosen_song_and_b_comes_back_to_it_playing() {
+    std::env::set_var("SLOT_NO_HOME", "1");
+    let d = common::tmp_root_with_carts(&[]);
+    for disc in ["Blue", "Other"] {
+        for track in ["01.wav", "02.wav", "03.wav"] {
+            wav(&d.path().join("Music").join(disc).join(track), 20.0);
+        }
+    }
+    common::clocked(d.path());
+    slot_store::ini::write(d.path(), "Config/look.txt", "shelf", "list").unwrap();
+    let mut p = Pass::boot(d.path());
+    p.until("the shelf", |s| matches!(s.app().phase(), Phase::Shelf));
+    p.until("the library", |s| s.app().music_library_ready());
+    settle(&mut p, 3);
+    let rows = |p: &Pass| {
+        p.session
+            .app()
+            .music_menu_rows()
+            .expect("the menu is not up")
+    };
+    assert_eq!(
+        rows(&p),
+        (
+            "Music".to_string(),
+            ["Playlists", "Artists", "Albums", "Songs"]
+                .map(String::from)
+                .to_vec()
+        )
+    );
+
+    // Albums, the first album, its second song.
+    p.tap(Btn::Down);
+    p.tap(Btn::Down);
+    p.tap(Btn::A);
+    assert_eq!(
+        rows(&p),
+        (
+            "Albums".to_string(),
+            vec!["Blue".to_string(), "Other".to_string()]
+        )
+    );
+    p.tap(Btn::A);
+    assert_eq!(rows(&p).0, "Blue");
+    assert_eq!(rows(&p).1, ["01", "02", "03"]);
+    p.tap(Btn::Down);
+    p.tap(Btn::A);
+    p.play();
+    assert_eq!(
+        p.session.app().seated_cart().map(|c| c.stem.as_str()),
+        Some("Blue")
+    );
+    settle(&mut p, 20);
+
+    // B takes the disc out, back to the list it was chosen from, and it plays on from the song chosen.
+    p.tap(Btn::B);
+    p.until("the menu again", |s| {
+        matches!(s.app().phase(), Phase::Shelf)
+    });
+    settle(&mut p, 5);
+    assert_eq!(p.session.background_disc(), Some("Blue"));
+    assert_eq!(rows(&p).0, "Blue");
+    assert_eq!(saved_place(&mut p, "Blue").0, "02.wav");
+
+    // B again goes up a level at a time, and Now playing leads back to the disc.
+    p.tap(Btn::B);
+    p.tap(Btn::B);
+    assert_eq!(rows(&p).1[0], "Now playing");
+    p.tap(Btn::Up);
+    p.tap(Btn::Up);
+    p.tap(Btn::A);
+    p.play();
+    assert_eq!(
+        p.session.app().seated_cart().map(|c| c.stem.as_str()),
+        Some("Blue")
+    );
+    assert_eq!(
+        p.session.background_disc(),
+        None,
+        "the disc is in the slot and behind it"
+    );
+}

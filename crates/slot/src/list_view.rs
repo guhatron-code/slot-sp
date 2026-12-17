@@ -62,38 +62,113 @@ const ROW_PX: f32 = 17.0;
 const TITLE_PX: f32 = 22.0;
 const TITLE_Y: u32 = 236;
 const TITLE_H: u32 = 26;
+const SYNOPSIS_Y: u32 = 290;
 /// How wide a strip's picture is. A name longer than this ends in an ellipsis even as it runs past.
 pub const STRIP_W: u32 = 1024;
 /// How long a name too long for its place rests at each end, and how fast it runs between them.
 const STRIP_REST_MS: u64 = 1200;
 const STRIP_PX_PER_S: f32 = 40.0;
 
-/// A name too long for its place, as one line on its own ground, to be drawn over the page and run past.
-/// The picture is `STRIP_W` wide whatever the name's length, so one texture serves every name.
+/// The synopsis strip's picture: as wide as the synopsis is at its widest, and this many lines tall.
+pub const TALL_W: u32 = 360;
+pub const TALL_LINES: usize = 24;
+pub const TALL_H: u32 = TALL_LINES as u32 * PITCH;
+/// A synopsis longer than its place rests longer at each end and climbs slowly enough to read.
+const TALL_REST_MS: u64 = 2500;
+const TALL_PX_PER_S: f32 = 12.0;
+
+/// Type too long for its place, on its own ground, to be drawn over the page and run past: a name as one
+/// line that runs sideways, or a synopsis that climbs. A picture is the same size whatever it says
+/// (`STRIP_W` wide for a name, `TALL_W` by `TALL_H` for a synopsis), so one texture serves each kind.
 pub struct Strip {
     pub rgba: Vec<u8>,
+    /// The picture's size.
+    pub w: u32,
     pub h: u32,
-    /// How much of the picture's width the name takes.
+    /// How much of the picture the type takes, across and down.
     pub text_w: u32,
-    /// Where on the page the name's place is, and how wide that place is.
+    pub text_h: u32,
+    /// Where on the page the type's place is, and how big that place is.
     pub x: u32,
     pub y: u32,
     pub view_w: u32,
+    pub view_h: u32,
+    /// Whether it climbs, as a synopsis does, or runs sideways.
+    pub tall: bool,
 }
 
 impl Strip {
-    /// How far along the name the left edge of its place is, `elapsed` ms after the name came into hand: it
-    /// rests at the start, runs to the end, rests there, and starts over.
+    /// How far along the type the near edge of its place is, `elapsed` ms after it came into hand: it rests
+    /// at the start, runs to the end, rests there, and starts over.
     pub fn offset(&self, elapsed: u64) -> f32 {
-        let over = self.text_w.saturating_sub(self.view_w) as f32;
+        let (over, rest, speed) = match self.tall {
+            true => (
+                self.text_h.saturating_sub(self.view_h) as f32,
+                TALL_REST_MS,
+                TALL_PX_PER_S,
+            ),
+            false => (
+                self.text_w.saturating_sub(self.view_w) as f32,
+                STRIP_REST_MS,
+                STRIP_PX_PER_S,
+            ),
+        };
         if over <= 0.0 {
             return 0.0;
         }
-        let run = (over / STRIP_PX_PER_S * 1000.0).ceil() as u64;
-        let t = elapsed % (2 * STRIP_REST_MS + run);
-        let ran = t.saturating_sub(STRIP_REST_MS) as f32 * STRIP_PX_PER_S / 1000.0;
+        let run = (over / speed * 1000.0).ceil() as u64;
+        let t = elapsed % (2 * rest + run);
+        let ran = t.saturating_sub(rest) as f32 * speed / 1000.0;
         ran.min(over).floor()
     }
+
+    /// The part of the picture to show `elapsed` ms in, as the share of it from the left, from the top,
+    /// across and down.
+    pub fn uv(&self, elapsed: u64) -> [f32; 4] {
+        let from = self.offset(elapsed);
+        let (w, h) = (self.w as f32, self.h as f32);
+        let (u, v) = match self.tall {
+            true => (0.0, from / h),
+            false => (from / w, 0.0),
+        };
+        [u, v, self.view_w as f32 / w, self.view_h as f32 / h]
+    }
+}
+
+/// A synopsis with more lines than its place holds, every line of it set out to climb past.
+fn tall_strip(text: &str, (x, y, w, h): Rect) -> Option<Strip> {
+    let w = w.min(TALL_W);
+    let (lines, px, tracking) = wrapped(text, w as f32, 14.0, TALL_LINES);
+    if lines.len() as u32 * PITCH <= h {
+        return None;
+    }
+    let mut rgba =
+        [ink::GROUND[0], ink::GROUND[1], ink::GROUND[2], 0xFF].repeat((TALL_W * TALL_H) as usize);
+    let text_h = lines.len() as u32 * PITCH;
+    for (i, line) in lines.into_iter().enumerate() {
+        let layout = slot_ui::text::Layout {
+            lines: vec![line],
+            px,
+            tracking,
+        };
+        let mut tile = [ink::GROUND[0], ink::GROUND[1], ink::GROUND[2], 0xFF]
+            .repeat((TALL_W * PITCH) as usize);
+        slot_ui::text::draw_left(&mut tile, TALL_W, PITCH, &layout, 0.0, ink::DIM);
+        let at = (i as u32 * PITCH * TALL_W * 4) as usize;
+        rgba[at..at + tile.len()].copy_from_slice(&tile);
+    }
+    Some(Strip {
+        rgba,
+        w: TALL_W,
+        h: TALL_H,
+        text_w: w,
+        text_h,
+        x,
+        y,
+        view_w: w,
+        view_h: h,
+        tall: true,
+    })
 }
 
 fn strip(text: &str, (x, y, w, h): Rect, px: f32, c: [u8; 3], ground: [u8; 3]) -> Option<Strip> {
@@ -113,17 +188,21 @@ fn strip(text: &str, (x, y, w, h): Rect, px: f32, c: [u8; 3], ground: [u8; 3]) -
     slot_ui::text::draw_left(&mut rgba, STRIP_W, h, &layout, 0.0, c);
     Some(Strip {
         rgba,
+        w: STRIP_W,
         h,
         text_w,
+        text_h: h,
         x,
         y,
         view_w: w,
+        view_h: h,
+        tall: false,
     })
 }
 
-/// The strips for the names on this page that are too long for their places: the row in hand, then the
-/// title beside the list. Either is `None` when its name fits.
-pub fn strips(data: &ListData, w: u32, h: u32) -> [Option<Strip>; 2] {
+/// The strips for what on this page is too long for its place: the name of the row in hand, the title
+/// beside the list, and the synopsis under it. Each is `None` when what it says fits.
+pub fn strips(data: &ListData, w: u32, h: u32) -> [Option<Strip>; 3] {
     let sx = |x: u32| x * w / DESIGN_W;
     let limit = h.saturating_sub(FOOT);
     let row_y = ROWS_TOP + data.selected as u32 * ROW_H;
@@ -144,7 +223,13 @@ pub fn strips(data: &ListData, w: u32, h: u32) -> [Option<Strip>; 2] {
             let place = (rx, TITLE_Y, rw, TITLE_H);
             strip(&d.title, place, TITLE_PX, ink::BRIGHT, ink::GROUND)
         });
-    [row, title]
+    let body_h = SYNOPSIS_LINES as u32 * PITCH;
+    let synopsis = data
+        .detail
+        .as_ref()
+        .filter(|d| d.tracks.is_empty() && SYNOPSIS_Y + body_h <= limit)
+        .and_then(|d| tall_strip(&d.synopsis, (rx, SYNOPSIS_Y, rw, body_h)));
+    [row, title, synopsis]
 }
 
 /// How many rows fit on a page `h` pixels high.
@@ -448,7 +533,7 @@ pub fn render(data: &ListData, w: u32, h: u32) -> Vec<u8> {
     p.line(&d.meta, (rx, 264, rw, 20), 13.5, Set::Left, ink::FAINT);
 
     // The synopsis, or an album's tracks.
-    let body: Rect = (rx, 290, rw, SYNOPSIS_LINES as u32 * PITCH);
+    let body: Rect = (rx, SYNOPSIS_Y, rw, SYNOPSIS_LINES as u32 * PITCH);
     let one = |t: &str| slot_ui::text::fit(font, t, rw as f32, 1, 14.0, 14.0);
     let width = |l: &slot_ui::text::Layout| {
         slot_ui::text::line_width(font, &l.lines[0], l.px, l.tracking).ceil() as u32

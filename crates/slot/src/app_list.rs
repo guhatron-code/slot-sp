@@ -15,14 +15,21 @@ pub(super) struct ListPage {
     page: Vec<u8>,
     size: (u32, u32),
     version: u64,
-    key: (usize, usize, usize),
+    key: (usize, usize, usize, u64),
     /// The names too long for their places, and when the page they are on was drawn.
-    strips: [Option<list_view::Strip>; 2],
+    strips: [Option<list_view::Strip>; 3],
+    /// The count that changes when the strips do, for the frontend.
+    strips_version: u64,
+    /// What the page says, kept until its strips are made: a row passed over quickly never needs them.
+    pending: Option<ListData>,
     since: slot_ui::Millis,
 }
 
-/// A long name's picture and its height, when the name is too long for its place.
-pub type StripPicture<'a> = Option<(&'a [u8], u32)>;
+/// A strip's picture with its width and height, when what it says is too long for its place.
+pub type StripPicture<'a> = Option<(&'a [u8], u32, u32)>;
+
+/// How long a row is in hand before its strips are made.
+const STRIPS_AFTER_MS: slot_ui::Millis = 250;
 
 fn is_music(platform: Platform) -> bool {
     #[cfg(feature = "music")]
@@ -82,15 +89,16 @@ impl App {
 
     /// The pictures of the names too long for their places, and the count that changes with them, for the
     /// frontend to upload: each is `list_view::STRIP_W` wide and as tall as it says.
-    pub fn list_strips(&self) -> Option<(u64, [StripPicture<'_>; 2])> {
+    pub fn list_strips(&self) -> Option<(u64, [StripPicture<'_>; 3])> {
         let page = self.list_page.as_ref().filter(|_| self.list_shown())?;
         fn of(s: &Option<list_view::Strip>) -> StripPicture<'_> {
-            s.as_ref().map(|s| (s.rgba.as_slice(), s.h))
+            s.as_ref().map(|s| (s.rgba.as_slice(), s.w, s.h))
         }
-        Some((page.version, [of(&page.strips[0]), of(&page.strips[1])]))
+        let [a, b, c] = &page.strips;
+        Some((page.strips_version, [of(a), of(b), of(c)]))
     }
 
-    pub fn set_list_strip_faces(&mut self, faces: [Option<slot_gfx::TexId>; 2]) {
+    pub fn set_list_strip_faces(&mut self, faces: [Option<slot_gfx::TexId>; 3]) {
         self.list_strip_faces = faces;
     }
 
@@ -205,20 +213,56 @@ impl App {
             return;
         }
         let size = (self.canvas().w as u32, self.canvas().h as u32);
-        let key = (self.shelf_at, self.shelf().index, self.shelf().carts.len());
+        #[cfg(feature = "music")]
+        self.music_menu_tick();
+        #[cfg(feature = "music")]
+        let menu = (self.music_menu_shown(), self.music_menu.version);
+        #[cfg(not(feature = "music"))]
+        let menu = (false, 0);
+        let key = (
+            self.shelf_at,
+            self.shelf().index,
+            self.shelf().carts.len(),
+            if menu.0 { menu.1 + 1 } else { 0 },
+        );
         if self
             .list_page
             .as_ref()
             .is_some_and(|p| p.key == key && p.size == size)
         {
+            // The page is as it should be: its strips are made once the row has stayed in hand a moment.
+            let now = self.now();
+            let due = self.list_page.as_ref().is_some_and(|p| {
+                p.pending.is_some() && now.saturating_sub(p.since) >= STRIPS_AFTER_MS
+            });
+            if due {
+                self.home_version += 1;
+                let version = self.home_version;
+                if let Some(page) = &mut self.list_page {
+                    if let Some(data) = page.pending.take() {
+                        page.strips = list_view::strips(&data, size.0, size.1);
+                        page.strips_version = version;
+                    }
+                }
+            }
             return;
         }
+        #[cfg(feature = "music")]
+        let data = match menu.0 {
+            true => self.music_list_data(size.1),
+            false => self.list_data(size.1),
+        };
+        #[cfg(not(feature = "music"))]
         let data = self.list_data(size.1);
         let mut page = list_view::render(&data, size.0, size.1);
-        let strips = list_view::strips(&data, size.0, size.1);
         let hints: &[(&str, &str)] = match data.rows.is_empty() {
             true => &[("L R", "Console")],
             false => &[("A", "Play"), ("L R", "Console")],
+        };
+        #[cfg(feature = "music")]
+        let hints = match menu.0 && !data.rows.is_empty() {
+            true => self.music_menu_hints(),
+            false => hints,
         };
         crate::bar::paint(&mut page, size.0, size.1, hints);
         self.home_version += 1;
@@ -227,7 +271,9 @@ impl App {
             size,
             version: self.home_version,
             key,
-            strips,
+            strips: [None, None, None],
+            strips_version: self.home_version,
+            pending: Some(data),
             since: self.now(),
         });
     }
@@ -236,6 +282,10 @@ impl App {
     pub(super) fn list_input(&mut self, action: Action) -> bool {
         if !self.list_shown() || !matches!(self.phase, Phase::Shelf) || self.home_gives_way() {
             return false;
+        }
+        #[cfg(feature = "music")]
+        if self.music_menu_shown() {
+            return self.music_menu_input(action);
         }
         let now = self.now();
         let page = list_view::visible_rows(self.canvas().h as u32).max(1);
@@ -298,21 +348,19 @@ impl App {
             }),
         }
         if let (Some(_), Some(page)) = (self.home_face, &self.list_page) {
-            let elapsed = self.now().saturating_sub(page.since);
+            let elapsed = self.now().saturating_sub(page.since + STRIPS_AFTER_MS);
             for (strip, face) in page.strips.iter().zip(self.list_strip_faces) {
                 let (Some(strip), Some(tex)) = (strip, face) else {
                     continue;
                 };
-                let from = strip.offset(elapsed);
-                let wide = list_view::STRIP_W as f32;
                 out.push(Draw::Part {
                     x: strip.x as f32,
                     y: strip.y as f32,
                     w: strip.view_w as f32,
-                    h: strip.h as f32,
+                    h: strip.view_h as f32,
                     tex,
                     alpha: 1.0,
-                    uv: [from / wide, 0.0, strip.view_w as f32 / wide, 1.0],
+                    uv: strip.uv(elapsed),
                 });
             }
         }

@@ -505,6 +505,18 @@ impl Session {
     pub fn update(&mut self, dt: f32) {
         #[cfg(feature = "music")]
         self.tend_background();
+        #[cfg(all(feature = "music", feature = "home"))]
+        {
+            let now = self.background.as_ref().map(|b| b.stem.clone());
+            self.app.set_music_now(now.as_deref());
+            let list_open = matches!(self.emu_cart, Some((_, Platform::Music)))
+                && self
+                    .emu
+                    .as_ref()
+                    .and_then(|e| e.status())
+                    .is_some_and(|s| s.ends_with("\tlist"));
+            self.app.set_music_list_open(list_open);
+        }
         self.bridge_link(|app| app.update(dt));
         self.sink.hold_open(self.app.headphones());
         if let Some(emu) = &self.emu {
@@ -738,6 +750,10 @@ impl Session {
             Phase::Inserting { cart, .. } => cart.clone(),
             _ => return,
         };
+        #[cfg(all(feature = "music", feature = "home"))]
+        if self.emu.is_none() && self.opening.is_none() {
+            self.start_at_chosen_track(&stem);
+        }
         #[cfg(feature = "music")]
         if self.emu.is_none() && self.opening.is_none() {
             self.adopt_or_stop_background(&stem);
@@ -765,6 +781,48 @@ impl Session {
                 self.emu = None;
                 self.app.on_core_failed();
             }
+        }
+    }
+
+    /// The Music menu chose a track: the disc going in is to start there, not where it was left. Its place
+    /// on the card is rewritten to say so, which is what a disc going in reads; a disc behind the shelf is
+    /// stopped first, so that it does not come back as it was.
+    #[cfg(all(feature = "music", feature = "home"))]
+    fn start_at_chosen_track(&mut self, stem: &str) {
+        let Some(file) = self.app.take_music_start(stem) else {
+            return;
+        };
+        self.stop_background();
+        let ring =
+            slot_store::StateRing::new(&self.root, Platform::Music, slot_store::Core::Music, stem);
+        // Shuffle and repeat stay as the disc had them.
+        let old = ring
+            .read_resume()
+            .ok()
+            .flatten()
+            .and_then(|b| String::from_utf8(b).ok())
+            .unwrap_or_default();
+        let kept = |key: &str, or: &str| {
+            old.lines()
+                .find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
+                .unwrap_or(or)
+                .to_string()
+        };
+        let state = format!(
+            "track={file}\npos_ms=0\nshuffle={}\nrepeat={}\npaused=0\n",
+            kept("shuffle", "0"),
+            kept("repeat", "off"),
+        );
+        let written = persist::flush(
+            &self.root,
+            Platform::Music,
+            slot_store::Core::Music,
+            stem,
+            Some(state.as_bytes()),
+            None,
+        );
+        if let Err(e) = written {
+            eprintln!("slot: music: start of {stem}: {e}");
         }
     }
 

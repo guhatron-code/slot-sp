@@ -117,6 +117,42 @@ fn tag(rev: &MetadataRevision, key: StandardTagKey) -> Option<String> {
         .filter(|s| !s.trim().is_empty())
 }
 
+/// A file's title and artist tags, without getting it ready to play.
+pub fn read_tags(path: &Path) -> (Option<String>, Option<String>) {
+    let Ok(file) = File::open(path) else {
+        return (None, None);
+    };
+    let stream = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        hint.with_extension(ext);
+    }
+    let Ok(mut probed) = symphonia::default::get_probe().format(
+        &hint,
+        stream,
+        &FormatOptions::default(),
+        &MetadataOptions::default(),
+    ) else {
+        return (None, None);
+    };
+    let (mut title, mut artist) = (None, None);
+    let mut read = |rev: &MetadataRevision| {
+        title = title
+            .take()
+            .or_else(|| tag(rev, StandardTagKey::TrackTitle));
+        artist = artist.take().or_else(|| tag(rev, StandardTagKey::Artist));
+    };
+    if let Some(rev) = probed.format.metadata().current() {
+        read(rev);
+    }
+    if let Some(meta) = probed.metadata.get() {
+        if let Some(rev) = meta.current() {
+            read(rev);
+        }
+    }
+    (title, artist)
+}
+
 struct Opened {
     playing: Playing,
     art: Option<Vec<u8>>,
@@ -843,7 +879,11 @@ impl RetroCore for MusicCore {
     fn status(&self) -> Option<String> {
         self.playing
             .as_ref()
-            .map(|p| format!("{}\t{}", p.title, p.artist))
+            // A third field says the track list is open, when B is the player's own.
+            .map(|p| match self.list {
+                Some(_) => format!("{}\t{}\tlist", p.title, p.artist),
+                None => format!("{}\t{}", p.title, p.artist),
+            })
     }
 
     fn video_xrgb8888(&self) -> &[u8] {
@@ -1117,8 +1157,18 @@ impl MusicCore {
         // The status bar and what the buttons do; the app lays the battery and the clock over its ends.
         let hints: &[(&str, &str)] = match self.list {
             Some(_) => &[("A", "Play"), ("X", "Play next"), ("B", "Back")],
-            None if self.paused => &[("A", "Play"), ("L R", "Track"), ("Up", "Tracks")],
-            None => &[("A", "Pause"), ("L R", "Track"), ("Up", "Tracks")],
+            None if self.paused => &[
+                ("A", "Play"),
+                ("L R", "Track"),
+                ("Up", "Tracks"),
+                ("B", "Back"),
+            ],
+            None => &[
+                ("A", "Pause"),
+                ("L R", "Track"),
+                ("Up", "Tracks"),
+                ("B", "Back"),
+            ],
         };
         crate::bar::paint(&mut page.rgba, self.w, self.h, hints);
         for (px, out) in page

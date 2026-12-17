@@ -45,7 +45,7 @@ pub struct Frontend {
     home_tex: Option<(TexId, u64, (u32, u32))>,
     /// The textures of the list view's two long names, and the redraw they hold.
     #[cfg(feature = "home")]
-    list_strip_tex: [Option<TexId>; 2],
+    list_strip_tex: [Option<TexId>; 3],
     #[cfg(feature = "home")]
     list_strips_held: Option<u64>,
     /// The now-playing strip's texture and the redraw it holds.
@@ -640,7 +640,7 @@ impl Frontend {
             #[cfg(feature = "home")]
             home_tex: None,
             #[cfg(feature = "home")]
-            list_strip_tex: [None; 2],
+            list_strip_tex: [None; 3],
             #[cfg(feature = "home")]
             list_strips_held: None,
             #[cfg(feature = "music")]
@@ -1318,8 +1318,8 @@ impl Frontend {
         self.session.app_mut().set_home_face(tex);
     }
 
-    /// Uploads the list view's long names when the page they are on has been redrawn. Each of the two keeps
-    /// one texture for good, since every strip of a kind is the same size.
+    /// Uploads the list view's strips when they have been made anew. Each of the three keeps one texture
+    /// for good, since every strip of a kind is the same size.
     #[cfg(feature = "home")]
     fn sync_list_strips(&mut self, compositor: &mut Compositor) {
         let Some((version, strips)) = self.session.app().list_strips() else {
@@ -1328,12 +1328,11 @@ impl Frontend {
         if self.list_strips_held == Some(version) {
             return;
         }
-        let mut faces = [None; 2];
+        let mut faces = [None; 3];
         for (i, strip) in strips.into_iter().enumerate() {
-            let Some((rgba, h)) = strip else {
+            let Some((rgba, w, h)) = strip else {
                 continue;
             };
-            let w = crate::list_view::STRIP_W;
             let tex = match self.list_strip_tex[i] {
                 Some(tex) => {
                     compositor.update_texture(tex, w, h, rgba);

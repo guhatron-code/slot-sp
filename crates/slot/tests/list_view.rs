@@ -294,13 +294,13 @@ fn a_long_name_is_set_as_tall_as_a_short_one() {
 
 #[test]
 fn only_a_name_too_long_for_its_place_gets_a_strip() {
-    let [row, title] = strips(&data(3), 720, 480);
+    let [row, title, _] = strips(&data(3), 720, 480);
     assert!(row.is_none() && title.is_none(), "short names got strips");
     let mut d = data(3);
     d.rows[3] = "The Legend of an Extremely Long Name That Goes On And On".into();
     d.rows[5] = "A Long Name That Is Not The One In Hand And So Stays Put".into();
     d.detail.as_mut().unwrap().title = d.rows[3].clone();
-    let [row, title] = strips(&d, 720, 480);
+    let [row, title, _] = strips(&d, 720, 480);
     let (row, title) = (
         row.expect("no strip for the row"),
         title.expect("no title strip"),
@@ -336,7 +336,7 @@ fn only_a_name_too_long_for_its_place_gets_a_strip() {
 fn a_strip_rests_runs_to_its_end_rests_and_starts_over() {
     let mut d = data(0);
     d.rows[0] = "The Legend of an Extremely Long Name That Goes On And On".into();
-    let [row, _] = strips(&d, 720, 480);
+    let [row, _, _] = strips(&d, 720, 480);
     let row = row.unwrap();
     let over = (row.text_w - row.view_w) as f32;
     assert_eq!(row.offset(0), 0.0);
@@ -349,6 +349,48 @@ fn a_strip_rests_runs_to_its_end_rests_and_starts_over() {
     assert_eq!(row.offset(1200 + run + 1100), over);
     assert_eq!(row.offset(2400 + run), 0.0);
     assert_eq!(row.offset(2400 + run + 1700), a);
+}
+
+#[test]
+fn a_synopsis_longer_than_its_place_climbs_past_and_a_short_one_stays_put() {
+    let [_, _, short] = strips(&data(0), 720, 480);
+    assert!(short.is_none(), "a three-line synopsis got a strip");
+    let mut d = data(0);
+    d.detail.as_mut().unwrap().synopsis =
+        "Samus lands on Zebes and finds the colony silent. The pirates took the last Metroid. "
+            .repeat(8);
+    let [_, _, tall] = strips(&d, 720, 480);
+    let tall = tall.expect("no strip for a long synopsis");
+    assert!(tall.tall);
+    assert_eq!(
+        (tall.x, tall.y, tall.view_w, tall.view_h),
+        (340, 290, 360, 5 * 19)
+    );
+    assert_eq!(tall.rgba.len(), (tall.w * tall.h * 4) as usize);
+    assert!(tall.text_h > tall.view_h && tall.text_h <= tall.h);
+    assert_eq!(
+        tall.text_h % 19,
+        0,
+        "the synopsis does not end on a whole line"
+    );
+    // It rests, climbs a whole pixel at a time, rests at the end and starts over.
+    let over = (tall.text_h - tall.view_h) as f32;
+    assert_eq!(tall.offset(2400), 0.0);
+    let mid = tall.offset(2500 + 3000);
+    assert!(
+        mid > 0.0 && mid < over && mid == mid.floor(),
+        "{mid} of {over}"
+    );
+    let run = (over / 12.0 * 1000.0).ceil() as u64;
+    assert_eq!(tall.offset(2500 + run + 100), over);
+    assert_eq!(tall.offset(5000 + run), 0.0);
+    // What is shown is the place's own size, taken from further down the picture as it climbs.
+    let [u, v, uw, vh] = tall.uv(2500 + 3000);
+    assert_eq!((u, uw), (0.0, 360.0 / tall.w as f32));
+    assert!((v - mid / tall.h as f32).abs() < 1e-6 && (vh - 95.0 / tall.h as f32).abs() < 1e-6);
+    // An album's track list is not a synopsis.
+    d.detail.as_mut().unwrap().tracks = vec!["One".into()];
+    assert!(strips(&d, 720, 480)[2].is_none());
 }
 
 /// Set SCRATCH_PNG_DIR to write list-view.png.

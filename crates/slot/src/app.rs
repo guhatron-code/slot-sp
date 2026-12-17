@@ -4,6 +4,9 @@ mod home_view;
 #[cfg(feature = "home")]
 #[path = "app_list.rs"]
 mod list_wiring;
+#[cfg(all(feature = "home", feature = "music"))]
+#[path = "app_music_nav.rs"]
+mod music_menu;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -845,7 +848,9 @@ pub struct App {
     #[cfg(feature = "home")]
     list_page: Option<list_wiring::ListPage>,
     #[cfg(feature = "home")]
-    list_strip_faces: [Option<TexId>; 2],
+    list_strip_faces: [Option<TexId>; 3],
+    #[cfg(all(feature = "home", feature = "music"))]
+    music_menu: music_menu::MusicMenu,
     /// Each console's synopses, read the first time its list is shown.
     #[cfg(feature = "home")]
     blurbs: HashMap<Platform, HashMap<String, crate::blurb::Blurb>>,
@@ -1429,7 +1434,9 @@ impl App {
             #[cfg(feature = "home")]
             list_page: None,
             #[cfg(feature = "home")]
-            list_strip_faces: [None; 2],
+            list_strip_faces: [None; 3],
+            #[cfg(all(feature = "home", feature = "music"))]
+            music_menu: music_menu::MusicMenu::default(),
             #[cfg(feature = "home")]
             blurbs: HashMap::new(),
             #[cfg(feature = "music")]
@@ -1483,17 +1490,18 @@ impl App {
         crate::boot_time::mark("root");
         let carts = scan(root).unwrap_or_default();
         #[cfg(feature = "music")]
-        crate::music_covers::prepare_in_background(
-            root.to_path_buf(),
-            carts
-                .iter()
-                .filter(|c| c.platform == Platform::Music)
-                .map(|c| (c.stem.clone(), c.rom.clone()))
-                .collect(),
-        );
+        let discs: Vec<(String, PathBuf)> = carts
+            .iter()
+            .filter(|c| c.platform == Platform::Music)
+            .map(|c| (c.stem.clone(), c.rom.clone()))
+            .collect();
+        #[cfg(feature = "music")]
+        crate::music_covers::prepare_in_background(root.to_path_buf(), discs.clone());
         retain_headers(&carts);
         crate::boot_time::mark("scan");
         let mut app = App::new(carts);
+        #[cfg(all(feature = "home", feature = "music"))]
+        app.music_menu_begin(root.to_path_buf(), discs);
         app.root = Some(root.to_path_buf());
         app.loading = loading;
         app.state = read_slot_state(root);
@@ -6644,6 +6652,8 @@ impl App {
                 | Action::RewindStart
                 | Action::FfStart
                     if self.music_playing() => {}
+                #[cfg(all(feature = "home", feature = "music"))]
+                _ if self.music_back_from_player(action) => {}
                 Action::Eject => self.eject(),
                 Action::GameMenu => self.game_menu_shortcut(),
                 Action::QuickMenu => self.tap_in_game_menu(Some(QuickRow::PLAY[0])),
@@ -17044,7 +17054,8 @@ fn music_strip_picture(said: &str) -> Vec<u8> {
     let Some(font) = slot_ui::text::label_font() else {
         return rgba;
     };
-    let (title, artist) = said.split_once('\t').unwrap_or((said, ""));
+    let mut said = said.split('\t');
+    let (title, artist) = (said.next().unwrap_or(""), said.next().unwrap_or(""));
     let playing = match artist.is_empty() {
         true => title.to_string(),
         false => format!("{title} · {artist}"),

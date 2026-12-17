@@ -11,8 +11,13 @@ use slot_store::{
 };
 
 /// Set SCRATCH_PNG_DIR to write home.png.
+/// One test wants slot to open on Home and the other not, and both say so through the same environment
+/// variable, so they take turns.
+static HOME_SWITCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn the_home_page_draws_over_the_wallpaper() {
+    let _one_at_a_time = HOME_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(surface) = HeadlessSurface::new() else {
         return;
     };
@@ -94,6 +99,7 @@ fn the_home_page_draws_over_the_wallpaper() {
 /// Set SCRATCH_PNG_DIR to write list-shelf.png.
 #[test]
 fn a_shelf_draws_as_a_list_when_list_view_is_on() {
+    let _one_at_a_time = HOME_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(surface) = HeadlessSurface::new() else {
         return;
     };
