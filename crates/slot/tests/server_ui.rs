@@ -1008,7 +1008,7 @@ mod screen {
                 return;
             };
             r.wait_scene();
-            r.run(2500);
+            r.run(400);
             let px = r.shot("geist-printing");
             centred_above_the_bar(&px);
             let (x0, y0, ..) = page_box(&px).unwrap();

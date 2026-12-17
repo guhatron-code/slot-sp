@@ -239,14 +239,12 @@ mod plain_page {
     }
 
     #[test]
-    fn nothing_is_drawn_before_the_print_starts() {
+    fn nothing_is_drawn_until_the_menu_is_away() {
         let Some(mut r) = rig((OUT_W, OUT_H)) else {
             return;
         };
-        for t in [300, PRINT_AT - 1] {
-            let px = r.at(t);
-            assert!(page_box(&px).is_none(), "something drawn at {t}");
-        }
+        let px = r.at(260);
+        assert!(page_box(&px).is_none(), "something drawn at 260");
     }
 
     #[test]
@@ -259,7 +257,7 @@ mod plain_page {
         let (sx, sy) = (x0 + 8, (y0 + y1) / 2);
         assert_eq!(at(&full, W, sx, sy), PANEL);
         let mut last = 0;
-        for t in [PRINT_AT + 800, PRINT_AT + 1600, PRINT_AT + 2400] {
+        for t in [260 + 100, 260 + 150, 260 + 210] {
             let px = r.at(t);
             let c = at(&px, W, sx, sy);
             assert!(c[2] > GROUND[2] && c[2] < PANEL[2], "{c:?} at {t}");

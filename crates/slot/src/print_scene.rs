@@ -20,6 +20,8 @@ const GAP: Millis = 140;
 const RETURN: Millis = 560;
 const CLEAR: Millis = 380;
 const DARK: Millis = 60;
+/// How long the plain page takes to come up once the menu has slid away. Only the Geist look draws by it.
+const PAGE_IN: Millis = 300;
 const DROP: Millis = 480;
 const TEAR_INTO_RIP: Millis = 710;
 
@@ -105,6 +107,10 @@ fn ratio(a: Millis, b: Millis) -> f32 {
     a as f32 / b as f32
 }
 
+fn page_fade(t: Millis) -> f32 {
+    ease(ratio(t.saturating_sub(RISE_AT), PAGE_IN).min(1.0))
+}
+
 fn held(y: f32, lift: f32, fold: f32, tear: f32) -> Paper {
     Paper {
         pivot: (FEED_X, y),
@@ -176,18 +182,17 @@ fn opening(t: Millis) -> PrintFrame {
         t if t < LAMP_AT => PrintFrame {
             printer_y: OFF_Y * (1.0 - eout(ratio(t - RISE_AT, RISE))),
             lamp_on: false,
-            fade: 0.0,
+            fade: page_fade(t),
             ..up
         },
         t if t < PRINT_AT => PrintFrame {
             lamp_on: ratio(t - LAMP_AT, LAMP) > 0.45,
-            fade: 0.0,
+            fade: page_fade(t),
             ..up
         },
         t if t < HOLD_AT => {
             let step = (ratio(t - PRINT_AT, PRINT) * STEPS).floor();
             PrintFrame {
-                fade: ease(ratio(t - PRINT_AT, PRINT)),
                 ..back(held(
                     FEED_Y + SHEET_H - SHEET_H * step / STEPS,
                     4.0,
@@ -265,8 +270,14 @@ fn closing(base: &PrintFrame, a: Millis) -> PrintFrame {
     let a = a - clear;
     if a < DROP {
         let y = base.printer_y;
+        // A page that came up before there was paper to clear goes out while the printer drops.
+        let fade = match clear {
+            0 => base.fade * (1.0 - ease(ratio(a, CLEAR).min(1.0))),
+            _ => 0.0,
+        };
         return PrintFrame {
             printer_y: lerp(y, OFF_Y, ein(ratio(a, DROP))),
+            fade,
             ..gone
         };
     }
