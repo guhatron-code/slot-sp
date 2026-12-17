@@ -1,6 +1,9 @@
 #[cfg(feature = "home")]
 #[path = "app_home.rs"]
 mod home_view;
+#[cfg(feature = "home")]
+#[path = "app_list.rs"]
+mod list_wiring;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -830,6 +833,14 @@ pub struct App {
     home_seed: u64,
     #[cfg(feature = "home")]
     playtime: crate::playtime::PlayTime,
+    /// Shelves are shown as lists with box art, not as carts.
+    #[cfg(feature = "home")]
+    list_on: bool,
+    #[cfg(feature = "home")]
+    list_page: Option<list_wiring::ListPage>,
+    /// Each console's synopses, read the first time its list is shown.
+    #[cfg(feature = "home")]
+    blurbs: HashMap<Platform, HashMap<String, crate::blurb::Blurb>>,
     /// The core says nothing is playing that should hold the device awake.
     #[cfg(feature = "music")]
     music_idle: bool,
@@ -1404,6 +1415,12 @@ impl App {
             home_seed: 0,
             #[cfg(feature = "home")]
             playtime: crate::playtime::PlayTime::default(),
+            #[cfg(feature = "home")]
+            list_on: false,
+            #[cfg(feature = "home")]
+            list_page: None,
+            #[cfg(feature = "home")]
+            blurbs: HashMap::new(),
             #[cfg(feature = "music")]
             music_idle: true,
             #[cfg(feature = "music")]
@@ -1512,6 +1529,7 @@ impl App {
         #[cfg(feature = "home")]
         {
             app.playtime = crate::playtime::PlayTime::load(root);
+            app.load_list_setting();
             if !app.single_cart() && std::env::var_os("SLOT_NO_HOME").is_none() {
                 app.open_home();
             }
@@ -3003,6 +3021,12 @@ impl App {
             QuickRow::GbcScale => Some(scale_value(self.resolved_scale(Platform::Gbc))),
             #[cfg(feature = "snes")]
             QuickRow::SnesScale => Some(scale_value(self.resolved_scale(Platform::Snes))),
+            #[cfg(feature = "home")]
+            QuickRow::ListView => Some(if self.list_on {
+                QuickValue::On
+            } else {
+                QuickValue::Off
+            }),
             #[cfg(feature = "timer")]
             QuickRow::SleepTimer => QuickValue::SLEEP
                 .into_iter()
@@ -6512,6 +6536,8 @@ impl App {
             Phase::Shelf => match action {
                 #[cfg(feature = "home")]
                 _ if self.home_input(action) => {}
+                #[cfg(feature = "home")]
+                _ if self.list_input(action) => {}
                 Action::SelectHold if self.core_picker.is_none() && self.studio.is_none() => {
                     if self.edit.is_none() {
                         let mut edit = crate::editing::Edit::selecting();
@@ -7030,6 +7056,8 @@ impl App {
             QuickRow::SnesScale => {}
             #[cfg(feature = "timer")]
             QuickRow::SleepTimer => {}
+            #[cfg(feature = "home")]
+            QuickRow::ListView => {}
         }
     }
 
@@ -7108,6 +7136,11 @@ impl App {
         if row == QuickRow::SnesScale {
             self.cycle_scale(Platform::Snes, right);
             self.persist();
+            return;
+        }
+        #[cfg(feature = "home")]
+        if row == QuickRow::ListView {
+            self.set_list_on(!self.list_on);
             return;
         }
         #[cfg(feature = "timer")]
@@ -7393,6 +7426,8 @@ impl App {
             QuickRow::SnesScale | QuickRow::ScreenSnes => return,
             #[cfg(feature = "timer")]
             QuickRow::SleepTimer => return,
+            #[cfg(feature = "home")]
+            QuickRow::ListView => return,
         }
         self.persist();
     }
@@ -7733,6 +7768,8 @@ impl App {
         self.tick_sleep_timer();
         #[cfg(feature = "home")]
         self.home_tick(dt);
+        #[cfg(feature = "home")]
+        self.list_tick();
         // A disc that stops with the screen off lets the device go to sleep after all.
         #[cfg(feature = "music")]
         if self.music_dark && !self.music_sounding() {
@@ -8893,6 +8930,10 @@ impl App {
                 None => self.draw_prompt(&self.delete_faces, out),
             };
         }
+        #[cfg(feature = "home")]
+        if self.list_shown() {
+            return self.draw_list(out);
+        }
         match &self.phase {
             Phase::SetClock {
                 picker, from_menu, ..
@@ -9076,7 +9117,17 @@ impl App {
                 self.chrome(cart, 0.0, out);
             }
             Phase::Playing { .. } if below && !self.ds_seated() => self.draw_background(out),
-            Phase::Playing { .. } => self.push_game(out),
+            Phase::Playing { .. } => {
+                self.push_game(out);
+                // The music player's picture ends in the status bar; the battery and the clock go on it.
+                #[cfg(feature = "music")]
+                if self.platform == Platform::Music && cfg!(feature = "geist") {
+                    self.draw_status_footer(out);
+                    if self.wifi_up() {
+                        slot_ui::draw_wifi_icon(self.canvas(), self.gauge(), self.wifi_face(), out);
+                    }
+                }
+            }
             Phase::Polaroids { .. } if self.guide.is_some() => {
                 if let Some((g, _)) = &self.guide {
                     g.draw(

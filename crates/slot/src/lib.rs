@@ -8,6 +8,8 @@ macro_rules! eprintln {
 pub mod app;
 pub mod art;
 pub mod audio;
+#[cfg(any(feature = "home", feature = "music"))]
+pub mod bar;
 pub mod baseos;
 pub mod bezel;
 pub mod ble;

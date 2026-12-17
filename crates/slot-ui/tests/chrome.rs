@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 use slot_store::{Cart, Platform};
 use slot_ui::{
     cart_box, edge, foot_y, housing, icon_box, opening, recess, seated_box, Canvas, Draw, Shelf,

@@ -672,17 +672,39 @@ fn both_pictures(panel: (u32, u32), cover: bool) -> (Vec<u8>, Vec<u8>) {
 }
 
 #[test]
-fn the_bottom_strip_of_both_pictures_is_left_to_the_app() {
+fn the_bottom_strip_of_both_pictures_is_the_status_bar() {
     for panel in [(720u32, 480u32), (640, 480)] {
         for cover in [false, true] {
             let (playing, list) = both_pictures(panel, cover);
             for (name, picture) in [("playing", playing), ("list", list)] {
+                // The strip is the status bar: its fill at both ends, where the app lays the battery and
+                // the clock, and the button hints in the middle.
                 let from = ((panel.1 - 32) * panel.0 * 4) as usize;
-                let stray = picture[from..]
+                let fill = [0x16, 0x11, 0x10];
+                let row = |y: u32| {
+                    let at = (y * panel.0 * 4) as usize;
+                    &picture[at..at + (panel.0 * 4) as usize]
+                };
+                for y in panel.1 - 30..panel.1 {
+                    let ends = row(y)
+                        .chunks_exact(4)
+                        .enumerate()
+                        .filter(|(x, _)| *x < 150 || *x as u32 >= panel.0 - 90)
+                        .filter(|(_, p)| p[..3] != fill)
+                        .count();
+                    assert_eq!(
+                        ends, 0,
+                        "{name} picture at {panel:?} draws at the bar's ends"
+                    );
+                }
+                let hints = picture[from..]
                     .chunks_exact(4)
-                    .filter(|p| p[..3] != GROUND_BGR)
+                    .filter(|p| p[0] > 0xd0 && p[1] > 0xd0 && p[2] > 0xd0)
                     .count();
-                assert_eq!(stray, 0, "{name} picture at {panel:?} draws in the strip");
+                assert!(
+                    hints > 40,
+                    "{name} picture at {panel:?} has no hints: {hints}"
+                );
                 let above = picture[..from]
                     .chunks_exact(4)
                     .filter(|p| p[..3] != GROUND_BGR)

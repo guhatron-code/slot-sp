@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 use slot_store::{parse_stamp, Zone, FF_SPEEDS};
 use slot_ui::{
     date_time_text, quick_label_face, quick_value_face, ClockPicker, ClockRow, QuickRow,
@@ -272,7 +273,10 @@ fn a_hidden_row_is_stepped_over_and_takes_no_place() {
     let hidden = [QuickRow::WallpaperTint, QuickRow::DateTime];
     assert_eq!(QuickRow::Wallpaper.down(&hidden), QuickRow::ShelfMode);
     assert_eq!(QuickRow::ShelfMode.up(&hidden), QuickRow::Wallpaper);
-    assert_eq!(QuickRow::Theme.up(&hidden), QuickRow::KidShelf);
+    assert_eq!(
+        QuickRow::Theme.up(&hidden),
+        *QuickRow::GENERAL.last().unwrap()
+    );
     assert_eq!(QuickRow::ShelfMode.position(&hidden), 2);
     assert_eq!(QuickRow::Wallpaper.down(&[]), QuickRow::WallpaperTint);
     assert_eq!(QuickRow::ShelfMode.position(&[]), 3);
@@ -390,6 +394,8 @@ fn a_value_is_grey_until_its_row_is_in_hand() {
     assert_eq!(inkiest(false), DIM_INK);
 }
 
+// The Geist look marks the row in hand with a box, not an arrow.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_pointer_is_a_crisp_pixel_arrow_in_the_menus_ink() {
     let p = slot_ui::quick_pointer_face();

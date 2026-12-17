@@ -150,6 +150,9 @@ pub enum QuickRow {
     Overlay,
     BatteryDisplay,
     System,
+    /// Shelves as lists with box art and a synopsis, in place of carts.
+    #[cfg(feature = "home")]
+    ListView,
     #[cfg(feature = "timer")]
     SleepTimer,
 }
@@ -158,7 +161,8 @@ impl QuickRow {
     pub const ALL: [QuickRow;
         135 + cfg!(feature = "nds") as usize
             + 2 * cfg!(feature = "snes") as usize
-            + cfg!(feature = "timer") as usize] = [
+            + cfg!(feature = "timer") as usize
+            + cfg!(feature = "home") as usize] = [
         QuickRow::FastForward,
         QuickRow::FastForwardSound,
         QuickRow::Screen,
@@ -300,6 +304,8 @@ impl QuickRow {
         QuickRow::Overlay,
         QuickRow::BatteryDisplay,
         QuickRow::System,
+        #[cfg(feature = "home")]
+        QuickRow::ListView,
         #[cfg(feature = "timer")]
         QuickRow::SleepTimer,
     ];
@@ -313,7 +319,7 @@ impl QuickRow {
         QuickRow::System,
     ];
 
-    pub const GENERAL: [QuickRow; 8] = [
+    pub const GENERAL: [QuickRow; 8 + cfg!(feature = "home") as usize] = [
         QuickRow::Theme,
         QuickRow::Wallpaper,
         QuickRow::WallpaperTint,
@@ -322,6 +328,8 @@ impl QuickRow {
         QuickRow::ShowTitles,
         QuickRow::KidMode,
         QuickRow::KidShelf,
+        #[cfg(feature = "home")]
+        QuickRow::ListView,
     ];
 
     pub const SYSTEM: [QuickRow; 7 + cfg!(feature = "timer") as usize] = [
@@ -589,6 +597,8 @@ impl QuickRow {
             | QuickRow::Nickname => &QuickRow::SYSTEM,
             #[cfg(feature = "timer")]
             QuickRow::SleepTimer => &QuickRow::SYSTEM,
+            #[cfg(feature = "home")]
+            QuickRow::ListView => &QuickRow::GENERAL,
             QuickRow::WifiPower | QuickRow::Networks => &QuickRow::WIFI,
             #[cfg(feature = "snes")]
             QuickRow::SnesScale => &QuickRow::SCREEN_SNES,
@@ -780,6 +790,8 @@ impl QuickRow {
             QuickRow::CheckUpdates => "Check for Updates",
             #[cfg(feature = "timer")]
             QuickRow::SleepTimer => "Sleep Timer",
+            #[cfg(feature = "home")]
+            QuickRow::ListView => "List View",
             QuickRow::Server => "Gamebit",
             QuickRow::Nickname => "Nickname",
             QuickRow::Romm => "RomM",

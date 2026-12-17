@@ -149,7 +149,7 @@ mod ink {
 const ROUND: f32 = 4.0;
 const RING: u32 = 2;
 /// The strip along the foot of the page left for the clock and the battery.
-pub const FOOT: u32 = 40;
+pub const FOOT: u32 = crate::bar::BAR_H;
 
 struct Page {
     w: u32,
@@ -314,7 +314,8 @@ pub fn render(data: &HomeData, cursor: Option<Tile>, w: u32, h: u32) -> Vec<u8> 
     let lit = |t: Tile| cursor == Some(t);
     let (m, gap) = (16u32, 10u32);
     let inner = w.saturating_sub(2 * m);
-    let tall = h.saturating_sub(m + FOOT);
+    // A little air between the lowest tiles and the status bar.
+    let tall = h.saturating_sub(m + FOOT + 8);
     let low_h = (tall.saturating_sub(gap)) * 34 / 100;
     let top_h = tall.saturating_sub(gap + low_h);
     let big_w = (inner.saturating_sub(gap)) * 63 / 100;
@@ -443,5 +444,6 @@ pub fn render(data: &HomeData, cursor: Option<Tile>, w: u32, h: u32) -> Vec<u8> 
             }
         }
     }
+    crate::bar::paint(&mut p.rgba, w, h, &[("A", "Open"), ("R", "Shelves")]);
     p.rgba
 }

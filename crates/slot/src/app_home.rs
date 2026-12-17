@@ -59,6 +59,7 @@ impl App {
         self.home
             .as_ref()
             .map(|v| (v.version, v.page.as_slice(), v.size.0, v.size.1))
+            .or_else(|| self.list_picture())
     }
 
     pub fn set_home_face(&mut self, tex: TexId) {
@@ -85,7 +86,7 @@ impl App {
     }
 
     /// Something is up over the shelf that Home must not hide or take presses from.
-    fn home_gives_way(&self) -> bool {
+    pub(super) fn home_gives_way(&self) -> bool {
         self.repair_prompt
             || self.forget_prompt
             || self.kid_prompt.is_some()
@@ -129,7 +130,7 @@ impl App {
         }
     }
 
-    fn ring_of(&self, cart: &Cart) -> Option<StateRing> {
+    pub(super) fn ring_of(&self, cart: &Cart) -> Option<StateRing> {
         let root = self.root.as_ref()?;
         let core =
             slot_store::core_for_platform(root, &cart.stem, cart.platform, self.state.gb_core);
@@ -316,6 +317,7 @@ impl App {
         if play && !self.unwrap_seated() {
             self.home_load = load;
             self.insert(false);
+            self.skip_insert_animation();
         }
     }
 
@@ -357,14 +359,10 @@ impl App {
             });
         }
         // The page is its own ground; only the clock and the battery are laid over its foot.
-        super::draw_footer(
-            self.canvas(),
-            self.gauge(),
-            self.bolt,
-            self.shelf_clock,
-            super::footer_ink(false),
-            out,
-        );
+        self.draw_status_footer(out);
+        if self.wifi_up() {
+            slot_ui::draw_wifi_icon(self.canvas(), self.gauge(), self.wifi_face(), out);
+        }
         // Volume, brightness and toasts show over Home as they do over the shelf.
         self.hud.draw(self.canvas(), self.now(), out);
     }

@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 use std::path::Path;
 
 use slot_power::{Battery, Charge};

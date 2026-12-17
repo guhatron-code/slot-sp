@@ -87,3 +87,76 @@ fn the_home_page_draws_over_the_wallpaper() {
         .count();
     assert!(bright > 300, "no type on the Home page");
 }
+
+/// With List View on, a shelf is a list of names with the game in hand's details beside it.
+/// Set SCRATCH_PNG_DIR to write list-shelf.png.
+#[test]
+fn a_shelf_draws_as_a_list_when_list_view_is_on() {
+    let Ok(surface) = HeadlessSurface::new() else {
+        return;
+    };
+    let Ok(mut c) = Compositor::new(&surface) else {
+        return;
+    };
+    std::env::set_var("SLOT_NO_HOME", "1");
+    let d = tmp_root_with_carts(&[
+        "Pokemon Emerald",
+        "Metroid Fusion",
+        "Zero Mission",
+        "Advance Wars",
+        "Golden Sun",
+    ]);
+    clocked(d.path());
+    slot_store::ini::write(d.path(), "Config/look.txt", "shelf", "list").unwrap();
+    let mut blurbs = std::collections::HashMap::new();
+    blurbs.insert(
+        "Advance Wars".to_string(),
+        slot::blurb::Blurb {
+            year: "2001".into(),
+            genre: "Strategy".into(),
+            developer: "Intelligent Systems".into(),
+            text: "Command an army across a map of plains, cities and seas, one turn at a time. \
+                   Capture cities to pay for tanks and planes, and outthink the rival commander."
+                .into(),
+        },
+    );
+    slot::blurb::write_blurbs(d.path(), Platform::Gba, &blurbs).unwrap();
+    let mut f = Frontend::boot(Box::new(SimPlatform::at(d.path().to_path_buf())));
+    f.upload_faces(&mut c);
+    assert!(f.app().list_on(), "the setting was not read");
+    struct Quiet;
+    impl slot_input::InputSource for Quiet {
+        fn poll(&mut self, _now: slot_input::Millis) -> Vec<slot_input::RawEvent> {
+            Vec::new()
+        }
+    }
+    for _ in 0..5 {
+        f.advance(&mut Quiet);
+        f.compose(&mut c);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let px = c.read_frame();
+    if let Ok(dir) = std::env::var("SCRATCH_PNG_DIR") {
+        let file = std::fs::File::create(format!("{dir}/list-shelf.png")).unwrap();
+        let mut e = png::Encoder::new(std::io::BufWriter::new(file), OUT_W, OUT_H);
+        e.set_color(png::ColorType::Rgba);
+        e.set_depth(png::BitDepth::Eight);
+        e.write_header().unwrap().write_image_data(&px).unwrap();
+    }
+    let at = |x: u32, y: u32| {
+        let i = ((y * OUT_W + x) * 4) as usize;
+        [px[i], px[i + 1], px[i + 2]]
+    };
+    assert_eq!(at(4, 100), [0x14, 0x15, 0x1B], "no list panel on the left");
+    assert_eq!(at(700, 200), [0x0D, 0x0F, 0x16], "the wallpaper shows");
+    assert_eq!(
+        at(4, OUT_H - 4),
+        [0x10, 0x11, 0x16],
+        "no status bar at the foot"
+    );
+    let lit = px
+        .chunks_exact(4)
+        .filter(|p| p[0] == 0x2A && p[1] == 0x2B && p[2] == 0x34)
+        .count();
+    assert!(lit > 5000, "no row is in hand: {lit}");
+}

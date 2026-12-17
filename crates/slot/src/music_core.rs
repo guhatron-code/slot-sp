@@ -1114,6 +1114,13 @@ impl MusicCore {
             Some(cursor) => self.draw_list(&mut page, cursor),
             None => self.draw_playing(&mut page),
         }
+        // The status bar and what the buttons do; the app lays the battery and the clock over its ends.
+        let hints: &[(&str, &str)] = match self.list {
+            Some(_) => &[("A", "Play"), ("X", "Play next"), ("B", "Back")],
+            None if self.paused => &[("A", "Play"), ("L R", "Track"), ("Up", "Tracks")],
+            None => &[("A", "Pause"), ("L R", "Track"), ("Up", "Tracks")],
+        };
+        crate::bar::paint(&mut page.rgba, self.w, self.h, hints);
         for (px, out) in page
             .rgba
             .chunks_exact(4)

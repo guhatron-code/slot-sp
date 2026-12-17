@@ -314,10 +314,16 @@ fn the_playing_screen_fills_a_4_3_and_a_square_panel() {
             let i = ((y * w + x) * 4) as usize;
             [px[i], px[i + 1], px[i + 2]]
         };
-        for (x, y) in [(2, 2), (w - 3, 2), (2, h - 3), (w - 3, h - 3)] {
+        // The top corners are the page's ground and the bottom ones the status bar's fill.
+        for (x, y, want) in [
+            (2, 2, [0x0D, 0x0F, 0x16]),
+            (w - 3, 2, [0x0D, 0x0F, 0x16]),
+            (240, h - 3, [0x10, 0x11, 0x16]),
+            (w - 240, h - 3, [0x10, 0x11, 0x16]),
+        ] {
             assert_eq!(
                 at(x, y),
-                [0x0D, 0x0F, 0x16],
+                want,
                 "the picture does not reach the corner at {x},{y} of {w}x{h}"
             );
         }

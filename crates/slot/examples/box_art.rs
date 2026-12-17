@@ -1,7 +1,7 @@
 //! Fetches box art for every game on a card that has none, into `Boxart/<console>/<game>.png`.
 //! Existing files are never replaced. Usage: box_art CARD_ROOT
 
-#[cfg(feature = "home")]
+#[cfg(all(feature = "home", feature = "snes"))]
 fn main() {
     use slot::art::{jobs, make};
     use slot_store::scan;
@@ -60,7 +60,7 @@ fn main() {
     println!("{found} fetched, {had} already there, {missing} not found");
 }
 
-#[cfg(not(feature = "home"))]
+#[cfg(not(all(feature = "home", feature = "snes")))]
 fn main() {
     eprintln!("build with --features snes,music,home,timer");
 }

@@ -193,6 +193,7 @@ fn snes_picture(
 }
 
 /// One picture of a game from the libretro collection, following a pointer file once.
+#[cfg(feature = "snes")]
 fn libretro_picture(
     platform: Platform,
     folder: &str,
@@ -224,6 +225,7 @@ fn libretro_picture(
 }
 
 /// A client for the picture collections, which says only that it is a tool and nothing about who runs it.
+#[cfg(feature = "snes")]
 pub fn box_agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(20)))
@@ -234,6 +236,7 @@ pub fn box_agent() -> ureq::Agent {
 
 /// The box picture of a game from the libretro collection as a PNG of at most 512 pixels on its long side.
 /// `None` when the collection has no such game or no collection for the system.
+#[cfg(feature = "snes")]
 pub fn fetch_box_png(
     agent: &ureq::Agent,
     platform: Platform,
