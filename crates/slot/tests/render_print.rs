@@ -6,7 +6,9 @@ use slot::print_scene::{
 };
 use slot::server::qr_modules;
 use slot_gfx::{paper_bounds, Canvas, Compositor, Draw, HeadlessSurface, OUT_H, OUT_W};
-use slot_ui::{receipt_face, ReceiptText};
+#[cfg(not(feature = "geist"))]
+use slot_ui::receipt_face;
+use slot_ui::ReceiptText;
 
 const PRINT_AT: u64 = 1160;
 const RIP_AT: u64 = PRINT_AT + 3200 + 350;
@@ -94,6 +96,8 @@ fn is_paper(c: [u8; 3]) -> bool {
 
 const W: usize = OUT_W as usize;
 
+// These read paper colours and a serrated edge; the personal look prints a plain page.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn resting_paper_is_right_of_printer() {
     let Some(mut r) = rig((OUT_W, OUT_H)) else {
@@ -113,6 +117,8 @@ fn resting_paper_is_right_of_printer() {
     assert!(*changed.last().unwrap() <= 675, "{changed:?}");
 }
 
+// These read paper colours and a serrated edge; the personal look prints a plain page.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn blades_cover_paper_during_print() {
     let Some(mut r) = rig((OUT_W, OUT_H)) else {
@@ -128,6 +134,40 @@ fn blades_cover_paper_during_print() {
         assert!(near(c, at(&empty, W, x, 285), 6), "tooth at {x}: {c:?}");
     }
     assert!(is_paper(at(&px, W, 218, 275)), "{:?}", at(&px, W, 218, 275));
+}
+
+#[cfg(feature = "geist")]
+#[test]
+fn the_plain_page_rests_right_of_the_printer() {
+    let Some(mut r) = rig((OUT_W, OUT_H)) else {
+        return;
+    };
+    let px = r.at(REST_AT);
+    let empty = r.bare(REST_AT);
+    assert!(near(at(&px, W, 300, 240), at(&empty, W, 300, 240), 0));
+    let changed: Vec<(usize, usize)> = (0..W)
+        .flat_map(|x| (0..OUT_H as usize).map(move |y| (x, y)))
+        .filter(|&(x, y)| {
+            let c = at(&px, W, x, y);
+            (is_paper(c) || (c.iter().all(|v| *v < 60) && c[2] >= c[0] + 5))
+                && c != at(&empty, W, x, y)
+        })
+        .collect();
+    let (first, last) = (
+        changed.iter().map(|p| p.0).min().unwrap(),
+        changed.iter().map(|p| p.0).max().unwrap(),
+    );
+    assert!(first >= 435 && last <= 675, "{first}..{last}");
+    let light = changed
+        .iter()
+        .filter(|&&(x, y)| is_paper(at(&px, W, x, y)))
+        .count();
+    let dark = changed
+        .iter()
+        .filter(|&&(x, y)| !is_paper(at(&px, W, x, y)))
+        .count();
+    assert!(light > 5000, "no light square for the code ({light})");
+    assert!(dark > 5000, "no dark page around it ({dark})");
 }
 
 #[test]
@@ -323,6 +363,8 @@ fn resting_qr_decodes() {
     assert_eq!(content, URL);
 }
 
+// These read paper colours and a serrated edge; the personal look prints a plain page.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn serrated_edge_has_no_dark_fringe() {
     let Some(mut r) = rig((OUT_W, OUT_H)) else {

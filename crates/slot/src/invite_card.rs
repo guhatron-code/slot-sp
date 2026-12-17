@@ -30,6 +30,29 @@ const LEGEND_MID: f32 = 299.0;
 const LEGEND_ROW_W: f32 = 340.0;
 const WHITE: [u8; 3] = [0xff, 0xff, 0xff];
 pub const NO_NAME: &str = "Player 1";
+const GROUND: [u8; 3] = [0x0d, 0x0f, 0x16];
+const PANEL: [u8; 3] = [0x1d, 0x1e, 0x25];
+const INK: [u8; 3] = [0xf6, 0xf4, 0xef];
+const DIM: [u8; 3] = [0xb2, 0xb2, 0xbc];
+const FAINT: [u8; 3] = [0x86, 0x87, 0x92];
+const PANEL_W: u32 = 360;
+const PANEL_H: u32 = 180;
+const PANEL_X: u32 = (CARD_W - PANEL_W) / 2;
+const PANEL_Y: u32 = (CARD_H - PANEL_H) / 2;
+const PANEL_R: f32 = 4.0;
+const PAD: u32 = 20;
+const TEXT_W: u32 = PANEL_W - 2 * PAD;
+const SMALL_PX: f32 = 14.0;
+const NAME_PX: f32 = 20.0;
+const SMALL_H: u32 = 20;
+const NAME_H: u32 = 32;
+const LABEL_MID: f32 = 30.0;
+const NAME_MID: f32 = 62.0;
+const HOW_MID: f32 = 94.0;
+const TITLE_MID: f32 = 116.0;
+const PANEL_LEGEND_MID: f32 = 148.0;
+const HOW_ROWS: [u32; 2] = [268, 296];
+const HOW_WORDS: [&str; 2] = ["Link cable", "Wireless adapter"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InviteCard {
@@ -75,7 +98,23 @@ fn line(text: &str, px: f32) -> Option<text::Layout> {
     Some(text::fit(font, text, LINE_MAX_W, 1, px, LINE_MIN_PX))
 }
 
+fn small_face(text: &str, px: f32, ink: [u8; 3]) -> UndoFace {
+    let Some(font) = text::label_font() else {
+        return empty();
+    };
+    let fitted = text::fit(font, text, TEXT_W as f32, 1, px, SMALL_PX.min(px));
+    let width = text::line_width(font, text, fitted.px, fitted.tracking);
+    let w = (width.ceil() as u32).clamp(1, TEXT_W);
+    let h = if px > SMALL_PX { NAME_H } else { SMALL_H };
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    text::draw_left(&mut rgba, w, h, &fitted, 0.0, ink);
+    UndoFace { rgba, w, h }
+}
+
 pub fn line_one_face(nickname: &str) -> UndoFace {
+    if cfg!(feature = "geist") {
+        return small_face(&format!("{nickname} wants to play"), NAME_PX, INK);
+    }
     let (Some(font), Some(whole)) = (
         text::label_font(),
         line(&format!("{nickname} wants to play"), LINE_ONE_PX),
@@ -105,6 +144,9 @@ pub fn line_one_face(nickname: &str) -> UndoFace {
 }
 
 pub fn line_two_face(title: &str) -> UndoFace {
+    if cfg!(feature = "geist") {
+        return small_face(title, SMALL_PX, FAINT);
+    }
     let (Some(font), Some(layout)) = (text::label_font(), line(title, LINE_TWO_PX)) else {
         return empty();
     };
@@ -131,7 +173,69 @@ fn rounded_distance(x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
     outside + qx.max(qy).min(0.0) - r
 }
 
+fn over(dst: &mut [u8], src: [u8; 3], a: u32) {
+    let under = dst[3] as u32 * (255 - a) / 255;
+    let out = a + under;
+    if out == 0 {
+        return;
+    }
+    for c in 0..3 {
+        dst[c] = ((src[c] as u32 * a + dst[c] as u32 * under + out / 2) / out) as u8;
+    }
+    dst[3] = out as u8;
+}
+
+fn put_line(rgba: &mut [u8], w: u32, h: u32, text: &str, ink: [u8; 3], left: u32, mid: f32) {
+    let Some(font) = text::label_font() else {
+        return;
+    };
+    let layout = text::fit(font, text, TEXT_W as f32, 1, SMALL_PX, SMALL_PX);
+    let (rw, rh) = (TEXT_W, SMALL_H);
+    let cover = text::coverage_left(rw, rh, &layout, 0.0);
+    let top = (mid - rh as f32 / 2.0).round() as u32;
+    for ry in 0..rh {
+        for rx in 0..rw {
+            let a = cover[(ry * rw + rx) as usize] as u32;
+            let (x, y) = (left + rx, top + ry);
+            if a > 0 && x < w && y < h {
+                over(&mut rgba[((y * w + x) * 4) as usize..][..4], ink, a);
+            }
+        }
+    }
+}
+
+fn geist_card_face() -> UndoFace {
+    let (w, h) = (CARD_W, CARD_H);
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    for y in 0..PANEL_H {
+        for x in 0..PANEL_W {
+            let d = rounded_distance(
+                x as f32 + 0.5,
+                y as f32 + 0.5,
+                PANEL_W as f32,
+                PANEL_H as f32,
+                PANEL_R,
+            );
+            let a = ((0.5 - d).clamp(0.0, 1.0) * 255.0).round() as u8;
+            let o = (((PANEL_Y + y) * w + PANEL_X + x) * 4) as usize;
+            rgba[o..o + 3].copy_from_slice(&PANEL);
+            rgba[o + 3] = a;
+        }
+    }
+    let left = PANEL_X + PAD;
+    let top = PANEL_Y as f32;
+    put_line(&mut rgba, w, h, "Link play", FAINT, left, top + LABEL_MID);
+    for (row, words) in HOW_ROWS.iter().zip(HOW_WORDS) {
+        let mid = *row as f32 + SMALL_H as f32 / 2.0;
+        put_line(&mut rgba, w, h, words, DIM, left, mid);
+    }
+    UndoFace { rgba, w, h }
+}
+
 pub fn card_face() -> UndoFace {
+    if cfg!(feature = "geist") {
+        return geist_card_face();
+    }
     let (w, h) = (CARD_W, CARD_H);
     let mut rgba = vec![0u8; (w * h * 4) as usize];
     let (fw, fh) = (w as f32, h as f32);
@@ -158,6 +262,9 @@ pub fn card_face() -> UndoFace {
 pub fn card_origin(screen: (u32, u32)) -> (f32, f32) {
     let (sw, sh) = (screen.0 as f32, screen.1 as f32);
     let x = ((sw - CARD_W as f32) / 2.0).floor();
+    if cfg!(feature = "geist") {
+        return (x, ((sh - CARD_H as f32) / 2.0).max(0.0).floor());
+    }
     let y = ((sh - DESIGN_H) / 2.0 + CARD_TOP).max(0.0).floor();
     (x, y)
 }
@@ -178,7 +285,102 @@ fn centred_on(out: &mut Vec<Draw>, s: Sprite, mid_x: f32, mid_y: f32) {
     tex(out, s, mid_x - w / 2.0, mid_y - h / 2.0, w, h);
 }
 
+fn part(out: &mut Vec<Draw>, s: Sprite, from: (u32, u32, u32, u32), at: (f32, f32)) {
+    let (sw, sh) = (s.w as f32, s.h as f32);
+    let (fx, fy, fw, fh) = from;
+    out.push(Draw::Part {
+        x: at.0.round(),
+        y: at.1.round(),
+        w: fw as f32,
+        h: fh as f32,
+        tex: s.tex,
+        alpha: 1.0,
+        uv: [
+            fx as f32 / sw,
+            fy as f32 / sh,
+            fw as f32 / sw,
+            fh as f32 / sh,
+        ],
+    });
+}
+
+fn draw_panel(out: &mut Vec<Draw>, faces: &InviteFaces, screen: (u32, u32)) {
+    out.push(Draw::Rect {
+        x: 0.0,
+        y: 0.0,
+        w: screen.0 as f32,
+        h: screen.1 as f32,
+        colour: [
+            GROUND[0] as f32 / 255.0,
+            GROUND[1] as f32 / 255.0,
+            GROUND[2] as f32 / 255.0,
+            SCRIM,
+        ],
+    });
+    let (x, y) = card_origin(screen);
+    let (px, py) = (x + PANEL_X as f32, y + PANEL_Y as f32);
+    part(
+        out,
+        faces.card,
+        (PANEL_X, PANEL_Y, PANEL_W, PANEL_H),
+        (px, py),
+    );
+    let left = px + PAD as f32;
+    let at = |s: Sprite, mid: f32| (left, py + mid - s.h as f32 / 2.0);
+    let (one, two) = (faces.line_one, faces.line_two);
+    tex(
+        out,
+        one,
+        at(one, NAME_MID).0,
+        at(one, NAME_MID).1,
+        one.w as f32,
+        one.h as f32,
+    );
+    tex(
+        out,
+        two,
+        at(two, TITLE_MID).0,
+        at(two, TITLE_MID).1,
+        two.w as f32,
+        two.h as f32,
+    );
+    if let Some((_, kind)) = faces.art {
+        let row = match kind {
+            LinkKind::Cable => HOW_ROWS[0],
+            LinkKind::Wireless => HOW_ROWS[1],
+        };
+        part(
+            out,
+            faces.card,
+            (PANEL_X + PAD, row, TEXT_W, SMALL_H),
+            (left, py + HOW_MID - SMALL_H as f32 / 2.0),
+        );
+    }
+    let legend_y = py + PANEL_LEGEND_MID;
+    let (b, a) = (faces.not_now, faces.join);
+    tex(
+        out,
+        b,
+        left,
+        legend_y - b.h as f32 / 2.0,
+        b.w as f32,
+        b.h as f32,
+    );
+    let right = px + (PANEL_W - PAD) as f32;
+    tex(
+        out,
+        a,
+        right - a.w as f32,
+        legend_y - a.h as f32 / 2.0,
+        a.w as f32,
+        a.h as f32,
+    );
+}
+
 pub fn draw_invite_card(out: &mut Vec<Draw>, faces: &InviteFaces, screen: (u32, u32)) {
+    if cfg!(feature = "geist") {
+        return draw_panel(out, faces, screen);
+    }
     out.push(Draw::Rect {
         x: 0.0,
         y: 0.0,

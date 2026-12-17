@@ -17,6 +17,17 @@ const TOOTH_H: f32 = 5.0;
 const PAPER: [f32; 3] = [0.945, 0.955, 0.945];
 const INK: [f32; 3] = [0.10, 0.145, 0.125];
 
+const GROUND: [u8; 3] = [0x0d, 0x0f, 0x16];
+const PANEL: [u8; 3] = [0x1d, 0x1e, 0x25];
+const PAGE_INK: [u8; 3] = [0xf6, 0xf4, 0xef];
+const DIM: [u8; 3] = [0xb2, 0xb2, 0xbc];
+const FAINT: [u8; 3] = [0x86, 0x87, 0x92];
+const PAGE_R: f32 = 4.0;
+const QUIET: usize = 4;
+const PAGE_TOP: usize = 8;
+const PAGE_GAP: usize = 10;
+const PIN_TRACK: f32 = 8.0;
+
 pub struct ReceiptText {
     pub host: Option<String>,
     pub ip: String,
@@ -260,7 +271,173 @@ fn stamp_code(ink: &mut [f32], modules: &[Vec<bool>]) -> usize {
     n * MODULE
 }
 
+fn over(dst: &mut [u8], src: [u8; 3], a: u32) {
+    let under = dst[3] as u32 * (255 - a) / 255;
+    let out = a + under;
+    if out == 0 {
+        return;
+    }
+    for c in 0..3 {
+        dst[c] = ((src[c] as u32 * a + dst[c] as u32 * under + out / 2) / out) as u8;
+    }
+    dst[3] = out as u8;
+}
+
+fn rounded_cover(x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
+    let qx = (x - w / 2.0).abs() - (w / 2.0 - r);
+    let qy = (y - h / 2.0).abs() - (h / 2.0 - r);
+    let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
+    (0.5 - (outside + qx.max(qy).min(0.0) - r)).clamp(0.0, 1.0)
+}
+
+fn fill_rounded(rgba: &mut [u8], at: (usize, usize), size: (usize, usize), colour: [u8; 3]) {
+    for y in 0..size.1 {
+        for x in 0..size.0 {
+            let cover = rounded_cover(
+                x as f32 + 0.5,
+                y as f32 + 0.5,
+                size.0 as f32,
+                size.1 as f32,
+                PAGE_R,
+            );
+            let a = (cover * 255.0).round() as u32;
+            let o = ((at.1 + y) * PW + at.0 + x) * 4;
+            over(&mut rgba[o..o + 4], colour, a);
+        }
+    }
+}
+
+struct Row<'a> {
+    text: &'a str,
+    px: f32,
+    tracking: f32,
+    ink: [u8; 3],
+    mid: usize,
+    h: usize,
+}
+
+fn put_row(rgba: &mut [u8], row: &Row) {
+    let Some(font) = text::label_font() else {
+        return;
+    };
+    let mut px = row.px;
+    while px > MIN_PX && text::line_width(font, row.text, px, row.tracking) > FIT_W {
+        px -= 0.5;
+    }
+    let layout = text::Layout {
+        lines: vec![row.text.to_string()],
+        px,
+        tracking: row.tracking,
+    };
+    let cover = text::coverage(PW as u32, row.h as u32, &layout);
+    let top = row.mid.saturating_sub(row.h / 2);
+    for ry in 0..row.h {
+        for x in 0..PW {
+            let a = cover[ry * PW + x] as u32;
+            if a > 0 && top + ry < PH {
+                let o = ((top + ry) * PW + x) * 4;
+                over(&mut rgba[o..o + 4], row.ink, a);
+            }
+        }
+    }
+}
+
+fn stamp_stop_page(rgba: &mut [u8]) {
+    let legend = print_stop_legend(DIM);
+    let (w, h) = (legend.w as usize, legend.h as usize);
+    let (ox, oy) = (PW.saturating_sub(w) / 2, CUT.saturating_sub(h + PAGE_GAP));
+    for y in 0..h {
+        for x in 0..w.min(PW) {
+            let px = &legend.rgba[(y * w + x) * 4..][..4];
+            let o = ((oy + y) * PW + ox + x) * 4;
+            over(&mut rgba[o..o + 4], [px[0], px[1], px[2]], px[3] as u32);
+        }
+    }
+}
+
+fn page() -> Vec<u8> {
+    let mut rgba = vec![0u8; PW * PH * 4];
+    fill_rounded(&mut rgba, (0, 0), (PW, PH), PANEL);
+    rgba
+}
+
+fn geist_face(modules: &[Vec<bool>], text: &ReceiptText) -> UndoFace {
+    let mut rgba = page();
+    let n = modules.len();
+    let module = ((PW - 2) / (n + 2 * QUIET)).max(1);
+    let side = (n + 2 * QUIET) * module;
+    let left = PW.saturating_sub(side) / 2;
+    fill_rounded(&mut rgba, (left, PAGE_TOP), (side, side), PAGE_INK);
+    for (r, row) in modules.iter().enumerate() {
+        for (c, on) in row.iter().enumerate() {
+            if !*on {
+                continue;
+            }
+            for dy in 0..module {
+                for dx in 0..module {
+                    let x = left + (QUIET + c) * module + dx;
+                    let y = PAGE_TOP + (QUIET + r) * module + dy;
+                    let o = (y * PW + x) * 4;
+                    rgba[o..o + 4].copy_from_slice(&[GROUND[0], GROUND[1], GROUND[2], 255]);
+                }
+            }
+        }
+    }
+    let mut y = PAGE_TOP + side + PAGE_GAP;
+    let mut row = |rgba: &mut [u8], text: &str, px: f32, track: f32, ink: [u8; 3], h: usize| {
+        let at = Row {
+            text,
+            px,
+            tracking: track,
+            ink,
+            mid: y + h / 2,
+            h,
+        };
+        put_row(rgba, &at);
+        y += h;
+    };
+    row(&mut rgba, "Scan, or go to", 14.0, 0.0, DIM, 18);
+    if let Some(host) = text.host.as_ref().filter(|h| fits(h)) {
+        row(&mut rgba, host, 26.0, 0.0, PAGE_INK, 32);
+    }
+    row(&mut rgba, &text.ip, 17.0, 0.0, DIM, 24);
+    row(&mut rgba, "PIN", 14.0, 0.0, FAINT, 18);
+    row(&mut rgba, &text.pin, 34.0, PIN_TRACK, PAGE_INK, 40);
+    stamp_stop_page(&mut rgba);
+    UndoFace {
+        rgba,
+        w: PW as u32,
+        h: PH as u32,
+    }
+}
+
+fn geist_blank(lines: &[&str]) -> UndoFace {
+    let mut rgba = page();
+    let mut mid = TOP_PAD + 16;
+    for line in lines {
+        let row = Row {
+            text: line,
+            px: 24.0,
+            tracking: 0.0,
+            ink: PAGE_INK,
+            mid,
+            h: 32,
+        };
+        put_row(&mut rgba, &row);
+        mid += 32;
+    }
+    stamp_stop_page(&mut rgba);
+    UndoFace {
+        rgba,
+        w: PW as u32,
+        h: PH as u32,
+    }
+}
+
 pub fn receipt_face(modules: &[Vec<bool>], text: &ReceiptText) -> UndoFace {
+    if cfg!(feature = "geist") {
+        return geist_face(modules, text);
+    }
     let mut ink = vec![0.0; PW * PH];
     let side = stamp_code(&mut ink, modules);
     let mut lines = vec![Line {
@@ -294,6 +471,9 @@ pub fn receipt_face(modules: &[Vec<bool>], text: &ReceiptText) -> UndoFace {
 }
 
 pub fn receipt_blank(lines: &[&str]) -> UndoFace {
+    if cfg!(feature = "geist") {
+        return geist_blank(lines);
+    }
     let rows: Vec<Line> = lines
         .iter()
         .map(|l| Line {
