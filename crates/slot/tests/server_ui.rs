@@ -777,6 +777,8 @@ mod screen {
         [px[o], px[o + 1], px[o + 2]]
     }
 
+    // Stock slot's look; the Geist look draws this differently.
+    #[cfg(not(feature = "geist"))]
     fn paper_lit(px: &[u8]) -> usize {
         (60..440)
             .flat_map(|y| (450..660).map(move |x| (x, y)))
@@ -784,6 +786,8 @@ mod screen {
             .count()
     }
 
+    // Stock slot's look; the Geist look draws this differently.
+    #[cfg(not(feature = "geist"))]
     #[test]
     fn a_skips_the_print_and_leaves_the_paper_at_rest() {
         let Some(mut r) = Rig::new(net(&[free_port()])) else {
@@ -802,6 +806,8 @@ mod screen {
         assert!(r.f.app().server_open());
     }
 
+    // Stock slot's look; the Geist look draws this differently.
+    #[cfg(not(feature = "geist"))]
     #[test]
     fn the_paper_rests_on_screen_and_b_brings_the_menu_back() {
         let port = free_port();
@@ -859,6 +865,8 @@ mod screen {
         r.wait_closed();
     }
 
+    // Stock slot's look; the Geist look draws this differently.
+    #[cfg(not(feature = "geist"))]
     #[test]
     fn the_failure_papers_print() {
         let taken = TcpListener::bind(("0.0.0.0", 0)).unwrap();
@@ -880,6 +888,8 @@ mod screen {
         }
     }
 
+    // Stock slot's look; the Geist look draws this differently.
+    #[cfg(not(feature = "geist"))]
     #[test]
     fn the_resting_screen_fits_the_640_panel() {
         let Some(mut r) = Rig::sized(net(&[free_port()]), (640, 480)) else {
@@ -909,6 +919,176 @@ mod screen {
             .filter(|&(x, y)| at(x, y).iter().all(|c| *c < 100))
             .count();
         assert!(legend > 20, "{legend}");
+    }
+
+    #[cfg(feature = "geist")]
+    mod plain_page {
+        use super::*;
+
+        const GROUND: [u8; 3] = [0x0d, 0x0f, 0x16];
+        const BAR_FILL: [u8; 3] = [0x10, 0x11, 0x16];
+        const PANEL: [u8; 3] = [0x1d, 0x1e, 0x25];
+        const ABOVE: usize = OUT_H as usize - 32;
+
+        fn page_box(px: &[u8]) -> Option<(usize, usize, usize, usize)> {
+            let mut b: Option<(usize, usize, usize, usize)> = None;
+            for y in 0..ABOVE {
+                for x in 0..OUT_W as usize {
+                    if at(px, x, y) != GROUND {
+                        let (x0, y0, x1, y1) = b.unwrap_or((x, y, x, y));
+                        b = Some((x0.min(x), y0.min(y), x1.max(x), y1.max(y)));
+                    }
+                }
+            }
+            b
+        }
+
+        fn centred_above_the_bar(px: &[u8]) {
+            let w = OUT_W as usize;
+            let (x0, y0, x1, y1) = page_box(px).expect("no page on the ground");
+            assert!(
+                x0.abs_diff(w - 1 - x1) <= 1,
+                "left {x0}, right {}",
+                w - 1 - x1
+            );
+            let below = ABOVE - 1 - y1;
+            assert!(y0 >= 12 && below >= 12, "{y0} above, {below} below");
+            assert!(y0.abs_diff(below) <= 1, "{y0} above, {below} below");
+            for y in 0..ABOVE {
+                for x in 0..w {
+                    let inside = (x0..=x1).contains(&x) && (y0..=y1).contains(&y);
+                    assert!(
+                        inside || at(px, x, y) == GROUND,
+                        "stray {:?} at {x},{y}",
+                        at(px, x, y)
+                    );
+                }
+            }
+        }
+
+        fn the_bar_is_there(px: &[u8]) {
+            for x in [200, 520] {
+                assert_eq!(at(px, x, OUT_H as usize - 3), BAR_FILL, "bar fill at {x}");
+            }
+            let hint = (OUT_H as usize - 28..OUT_H as usize - 4)
+                .flat_map(|y| (250..360).map(move |x| (x, y)))
+                .filter(|&(x, y)| at(px, x, y).iter().all(|c| *c > 0x90))
+                .count();
+            assert!(hint > 20, "the B Stop hint is not on the bar ({hint})");
+        }
+
+        #[test]
+        fn at_rest_the_page_stands_on_the_ground_with_the_bar_under_it() {
+            let Some(mut r) = Rig::new(net(&[free_port()])) else {
+                return;
+            };
+            r.wait_scene();
+            r.run(REST);
+            let px = r.shot("geist-rest");
+            let w = OUT_W as usize;
+            for (x, y) in [(0, 0), (w - 1, 0), (0, ABOVE - 1), (w - 1, ABOVE - 1)] {
+                assert_eq!(at(&px, x, y), GROUND, "corner {x},{y}");
+            }
+            centred_above_the_bar(&px);
+            the_bar_is_there(&px);
+            let grey = |x: usize, y: usize| {
+                let c = at(&px, x, y);
+                ((c[0] as u32 + c[1] as u32 + c[2] as u32) / 3) as u8
+            };
+            let mut img = rqrr::PreparedImage::prepare_from_greyscale(w, OUT_H as usize, grey);
+            let grids = img.detect_grids();
+            assert_eq!(grids.len(), 1);
+            let (_, content) = grids[0].decode().unwrap();
+            assert!(content.starts_with("http://"), "{content}");
+        }
+
+        #[test]
+        fn mid_print_the_page_is_partly_faded_on_the_same_spot() {
+            let Some(mut r) = Rig::new(net(&[free_port()])) else {
+                return;
+            };
+            r.wait_scene();
+            r.run(2500);
+            let px = r.shot("geist-printing");
+            centred_above_the_bar(&px);
+            let (x0, y0, ..) = page_box(&px).unwrap();
+            let c = at(&px, x0 + 8, y0 + 120);
+            assert!(c[2] > GROUND[2] && c[2] < PANEL[2], "{c:?}");
+            the_bar_is_there(&px);
+            r.run(REST);
+            let rest = r.shot("geist-rest-after");
+            assert_eq!(at(&rest, x0 + 8, y0 + 120), PANEL);
+            assert_eq!(page_box(&rest).map(|b| (b.0, b.1)), Some((x0, y0)));
+        }
+
+        #[test]
+        fn b_fades_the_page_out_and_brings_the_menu_back() {
+            let Some(mut r) = Rig::new(net(&[free_port()])) else {
+                return;
+            };
+            r.wait_scene();
+            r.run(REST);
+            r.tap(Btn::B);
+            r.wait_closed();
+            r.step(16);
+            let back = r.shot("geist-back");
+            assert!(matches!(
+                r.f.app().phase(),
+                Phase::QuickMenu {
+                    row: QuickRow::Server
+                }
+            ));
+            let split = |a: u8, b: u8| a.abs_diff(b) > 4;
+            let off = back
+                .iter()
+                .zip(&r.menu)
+                .filter(|(a, b)| split(**a, **b))
+                .count();
+            assert!(off < 2_000, "the menu came back different: {off}");
+        }
+
+        #[test]
+        fn the_failure_pages_stand_on_the_ground_too() {
+            let taken = TcpListener::bind(("0.0.0.0", 0)).unwrap();
+            let taken_port = taken.local_addr().unwrap().port();
+            let no_wifi = ServerNet {
+                ip: no_lan,
+                ..net(&[free_port()])
+            };
+            for (name, net) in [("no-wifi", no_wifi), ("failed", net(&[taken_port]))] {
+                let Some(mut r) = Rig::new(net) else {
+                    return;
+                };
+                r.wait_scene();
+                r.run(REST);
+                let px = r.shot(name);
+                centred_above_the_bar(&px);
+                the_bar_is_there(&px);
+                r.tap(Btn::B);
+                r.wait_closed();
+            }
+        }
+
+        #[test]
+        fn the_page_is_centred_on_the_640_panel() {
+            let Some(mut r) = Rig::sized(net(&[free_port()]), (640, 480)) else {
+                return;
+            };
+            r.wait_scene();
+            r.run(REST);
+            let px = r.shot("geist-rest-640");
+            assert_eq!(r.c.frame_size(), (640, 480));
+            let at = |x: usize, y: usize| {
+                let o = (y * 640 + x) * 4;
+                [px[o], px[o + 1], px[o + 2]]
+            };
+            let lit: Vec<usize> = (0..640)
+                .filter(|&x| (0..ABOVE).any(|y| at(x, y) != GROUND))
+                .collect();
+            let (first, last) = (lit[0], *lit.last().unwrap());
+            assert_eq!(last - first + 1, 520);
+            assert!(first.abs_diff(639 - last) <= 1, "{first}..{last}");
+        }
     }
 
     #[test]

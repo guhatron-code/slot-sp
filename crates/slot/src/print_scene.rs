@@ -5,7 +5,8 @@ use crate::app::shift_down;
 use slot_gfx::{paper_flap_shows, Canvas, Compositor, Draw, GfxError, TexId, OUT_H, OUT_W};
 use slot_input::Millis;
 use slot_ui::{
-    cover_bytes, default_background, ease, receipt_blank, receipt_face, ReceiptText, UndoFace,
+    cover_bytes, default_background, ease, footer_ink, prompt_legends, receipt_blank, receipt_face,
+    ReceiptText, UndoFace, BAR_H, PLAIN_GROUND, PLAIN_PAGE_H, PLAIN_PAGE_W,
 };
 
 const SLIDE: Millis = 260;
@@ -74,6 +75,8 @@ pub struct PrintFrame {
     pub lamp_on: bool,
     pub paper: Option<Paper>,
     pub paper_in_front: bool,
+    /// How much of the plain page shows in the Geist look, which draws no printer.
+    pub fade: f32,
 }
 
 pub struct PrintScene {
@@ -151,6 +154,7 @@ fn opening(t: Millis) -> PrintFrame {
         lamp_on: true,
         paper: None,
         paper_in_front: false,
+        fade: 1.0,
     };
     let front = |paper| PrintFrame {
         paper: Some(paper),
@@ -166,25 +170,31 @@ fn opening(t: Millis) -> PrintFrame {
             slide: 1.0 - ease(ratio(t, SLIDE)),
             printer_y: OFF_Y,
             lamp_on: false,
+            fade: 0.0,
             ..up
         },
         t if t < LAMP_AT => PrintFrame {
             printer_y: OFF_Y * (1.0 - eout(ratio(t - RISE_AT, RISE))),
             lamp_on: false,
+            fade: 0.0,
             ..up
         },
         t if t < PRINT_AT => PrintFrame {
             lamp_on: ratio(t - LAMP_AT, LAMP) > 0.45,
+            fade: 0.0,
             ..up
         },
         t if t < HOLD_AT => {
             let step = (ratio(t - PRINT_AT, PRINT) * STEPS).floor();
-            back(held(
-                FEED_Y + SHEET_H - SHEET_H * step / STEPS,
-                4.0,
-                FLAT,
-                NO_CUT,
-            ))
+            PrintFrame {
+                fade: ease(ratio(t - PRINT_AT, PRINT)),
+                ..back(held(
+                    FEED_Y + SHEET_H - SHEET_H * step / STEPS,
+                    4.0,
+                    FLAT,
+                    NO_CUT,
+                ))
+            }
         }
         t if t < RIP_AT => back(held(FEED_Y, 4.0, FLAT, NO_CUT)),
         t if t < CARRY_AT => back(ripping(t - RIP_AT)),
@@ -239,12 +249,14 @@ fn closing(base: &PrintFrame, a: Millis) -> PrintFrame {
         let p = ratio(a, CLEAR);
         return PrintFrame {
             paper: base.paper.map(|paper| cleared(base, paper, p)),
+            fade: base.fade * (1.0 - ease(p)),
             ..*base
         };
     }
     let gone = PrintFrame {
         lamp_on: false,
         paper: None,
+        fade: 0.0,
         ..*base
     };
     if a < clear {
@@ -361,6 +373,7 @@ pub struct StageArt {
     printer: Vec<u8>,
     front: Vec<u8>,
     lamp: UndoFace,
+    stop: UndoFace,
 }
 
 pub struct PrintArt {
@@ -406,10 +419,12 @@ pub fn print_art(job: PaperJob) -> Option<PrintArt> {
 }
 
 pub fn stage_art() -> Option<StageArt> {
+    let [stop, _] = prompt_legends(footer_ink(false), "Stop", "");
     Some(StageArt {
         printer: cover_bytes(PRINTER_PNG, OUT_W, OUT_H)?,
         front: cover_bytes(FRONT_PNG, OUT_W, OUT_H)?,
         lamp: lamp_disc(),
+        stop,
     })
 }
 
@@ -465,6 +480,7 @@ pub struct PrintTextures {
     front: TexId,
     paper: TexId,
     lamp: (TexId, u32),
+    stop: (TexId, u32),
 }
 
 impl PrintTextures {
@@ -479,7 +495,16 @@ impl PrintTextures {
                 c.create_texture(art.lamp.w, art.lamp.h, &art.lamp.rgba),
                 art.lamp.w,
             ),
+            stop: (
+                c.create_texture(art.stop.w, art.stop.h, &art.stop.rgba),
+                art.stop.w,
+            ),
         })
+    }
+
+    /// The "B Stop" hint, for the status bar in the Geist look.
+    pub fn stop(&self) -> (TexId, u32) {
+        self.stop
     }
 
     pub fn paper(&self) -> TexId {
@@ -504,7 +529,35 @@ fn paper_draw(tex: TexId, p: &Paper, shift: f32, flap: bool) -> Draw {
     }
 }
 
+/// The Geist look: the page alone on the plain ground, above the status bar. The ground follows
+/// the slide, so the screen under it shows through while the scene comes and goes.
+fn plain_draws(f: &PrintFrame, tex: &PrintTextures, canvas: Canvas, out: &mut Vec<Draw>) {
+    let ground = PLAIN_GROUND.map(|c| f32::from(c) / 255.0);
+    out.push(Draw::Rect {
+        x: 0.0,
+        y: 0.0,
+        w: canvas.w,
+        h: canvas.h,
+        colour: [ground[0], ground[1], ground[2], 1.0 - f.slide],
+    });
+    if f.fade <= 0.0 {
+        return;
+    }
+    let (w, h) = (PLAIN_PAGE_W as f32, PLAIN_PAGE_H as f32);
+    out.push(Draw::Tex {
+        x: canvas.centred(w).floor(),
+        y: ((canvas.h - BAR_H - h) / 2.0).floor(),
+        w,
+        h,
+        tex: tex.paper,
+        alpha: f.fade,
+    });
+}
+
 pub fn print_draws(f: &PrintFrame, tex: &PrintTextures, canvas: Canvas, out: &mut Vec<Draw>) {
+    if cfg!(feature = "geist") {
+        return plain_draws(f, tex, canvas, out);
+    }
     let from = out.len();
     if canvas.h > OUT_H as f32 {
         let wide = canvas.w / canvas.h > SCENE_W / OUT_H as f32;

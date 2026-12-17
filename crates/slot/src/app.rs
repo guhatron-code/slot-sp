@@ -14319,6 +14319,11 @@ impl App {
             return print_draws(frame, tex, self.canvas(), out);
         }
         print_draws(frame, tex, self.canvas(), out);
+        if cfg!(feature = "geist") {
+            // The page stands on the plain ground with the status bar under it.
+            self.draw_foot(out);
+            self.draw_side_legend(tex.stop(), false, self.legend_y(), out);
+        }
         self.hud.draw(self.canvas(), self.now(), out);
     }
 

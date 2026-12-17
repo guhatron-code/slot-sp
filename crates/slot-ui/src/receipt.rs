@@ -24,9 +24,17 @@ const DIM: [u8; 3] = [0xb2, 0xb2, 0xbc];
 const FAINT: [u8; 3] = [0x86, 0x87, 0x92];
 const PAGE_R: f32 = 4.0;
 const QUIET: usize = 4;
-const PAGE_TOP: usize = 8;
-const PAGE_GAP: usize = 10;
 const PIN_TRACK: f32 = 8.0;
+const GW: usize = PLAIN_PAGE_W as usize;
+const GH: usize = PLAIN_PAGE_H as usize;
+const PAGE_PAD: usize = 20;
+const QR_BOX: usize = 200;
+const COLUMN_GAP: usize = 28;
+const PIN_GAP: usize = 14;
+
+/// The plain page in the Geist look: the code on the left, the address and PIN on the right.
+pub const PLAIN_PAGE_W: u32 = 520;
+pub const PLAIN_PAGE_H: u32 = 240;
 
 pub struct ReceiptText {
     pub host: Option<String>,
@@ -104,9 +112,9 @@ fn fitted(font: &fontdue::Font, text: &str, px: f32, fit_w: f32, min_px: f32) ->
     px
 }
 
-fn fits(line: &str) -> bool {
+fn fits(line: &str, width: f32) -> bool {
     text::label_font()
-        .is_none_or(|font| text::line_width(font, &text::cased(line), MIN_PX, 0.0) <= FIT_W)
+        .is_none_or(|font| text::line_width(font, &text::cased(line), MIN_PX, 0.0) <= width)
 }
 
 fn raster(lines: &[Line], top: usize, w: usize, h: usize, fit_w: f32, min_px: f32) -> Vec<f32> {
@@ -301,19 +309,23 @@ fn fill_rounded(rgba: &mut [u8], at: (usize, usize), size: (usize, usize), colou
                 PAGE_R,
             );
             let a = (cover * 255.0).round() as u32;
-            let o = ((at.1 + y) * PW + at.0 + x) * 4;
+            let o = ((at.1 + y) * GW + at.0 + x) * 4;
             over(&mut rgba[o..o + 4], colour, a);
         }
     }
 }
 
+/// One line of type on the plain page, `h` tall at `top`, between `left` and `left + width`.
 struct Row<'a> {
     text: &'a str,
     px: f32,
     tracking: f32,
     ink: [u8; 3],
-    mid: usize,
+    top: usize,
     h: usize,
+    left: usize,
+    width: usize,
+    centred: bool,
 }
 
 fn put_row(rgba: &mut [u8], row: &Row) {
@@ -321,7 +333,7 @@ fn put_row(rgba: &mut [u8], row: &Row) {
         return;
     };
     let mut px = row.px;
-    while px > MIN_PX && text::line_width(font, row.text, px, row.tracking) > FIT_W {
+    while px > MIN_PX && text::line_width(font, row.text, px, row.tracking) > row.width as f32 {
         px -= 0.5;
     }
     let layout = text::Layout {
@@ -329,45 +341,35 @@ fn put_row(rgba: &mut [u8], row: &Row) {
         px,
         tracking: row.tracking,
     };
-    let cover = text::coverage(PW as u32, row.h as u32, &layout);
-    let top = row.mid.saturating_sub(row.h / 2);
+    let (w, h) = (row.width as u32, row.h as u32);
+    let cover = match row.centred {
+        true => text::coverage(w, h, &layout),
+        false => text::coverage_left(w, h, &layout, 0.0),
+    };
     for ry in 0..row.h {
-        for x in 0..PW {
-            let a = cover[ry * PW + x] as u32;
-            if a > 0 && top + ry < PH {
-                let o = ((top + ry) * PW + x) * 4;
+        for rx in 0..row.width {
+            let a = cover[ry * row.width + rx] as u32;
+            if a > 0 && row.top + ry < GH && row.left + rx < GW {
+                let o = ((row.top + ry) * GW + row.left + rx) * 4;
                 over(&mut rgba[o..o + 4], row.ink, a);
             }
         }
     }
 }
 
-fn stamp_stop_page(rgba: &mut [u8]) {
-    let legend = print_stop_legend(DIM);
-    let (w, h) = (legend.w as usize, legend.h as usize);
-    let (ox, oy) = (PW.saturating_sub(w) / 2, CUT.saturating_sub(h + PAGE_GAP));
-    for y in 0..h {
-        for x in 0..w.min(PW) {
-            let px = &legend.rgba[(y * w + x) * 4..][..4];
-            let o = ((oy + y) * PW + ox + x) * 4;
-            over(&mut rgba[o..o + 4], [px[0], px[1], px[2]], px[3] as u32);
-        }
-    }
-}
-
 fn page() -> Vec<u8> {
-    let mut rgba = vec![0u8; PW * PH * 4];
-    fill_rounded(&mut rgba, (0, 0), (PW, PH), PANEL);
+    let mut rgba = vec![0u8; GW * GH * 4];
+    fill_rounded(&mut rgba, (0, 0), (GW, GH), PANEL);
     rgba
 }
 
 fn geist_face(modules: &[Vec<bool>], text: &ReceiptText) -> UndoFace {
     let mut rgba = page();
     let n = modules.len();
-    let module = ((PW - 2) / (n + 2 * QUIET)).max(1);
+    let module = (QR_BOX / (n + 2 * QUIET)).max(1);
     let side = (n + 2 * QUIET) * module;
-    let left = PW.saturating_sub(side) / 2;
-    fill_rounded(&mut rgba, (left, PAGE_TOP), (side, side), PAGE_INK);
+    let top = GH.saturating_sub(side) / 2;
+    fill_rounded(&mut rgba, (PAGE_PAD, top), (side, side), PAGE_INK);
     for (r, row) in modules.iter().enumerate() {
         for (c, on) in row.iter().enumerate() {
             if !*on {
@@ -375,62 +377,73 @@ fn geist_face(modules: &[Vec<bool>], text: &ReceiptText) -> UndoFace {
             }
             for dy in 0..module {
                 for dx in 0..module {
-                    let x = left + (QUIET + c) * module + dx;
-                    let y = PAGE_TOP + (QUIET + r) * module + dy;
-                    let o = (y * PW + x) * 4;
+                    let x = PAGE_PAD + (QUIET + c) * module + dx;
+                    let y = top + (QUIET + r) * module + dy;
+                    let o = (y * GW + x) * 4;
                     rgba[o..o + 4].copy_from_slice(&[GROUND[0], GROUND[1], GROUND[2], 255]);
                 }
             }
         }
     }
-    let mut y = PAGE_TOP + side + PAGE_GAP;
-    let mut row = |rgba: &mut [u8], text: &str, px: f32, track: f32, ink: [u8; 3], h: usize| {
+    let left = PAGE_PAD + side + COLUMN_GAP;
+    let width = GW.saturating_sub(left + PAGE_PAD);
+    let host = text.host.as_ref().filter(|h| fits(h, width as f32));
+    // (text, size, tracking, ink, height, space before)
+    let mut rows = vec![("Scan, or go to", 14.0, 0.0, DIM, 18, 0)];
+    if let Some(host) = host {
+        rows.push((host.as_str(), 26.0, 0.0, PAGE_INK, 32, 0));
+    }
+    rows.push((text.ip.as_str(), 17.0, 0.0, DIM, 24, 0));
+    rows.push(("PIN", 14.0, 0.0, FAINT, 18, PIN_GAP));
+    rows.push((text.pin.as_str(), 34.0, PIN_TRACK, PAGE_INK, 40, 0));
+    let total: usize = rows.iter().map(|r| r.4 + r.5).sum();
+    let mut y = GH.saturating_sub(total) / 2;
+    for (text, px, tracking, ink, h, before) in rows {
+        y += before;
         let at = Row {
             text,
             px,
-            tracking: track,
+            tracking,
             ink,
-            mid: y + h / 2,
+            top: y,
             h,
+            left,
+            width,
+            centred: false,
         };
-        put_row(rgba, &at);
+        put_row(&mut rgba, &at);
         y += h;
-    };
-    row(&mut rgba, "Scan, or go to", 14.0, 0.0, DIM, 18);
-    if let Some(host) = text.host.as_ref().filter(|h| fits(h)) {
-        row(&mut rgba, host, 26.0, 0.0, PAGE_INK, 32);
     }
-    row(&mut rgba, &text.ip, 17.0, 0.0, DIM, 24);
-    row(&mut rgba, "PIN", 14.0, 0.0, FAINT, 18);
-    row(&mut rgba, &text.pin, 34.0, PIN_TRACK, PAGE_INK, 40);
-    stamp_stop_page(&mut rgba);
     UndoFace {
         rgba,
-        w: PW as u32,
-        h: PH as u32,
+        w: GW as u32,
+        h: GH as u32,
     }
 }
 
 fn geist_blank(lines: &[&str]) -> UndoFace {
     let mut rgba = page();
-    let mut mid = TOP_PAD + 16;
+    let h = 32;
+    let mut y = GH.saturating_sub(h * lines.len()) / 2;
     for line in lines {
         let row = Row {
             text: line,
             px: 24.0,
             tracking: 0.0,
             ink: PAGE_INK,
-            mid,
-            h: 32,
+            top: y,
+            h,
+            left: PAGE_PAD,
+            width: GW - 2 * PAGE_PAD,
+            centred: true,
         };
         put_row(&mut rgba, &row);
-        mid += 32;
+        y += h;
     }
-    stamp_stop_page(&mut rgba);
     UndoFace {
         rgba,
-        w: PW as u32,
-        h: PH as u32,
+        w: GW as u32,
+        h: GH as u32,
     }
 }
 
@@ -448,7 +461,7 @@ pub fn receipt_face(modules: &[Vec<bool>], text: &ReceiptText) -> UndoFace {
         px: 18.0,
         gap: 24,
     }];
-    if let Some(host) = text.host.as_ref().filter(|h| fits(h)) {
+    if let Some(host) = text.host.as_ref().filter(|h| fits(h, FIT_W)) {
         lines.push(Line {
             text: text::cased(host),
             px: 26.0,

@@ -90,11 +90,20 @@ struct Up {
     job: PaperJob,
 }
 
+/// What the plain page says: the Geist look keeps to mixed case.
+fn page_line(text: &'static str) -> &'static str {
+    match (cfg!(feature = "geist"), text) {
+        (true, NO_WIFI) => "No Wi-Fi",
+        (true, SERVER_FAILED) => "Gamebit failed",
+        _ => text,
+    }
+}
+
 fn plain(text: &'static str) -> Up {
     Up {
         serving: None,
         paper: ServerPaper::Plain(text),
-        job: PaperJob::Blank(vec![text.to_string()]),
+        job: PaperJob::Blank(vec![page_line(text).to_string()]),
     }
 }
 

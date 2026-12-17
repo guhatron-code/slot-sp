@@ -58,6 +58,7 @@ impl Rig {
         self.c.read_frame()
     }
 
+    #[cfg(not(feature = "geist"))]
     fn sheet_only(&mut self, f: &PrintFrame) -> Vec<u8> {
         let mut d = Vec::new();
         print_draws(f, &self.tex, self.canvas, &mut d);
@@ -90,13 +91,14 @@ fn near(a: [u8; 3], b: [u8; 3], by: i32) -> bool {
     (0..3).all(|i| (a[i] as i32 - b[i] as i32).abs() <= by)
 }
 
+#[cfg(not(feature = "geist"))]
 fn is_paper(c: [u8; 3]) -> bool {
     c.iter().all(|v| *v > 170)
 }
 
 const W: usize = OUT_W as usize;
 
-// These read paper colours and a serrated edge; the personal look prints a plain page.
+// Stock slot's look; the Geist look draws this differently.
 #[cfg(not(feature = "geist"))]
 #[test]
 fn resting_paper_is_right_of_printer() {
@@ -117,7 +119,7 @@ fn resting_paper_is_right_of_printer() {
     assert!(*changed.last().unwrap() <= 675, "{changed:?}");
 }
 
-// These read paper colours and a serrated edge; the personal look prints a plain page.
+// Stock slot's look; the Geist look draws this differently.
 #[cfg(not(feature = "geist"))]
 #[test]
 fn blades_cover_paper_during_print() {
@@ -137,39 +139,164 @@ fn blades_cover_paper_during_print() {
 }
 
 #[cfg(feature = "geist")]
-#[test]
-fn the_plain_page_rests_right_of_the_printer() {
-    let Some(mut r) = rig((OUT_W, OUT_H)) else {
-        return;
-    };
-    let px = r.at(REST_AT);
-    let empty = r.bare(REST_AT);
-    assert!(near(at(&px, W, 300, 240), at(&empty, W, 300, 240), 0));
-    let changed: Vec<(usize, usize)> = (0..W)
-        .flat_map(|x| (0..OUT_H as usize).map(move |y| (x, y)))
-        .filter(|&(x, y)| {
-            let c = at(&px, W, x, y);
-            (is_paper(c) || (c.iter().all(|v| *v < 60) && c[2] >= c[0] + 5))
-                && c != at(&empty, W, x, y)
+mod plain_page {
+    use super::*;
+
+    const GROUND: [u8; 3] = [0x0d, 0x0f, 0x16];
+    const PANEL: [u8; 3] = [0x1d, 0x1e, 0x25];
+    const INKS: [[u8; 3]; 4] = [
+        [0xf6, 0xf4, 0xef],
+        [0xb2, 0xb2, 0xbc],
+        [0x86, 0x87, 0x92],
+        GROUND,
+    ];
+    const BAR: usize = 32;
+    const ABOVE: usize = OUT_H as usize - BAR;
+
+    /// The box round everything that is not the ground, above the status bar.
+    fn page_box(px: &[u8]) -> Option<(usize, usize, usize, usize)> {
+        let mut b: Option<(usize, usize, usize, usize)> = None;
+        for y in 0..ABOVE {
+            for x in 0..W {
+                if at(px, W, x, y) != GROUND {
+                    let (x0, y0, x1, y1) = b.unwrap_or((x, y, x, y));
+                    b = Some((x0.min(x), y0.min(y), x1.max(x), y1.max(y)));
+                }
+            }
+        }
+        b
+    }
+
+    fn on_a_blend(c: [u8; 3]) -> bool {
+        INKS.iter().chain([&PANEL]).any(|ink| {
+            let d: Vec<f32> = (0..3).map(|k| ink[k] as f32 - PANEL[k] as f32).collect();
+            let len2: f32 = d.iter().map(|v| v * v).sum();
+            let t = match len2 == 0.0 {
+                true => 0.0,
+                false => ((0..3)
+                    .map(|k| (c[k] as f32 - PANEL[k] as f32) * d[k])
+                    .sum::<f32>()
+                    / len2)
+                    .clamp(0.0, 1.0),
+            };
+            (0..3).all(|k| (PANEL[k] as f32 + d[k] * t - c[k] as f32).abs() <= 3.0)
         })
-        .collect();
-    let (first, last) = (
-        changed.iter().map(|p| p.0).min().unwrap(),
-        changed.iter().map(|p| p.0).max().unwrap(),
-    );
-    assert!(first >= 435 && last <= 675, "{first}..{last}");
-    let light = changed
-        .iter()
-        .filter(|&&(x, y)| is_paper(at(&px, W, x, y)))
-        .count();
-    let dark = changed
-        .iter()
-        .filter(|&&(x, y)| !is_paper(at(&px, W, x, y)))
-        .count();
-    assert!(light > 5000, "no light square for the code ({light})");
-    assert!(dark > 5000, "no dark page around it ({dark})");
+    }
+
+    #[test]
+    fn at_rest_the_corners_are_the_plain_ground_and_nothing_else_is_drawn() {
+        let Some(mut r) = rig((OUT_W, OUT_H)) else {
+            return;
+        };
+        let px = r.at(REST_AT);
+        for (x, y) in [(0, 0), (W - 1, 0), (0, ABOVE - 1), (W - 1, ABOVE - 1)] {
+            assert_eq!(at(&px, W, x, y), GROUND, "corner {x},{y}");
+        }
+        let (x0, y0, x1, y1) = page_box(&px).expect("no page");
+        for y in 0..ABOVE {
+            for x in 0..W {
+                let c = at(&px, W, x, y);
+                let inside = (x0..=x1).contains(&x) && (y0..=y1).contains(&y);
+                match inside {
+                    true => assert!(on_a_blend(c), "stray colour {c:?} at {x},{y}"),
+                    false => assert_eq!(c, GROUND, "stray colour {c:?} at {x},{y}"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_page_is_centred_across_and_wholly_above_the_bar() {
+        let Some(mut r) = rig((OUT_W, OUT_H)) else {
+            return;
+        };
+        let px = r.at(REST_AT);
+        let (x0, y0, x1, y1) = page_box(&px).expect("no page");
+        let (left, right) = (x0, W - 1 - x1);
+        assert!(left.abs_diff(right) <= 1, "margins {left} and {right}");
+        assert_eq!((x1 - x0 + 1, y1 - y0 + 1), (520, 240));
+        let (above, below) = (y0, ABOVE - 1 - y1);
+        assert!(above >= 12 && below >= 12, "{above} above, {below} below");
+        assert!(above.abs_diff(below) <= 1, "{above} above, {below} below");
+    }
+
+    #[test]
+    fn the_plain_page_does_not_move_with_the_window_height() {
+        let Some(mut r) = rig((OUT_W, 540)) else {
+            return;
+        };
+        let px = r.at(REST_AT);
+        let rows = 540usize;
+        let bar = rows - BAR;
+        let lit: Vec<usize> = (0..bar)
+            .filter(|&y| (0..W).any(|x| at(&px, W, x, y) != GROUND))
+            .collect();
+        let (first, last) = (lit[0], *lit.last().unwrap());
+        assert!(
+            first.abs_diff(bar - 1 - last) <= 1,
+            "{first}..{last} of {bar}"
+        );
+    }
+
+    #[test]
+    fn nothing_is_drawn_before_the_print_starts() {
+        let Some(mut r) = rig((OUT_W, OUT_H)) else {
+            return;
+        };
+        for t in [300, PRINT_AT - 1] {
+            let px = r.at(t);
+            assert!(page_box(&px).is_none(), "something drawn at {t}");
+        }
+    }
+
+    #[test]
+    fn mid_print_the_page_is_partly_faded() {
+        let Some(mut r) = rig((OUT_W, OUT_H)) else {
+            return;
+        };
+        let full = r.at(REST_AT);
+        let (x0, y0, x1, y1) = page_box(&full).expect("no page");
+        let (sx, sy) = (x0 + 8, (y0 + y1) / 2);
+        assert_eq!(at(&full, W, sx, sy), PANEL);
+        let mut last = 0;
+        for t in [PRINT_AT + 800, PRINT_AT + 1600, PRINT_AT + 2400] {
+            let px = r.at(t);
+            let c = at(&px, W, sx, sy);
+            assert!(c[2] > GROUND[2] && c[2] < PANEL[2], "{c:?} at {t}");
+            assert!(c[2] as usize > last, "no brighter at {t}");
+            last = c[2] as usize;
+            let (a, b, c2, d) = page_box(&px).expect("no page");
+            assert_eq!((a, b, c2, d), (x0, y0, x1, y1), "the page moved at {t}");
+            for y in 0..ABOVE {
+                for x in 0..W {
+                    let c = at(&px, W, x, y);
+                    let inside = (x0..=x1).contains(&x) && (y0..=y1).contains(&y);
+                    assert!(inside || c == GROUND, "stray {c:?} at {x},{y} at {t}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_stop_fades_the_page_out_in_place() {
+        let Some(mut r) = rig((OUT_W, OUT_H)) else {
+            return;
+        };
+        let full = r.at(REST_AT);
+        let (x0, y0, x1, y1) = page_box(&full).expect("no page");
+        let mut s = PrintScene::new(0);
+        s.stop(REST_AT);
+        let half = r.shot(&s.frame(REST_AT + 190));
+        assert_eq!(page_box(&half), Some((x0, y0, x1, y1)));
+        let c = at(&half, W, x0 + 8, (y0 + y1) / 2);
+        assert!(c[2] > GROUND[2] && c[2] < PANEL[2], "{c:?}");
+        let gone = r.shot(&s.frame(REST_AT + 500));
+        assert!(page_box(&gone).is_none());
+    }
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn fold_shows_blank_back() {
     let Some(mut r) = rig((OUT_W, OUT_H)) else {
@@ -196,6 +323,8 @@ fn fold_shows_blank_back() {
     assert!(flap > 500, "{flap}");
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn no_sliver_after_the_rip() {
     let Some(mut r) = rig((OUT_W, OUT_H)) else {
@@ -244,6 +373,8 @@ fn fold_line_matches_the_mockup_offset() {
     assert!((first as i32 - 238).abs() <= 1, "{first}");
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn no_stub_is_left_in_the_slot_when_the_rip_ends() {
     let Some(mut r) = rig((OUT_W, OUT_H)) else {
@@ -259,6 +390,8 @@ fn no_stub_is_left_in_the_slot_when_the_rip_ends() {
     }
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn stop_is_printed_on_the_foot_of_the_sheet() {
     let Some(mut r) = rig((OUT_W, OUT_H)) else {
@@ -363,7 +496,7 @@ fn resting_qr_decodes() {
     assert_eq!(content, URL);
 }
 
-// These read paper colours and a serrated edge; the personal look prints a plain page.
+// Stock slot's look; the Geist look draws this differently.
 #[cfg(not(feature = "geist"))]
 #[test]
 fn serrated_edge_has_no_dark_fringe() {
@@ -486,13 +619,22 @@ fn contact_sheet() {
     let Some(mut r) = rig((OUT_W, OUT_H)) else {
         return;
     };
-    let times = [
-        PRINT_AT + 1800,
-        RIP_AT + 500,
-        RIP_AT + 800,
-        CARRY_AT + 130,
-        REST_AT,
-    ];
+    let times = match cfg!(feature = "geist") {
+        true => [
+            PRINT_AT + 400,
+            PRINT_AT + 1200,
+            PRINT_AT + 2400,
+            CARRY_AT + 130,
+            REST_AT,
+        ],
+        false => [
+            PRINT_AT + 1800,
+            RIP_AT + 500,
+            RIP_AT + 800,
+            CARRY_AT + 130,
+            REST_AT,
+        ],
+    };
     let mut shots: Vec<Vec<u8>> = times.iter().map(|t| r.at(*t)).collect();
     let mut s = PrintScene::new(0);
     s.stop(REST_AT + 100);
@@ -522,6 +664,8 @@ fn contact_sheet() {
         .unwrap();
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_slide_carries_the_whole_scene_up() {
     let Some(mut r) = rig((OUT_W, OUT_H)) else {
@@ -546,6 +690,8 @@ fn the_slide_carries_the_whole_scene_up() {
     );
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_printer_does_not_ride_up_with_the_slide() {
     let Some(r) = rig((OUT_W, OUT_H)) else {

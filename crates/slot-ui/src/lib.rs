@@ -158,7 +158,7 @@ pub use quick_menu::{
     StudioGlyph, PLAIN_GROUND, QUICK_EDGE, QUICK_LABEL_X, QUICK_PITCH, QUICK_VISIBLE,
 };
 pub use rebuild::{headline_face, rebuild_count_face, rebuild_title_face, RebuildScreen};
-pub use receipt::{receipt_blank, receipt_face, ReceiptText};
+pub use receipt::{receipt_blank, receipt_face, ReceiptText, PLAIN_PAGE_H, PLAIN_PAGE_W};
 pub use refusal::Refusal;
 pub use shelf::{
     box_size, foot_y, repeat_gap, rest_y, turn_about, Shelf, HEART_INK, HEART_SCALE,
