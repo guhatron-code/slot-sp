@@ -1,3 +1,5 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
+
 use slot_ui::{
     ff_badge, icon_box, icon_face, Badge, Canvas, Draw, FfState, Hud, HudKind, Icon, LinkBadge,
     TexId, HUD_ICON_PX, LINK_HOST_INK, LINK_JOIN_INK, OUT_H, OUT_W,
@@ -49,6 +51,8 @@ fn volume_reads_against_100_not_the_nine_step_scale() {
     assert_eq!(fill(HudKind::Volume, 100), full);
 }
 
+// The Geist look puts the level panel at the bottom.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_hud_sits_at_the_top_of_the_screen() {
     let mut h = Hud::new();
@@ -62,6 +66,8 @@ fn the_hud_sits_at_the_top_of_the_screen() {
     );
 }
 
+// The Geist look draws a small panel, not a full-width plate.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_hud_draws_a_dark_plate_behind_itself() {
     let mut h = Hud::new();
@@ -155,6 +161,8 @@ fn the_badge_leaves_when_fast_forward_stops() {
     assert!(out.is_empty(), "the plate outlived the fast forward");
 }
 
+// The Geist look has no full-width plate to count.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_ff_badge_draws_no_plate_but_the_bar_still_does() {
     let full = |out: &Vec<Draw>| {
@@ -255,4 +263,115 @@ fn the_sunlight_bar_has_its_own_icon_and_fills_to_ten() {
         fill(HudKind::Sunlight, 5) * 2.0,
         fill(HudKind::Sunlight, 10)
     );
+}
+
+#[cfg(feature = "geist")]
+mod geist_look {
+    use super::*;
+
+    const PANEL: [f32; 3] = [
+        0x1d as f32 / 255.0,
+        0x1e as f32 / 255.0,
+        0x25 as f32 / 255.0,
+    ];
+
+    fn drawn(kind: HudKind, value: u8) -> Vec<Draw> {
+        let mut h = Hud::new();
+        h.set_toasts(
+            (0..slot_ui::Toast::all().len())
+                .map(TexId::from_raw)
+                .collect(),
+        );
+        h.show(kind, value, false, 0);
+        let mut out = Vec::new();
+        h.draw(Canvas::FRAMED, 0, &mut out);
+        out
+    }
+
+    // The boxes of the panel's rectangles: left, top, right, bottom.
+    fn panel(out: &[Draw]) -> Vec<(f32, f32, f32, f32)> {
+        out.iter()
+            .filter_map(|d| match *d {
+                Draw::Rect { x, y, w, h, colour } if colour[..3] == PANEL => {
+                    Some((x, y, x + w, y + h))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn outline(rects: &[(f32, f32, f32, f32)]) -> (f32, f32, f32, f32) {
+        let min =
+            |f: fn(&(f32, f32, f32, f32)) -> f32| rects.iter().map(f).fold(f32::MAX, f32::min);
+        let max = |f: fn(&(f32, f32, f32, f32)) -> f32| rects.iter().map(f).fold(0.0, f32::max);
+        (min(|r| r.0), min(|r| r.1), max(|r| r.2), max(|r| r.3))
+    }
+
+    #[test]
+    fn the_level_panel_is_256_wide_and_sits_44_above_the_bottom() {
+        let (left, top, right, bottom) = outline(&panel(&drawn(HudKind::Volume, 50)));
+        assert_eq!((right - left, bottom - top), (256.0, 52.0));
+        assert_eq!((left + right) / 2.0, OUT_W as f32 / 2.0);
+        assert_eq!(OUT_H as f32 - bottom, 44.0);
+    }
+
+    #[test]
+    fn the_level_panel_has_see_through_corners() {
+        let rects = panel(&drawn(HudKind::Volume, 50));
+        let covered = |x: f32, y: f32| {
+            rects
+                .iter()
+                .any(|r| x >= r.0 && x < r.2 && y >= r.1 && y < r.3)
+        };
+        let (left, top, right, bottom) = outline(&rects);
+        for (x, y) in [
+            (left, top),
+            (right - 1.0, top),
+            (left, bottom - 1.0),
+            (right - 1.0, bottom - 1.0),
+        ] {
+            assert!(!covered(x, y), "the corner at {x},{y} is filled");
+        }
+        assert!(covered(left + 8.0, top) && covered(left, top + 8.0));
+    }
+
+    #[test]
+    fn the_line_fills_by_the_level() {
+        let fill = |kind, value| match drawn(kind, value).last() {
+            Some(Draw::Rect { w, h, colour, .. }) => {
+                assert_eq!(*h, 4.0);
+                assert!(colour[0] > 0.9, "the fill is not the ink");
+                *w
+            }
+            other => panic!("the line is not last: {other:?}"),
+        };
+        assert_eq!(fill(HudKind::Volume, 0), 0.0);
+        assert_eq!(fill(HudKind::Volume, 50), 112.0);
+        assert_eq!(fill(HudKind::Volume, 100), 224.0);
+        assert_eq!(fill(HudKind::Sunlight, 5), 112.0);
+        let out = drawn(HudKind::Volume, 50);
+        let Draw::Rect { w, h, colour, .. } = out[out.len() - 2] else {
+            panic!("no track")
+        };
+        assert_eq!((w, h), (224.0, 4.0));
+        assert!((colour[0] - 0x2a as f32 / 255.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn the_caption_and_value_are_set_inside_the_panel() {
+        let texes: Vec<_> = drawn(HudKind::Volume, 62)
+            .iter()
+            .filter_map(|d| match *d {
+                Draw::Tex { x, y, w, h, .. } => Some((x, y, w, h)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texes.len(), 4, "a caption, two digits and a percent sign");
+        assert_eq!(texes[0].0, 232.0 + 16.0);
+        let last = texes[3];
+        assert_eq!(last.0 + last.2, 232.0 + 256.0 - 16.0);
+        assert!(texes
+            .iter()
+            .all(|t| t.1 >= 480.0 - 44.0 - 52.0 && t.1 + t.3 <= 480.0 - 44.0));
+    }
 }

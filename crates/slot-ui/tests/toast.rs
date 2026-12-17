@@ -1,9 +1,13 @@
 #![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
+
 use slot_store::{GbColors, GbPalette};
 use slot_ui::{
     toast_face, toast_face_text, toast_rect, Canvas, Draw, Hud, HudKind, Icon, QuickRow, TexId,
     Toast, ALARM_BAND_H, OUT_H, OUT_W, PLATE_H,
 };
+
+#[cfg(feature = "geist")]
+const LEVEL_GLYPHS: usize = 16;
 
 #[test]
 fn saving_and_loading_say_which_one_happened() {
@@ -87,6 +91,9 @@ fn the_banner_says_what_happened_and_never_what_is_on_screen() {
         GbColors::all().map(Toast::Palette).collect::<Vec<_>>()[..],
         "the palette banners do not follow the fixed ones in palette order"
     );
+    // The Geist look ends the list with 16 pieces of type for the level panel.
+    #[cfg(feature = "geist")]
+    let all = &all[..all.len() - LEVEL_GLYPHS];
     // The SNES build ends the list with its own two warnings, which name X and Y.
     #[cfg(feature = "snes")]
     let all = &all[..all.len() - QuickRow::SNES_RENAMED.len()];
@@ -182,6 +189,8 @@ fn a_toast_carries_its_own_halo() {
     assert!(dark, "there is nothing dark behind the type");
 }
 
+// The Geist look draws a panel and no full-width plate.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn a_toast_sits_in_the_plate_band_and_is_backed_by_it() {
     let mut h = Hud::new();
@@ -471,14 +480,16 @@ fn a_short_toast_stays_on_one_line() {
 
 // Measures the ink of capitals, which the Geist look does not set.
 #[cfg(not(feature = "geist"))]
-// Stock slot's look; the Geist look draws this differently.
-#[cfg(not(feature = "geist"))]
 #[test]
 fn a_long_toast_wraps_onto_two_even_lines_at_full_size() {
     let short = ink_bands(&toast_face(Toast::StateSaved));
     let f = toast_face_text(
         Toast::Collection,
-        "Removed from A Very Long Collection Name",
+        match cfg!(feature = "geist") {
+            // Geist sets more on a line, so the personal look needs a longer name to wrap.
+            true => "Removed from A Very Long Collection Name That Goes On And On",
+            false => "Removed from A Very Long Collection Name",
+        },
     );
     let bands = ink_bands(&f);
     assert_eq!(bands.len(), 2, "{bands:?}");
@@ -495,6 +506,8 @@ fn a_long_toast_wraps_onto_two_even_lines_at_full_size() {
     );
 }
 
+// The Geist toast is a panel set smaller than the shelf title.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn a_toast_is_set_the_size_of_the_shelf_title() {
     let toast = ink_bands(&toast_face(Toast::StateSaved))[0].1;
@@ -508,6 +521,8 @@ fn a_toast_is_set_the_size_of_the_shelf_title() {
     assert_eq!(toast, title);
 }
 
+// The Geist look grows the panel, not a band.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn a_two_line_toast_deepens_the_band_to_hold_it() {
     let mut h = Hud::new();
@@ -540,6 +555,8 @@ fn a_two_line_toast_deepens_the_band_to_hold_it() {
     );
 }
 
+// The Geist toast is a panel set smaller than the heading.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn an_edit_heading_is_set_the_size_of_a_toast() {
     let toast = ink_bands(&toast_face(Toast::StateSaved))[0].1;
@@ -563,4 +580,213 @@ fn the_kid_mode_unlock_toast_stays_on_one_line() {
 #[test]
 fn the_lcd_shader_toast_says_lcd_on_every_panel() {
     assert_eq!(Toast::ShaderLcd3x.text(), "Shader: LCD");
+}
+
+#[cfg(feature = "geist")]
+mod geist_look {
+    use super::*;
+    use slot_ui::CartFace;
+
+    const PANEL: [u8; 3] = [0x1d, 0x1e, 0x25];
+    const LONG: &str = "Removed from A Very Long Collection Name That Goes On And On";
+
+    // The box of the face's opaque pixels: left, top, right and bottom, inclusive.
+    fn panel_box(f: &CartFace) -> (u32, u32, u32, u32) {
+        let mut b = (u32::MAX, u32::MAX, 0, 0);
+        for y in 0..f.h {
+            for x in 0..f.w {
+                if f.rgba[((y * f.w + x) * 4 + 3) as usize] > 0 {
+                    b = (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y));
+                }
+            }
+        }
+        b
+    }
+
+    fn alpha(f: &CartFace, x: u32, y: u32) -> u8 {
+        f.rgba[((y * f.w + x) * 4 + 3) as usize]
+    }
+
+    fn faces() -> Vec<TexId> {
+        (0..Toast::all().len()).map(TexId::from_raw).collect()
+    }
+
+    #[test]
+    fn a_toast_is_a_panel_centred_and_twenty_pixels_from_the_top() {
+        for t in [Toast::StateSaved, Toast::KidUnlocked, Toast::NoWifi] {
+            let f = toast_face(t);
+            let (x, y, _, _) = toast_rect(Canvas::FRAMED, t);
+            let (l, top, r, bottom) = panel_box(&f);
+            let (left, right) = (x + l as f32, x + r as f32 + 1.0);
+            assert_eq!((left + right) / 2.0, OUT_W as f32 / 2.0, "{t:?}");
+            assert_eq!(y + top as f32, 20.0, "{t:?} is not 20 px from the top");
+            assert_eq!(bottom - top + 1, 40, "{t:?} is not 40 px tall");
+            assert!(right - left <= OUT_W as f32 - 40.0, "{t:?} is too wide");
+            assert!(right - left >= 200.0, "{t:?} is narrower than 200 px");
+        }
+    }
+
+    #[test]
+    fn a_toast_panel_is_its_text_plus_twenty_pixels_each_side() {
+        let w = |s: &str| {
+            let (l, _, r, _) = panel_box(&toast_face_text(Toast::Collection, s));
+            r - l + 1
+        };
+        let (a, b) = (
+            w("Added 2 to Pokemon"),
+            w("Added 2 to Pokemon and a few more"),
+        );
+        assert!(b > a, "a longer line did not widen the panel");
+        assert_eq!(w("OK"), 200, "a short toast is not 200 px wide");
+    }
+
+    #[test]
+    fn a_toast_panel_has_see_through_corners_and_a_solid_middle() {
+        let f = toast_face(Toast::StateSaved);
+        let (l, t, r, b) = panel_box(&f);
+        for (x, y) in [(l, t), (r, t), (l, b), (r, b)] {
+            assert_eq!(alpha(&f, x, y), 0, "the corner at {x},{y} is solid");
+        }
+        assert_eq!(alpha(&f, l + 2, t), 0xff);
+        let at = ((t + 2) * f.w + l + 4) as usize * 4;
+        assert_eq!(f.rgba[at..at + 3], PANEL, "not the panel colour");
+        assert_eq!(f.rgba[at + 3], 0xff);
+    }
+
+    #[test]
+    fn a_toast_draws_a_panel_and_no_plate() {
+        let mut h = Hud::new();
+        h.set_toasts(faces());
+        h.toast(Toast::StateSaved, 0);
+        let mut out = Vec::new();
+        h.draw(Canvas::FRAMED, 0, &mut out);
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(matches!(out[0], Draw::Tex { y, .. } if y == 20.0));
+    }
+
+    #[test]
+    fn a_two_line_toast_is_taller_and_still_holds_its_text() {
+        let one = toast_face_text(Toast::Collection, "Added 2 to Pokemon");
+        let two = toast_face_text(Toast::Collection, LONG);
+        let (_, one_top, _, one_bottom) = panel_box(&one);
+        let (l, top, r, bottom) = panel_box(&two);
+        assert!(
+            bottom - top > one_bottom - one_top,
+            "the panel did not grow"
+        );
+        assert!(
+            r - l < OUT_W - 40,
+            "the panel is wider than the screen less 40"
+        );
+        let rows: Vec<u32> = (top..=bottom)
+            .filter(|y| {
+                (l..=r).any(|x| {
+                    let at = ((y * two.w + x) * 4) as usize;
+                    two.rgba[at] > 0xc0 && two.rgba[at + 3] == 0xff
+                })
+            })
+            .collect();
+        let (first, last) = (rows[0], *rows.last().unwrap());
+        assert!(
+            first >= top + 4 && last + 4 <= bottom,
+            "text touches the edge"
+        );
+        let gaps = rows.windows(2).filter(|p| p[1] - p[0] > 1).count();
+        assert_eq!(gaps, 1, "the text is not two lines: {rows:?}");
+
+        let mut h = Hud::new();
+        h.set_toasts(faces());
+        h.toast_saying(Toast::Collection, LONG, 0);
+        let mut out = Vec::new();
+        h.draw(Canvas::FRAMED, 0, &mut out);
+        assert!(matches!(out[0], Draw::Tex { h, .. } if h >= two.h as f32));
+    }
+
+    // Composites a draw list onto a dark 720x480 picture, as the screen would show it.
+    // The face of `said` is set as the app sets it, with the words that were really said.
+    fn paint(out: &[Draw], said: Option<(Toast, &str)>) -> Vec<u8> {
+        let faces: Vec<CartFace> = Toast::all()
+            .into_iter()
+            .map(|t| match said {
+                Some((s, words)) if s == t => toast_face_text(t, words),
+                _ => toast_face(t),
+            })
+            .collect();
+        let mut px: Vec<[f32; 3]> = vec![[0.05, 0.05, 0.07]; (OUT_W * OUT_H) as usize];
+        let mut put = |x: i32, y: i32, c: [f32; 3], a: f32| {
+            if x >= 0 && y >= 0 && (x as u32) < OUT_W && (y as u32) < OUT_H {
+                let p = &mut px[(y as u32 * OUT_W + x as u32) as usize];
+                for i in 0..3 {
+                    p[i] = p[i] * (1.0 - a) + c[i] * a;
+                }
+            }
+        };
+        for d in out {
+            match *d {
+                Draw::Rect { x, y, w, h, colour } => {
+                    for yy in y as i32..(y + h) as i32 {
+                        for xx in x as i32..(x + w) as i32 {
+                            put(xx, yy, [colour[0], colour[1], colour[2]], colour[3]);
+                        }
+                    }
+                }
+                Draw::Tex {
+                    x, y, tex, alpha, ..
+                } => {
+                    let f = &faces[(0..faces.len())
+                        .find(|i| TexId::from_raw(*i) == tex)
+                        .unwrap()];
+                    for fy in 0..f.h {
+                        for fx in 0..f.w {
+                            let at = ((fy * f.w + fx) * 4) as usize;
+                            let c = std::array::from_fn(|i| f32::from(f.rgba[at + i]) / 255.0);
+                            let a = f32::from(f.rgba[at + 3]) / 255.0 * alpha;
+                            put(x as i32 + fx as i32, y as i32 + fy as i32, c, a);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        px.iter()
+            .flat_map(|p| p.map(|c| (c * 255.0).round() as u8))
+            .collect()
+    }
+
+    fn write(name: &str, rgb: &[u8]) {
+        let Some(dir) = std::env::var_os("SCRATCH_PNG_DIR") else {
+            return;
+        };
+        let file = std::fs::File::create(std::path::Path::new(&dir).join(name)).unwrap();
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), OUT_W, OUT_H);
+        enc.set_color(png::ColorType::Rgb);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(rgb).unwrap();
+    }
+
+    #[test]
+    fn the_new_overlays_can_be_looked_at() {
+        let draw = |h: &Hud, said| {
+            let mut out = Vec::new();
+            h.draw(Canvas::FRAMED, 0, &mut out);
+            paint(&out, said)
+        };
+        let mut h = Hud::new();
+        h.set_toasts(faces());
+        h.toast(Toast::StateSaved, 0);
+        write("toast-one-line.png", &draw(&h, None));
+        h.toast_saying(Toast::Collection, LONG, 0);
+        write(
+            "toast-two-lines.png",
+            &draw(&h, Some((Toast::Collection, LONG))),
+        );
+        h.toast(Toast::ShotCaptured, 0);
+        write("toast-icon.png", &draw(&h, None));
+        let mut h = Hud::new();
+        h.set_toasts(faces());
+        h.show(HudKind::Volume, 62, false, 0);
+        write("volume.png", &draw(&h, None));
+        h.show(HudKind::Brightness, 3, false, 0);
+        write("brightness.png", &draw(&h, None));
+    }
 }

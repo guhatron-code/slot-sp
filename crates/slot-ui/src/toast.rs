@@ -1,7 +1,9 @@
 use slot_gfx::Canvas;
 use slot_store::GbColors;
 
-use crate::hud::{HUD_INK, PLATE_H};
+#[cfg(feature = "geist")]
+use crate::hud::DIM_INK;
+use crate::hud::{HUD_INK, INK, PANEL, PLATE_H};
 use crate::icon::{haloed, haloed_with, icon_coverage, Icon, HALO_PX, WARNING_INK};
 use crate::text;
 use crate::{CartFace, QuickRow};
@@ -44,6 +46,9 @@ pub enum Toast {
     Duplicate(QuickRow),
     #[cfg(feature = "snes")]
     DuplicateSnes(QuickRow),
+    /// A piece of type for the level panel, which the app uploads like any other face.
+    #[cfg(feature = "geist")]
+    Glyph(Glyph),
 }
 
 impl Toast {
@@ -88,6 +93,7 @@ impl Toast {
             .chain(GbColors::all().map(Toast::Palette))
             .chain(bound_rows().map(Toast::Duplicate))
             .chain(Self::snes_renamed())
+            .chain(Self::glyphs())
             .collect()
     }
 
@@ -109,8 +115,26 @@ impl Toast {
                         .position(|r| *r == row)
                         .unwrap_or(0)
             }
+            #[cfg(feature = "geist")]
+            Toast::Glyph(g) => {
+                Self::FIXED.len()
+                    + GbColors::all().count()
+                    + bound_rows().count()
+                    + Self::snes_renamed().count()
+                    + g.index()
+            }
             fixed => Self::FIXED.iter().position(|t| *t == fixed).unwrap_or(0),
         }
+    }
+
+    #[cfg(feature = "geist")]
+    fn glyphs() -> impl Iterator<Item = Toast> {
+        Glyph::ALL.into_iter().map(Toast::Glyph)
+    }
+
+    #[cfg(not(feature = "geist"))]
+    fn glyphs() -> impl Iterator<Item = Toast> {
+        std::iter::empty()
     }
 
     #[cfg(feature = "snes")]
@@ -209,7 +233,65 @@ impl Toast {
             Toast::Duplicate(_) => "",
             #[cfg(feature = "snes")]
             Toast::DuplicateSnes(_) => "",
+            #[cfg(feature = "geist")]
+            Toast::Glyph(g) => g.text(),
         }
+    }
+}
+
+/// The pieces of the level panel's type: its captions, the digits and the percent sign.
+#[cfg(feature = "geist")]
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum Glyph {
+    Digit(u8),
+    Percent,
+    Volume,
+    Brightness,
+    BlueLight,
+    Rewind,
+    Sunlight,
+}
+
+#[cfg(feature = "geist")]
+impl Glyph {
+    pub const ALL: [Glyph; 16] = [
+        Glyph::Digit(0),
+        Glyph::Digit(1),
+        Glyph::Digit(2),
+        Glyph::Digit(3),
+        Glyph::Digit(4),
+        Glyph::Digit(5),
+        Glyph::Digit(6),
+        Glyph::Digit(7),
+        Glyph::Digit(8),
+        Glyph::Digit(9),
+        Glyph::Percent,
+        Glyph::Volume,
+        Glyph::Brightness,
+        Glyph::BlueLight,
+        Glyph::Rewind,
+        Glyph::Sunlight,
+    ];
+
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|g| *g == self).unwrap_or(0)
+    }
+
+    pub fn text(self) -> &'static str {
+        const DIGITS: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+        match self {
+            Glyph::Digit(d) => DIGITS[usize::from(d.min(9))],
+            Glyph::Percent => "%",
+            Glyph::Volume => "Volume",
+            Glyph::Brightness => "Brightness",
+            Glyph::BlueLight => "Blue light",
+            Glyph::Rewind => "Rewind",
+            Glyph::Sunlight => "Sunlight",
+        }
+    }
+
+    fn caption(self) -> bool {
+        !matches!(self, Glyph::Digit(_) | Glyph::Percent)
     }
 }
 
@@ -227,6 +309,21 @@ const TOAST_PX: f32 = 20.0;
 const TOAST_MIN_PX: f32 = 12.0;
 const ICON_GAP: u32 = 8;
 const TOAST_ICON_PX: f32 = 22.0;
+
+// The Geist look sets a toast as a small panel, drawn inside a face this wide.
+const PANEL_FACE_W: u32 = 480;
+const PANEL_PAD: u32 = 20;
+const PANEL_MIN_W: u32 = 200;
+const PANEL_H: u32 = 40;
+const PANEL_LINE_H: u32 = 20;
+const PANEL_PX: f32 = 16.0;
+const PANEL_MIN_PX: f32 = 15.0;
+pub(crate) const PANEL_TOP: f32 = 20.0;
+
+#[cfg(feature = "geist")]
+const GLYPH_PX: f32 = 14.0;
+#[cfg(feature = "geist")]
+const GLYPH_H: u32 = 20;
 
 const ALARM_W: u32 = 560;
 const ALARM_H: u32 = 44;
@@ -251,6 +348,13 @@ fn setting(toast: Toast) -> Setting {
             min_px: ALARM_PX,
             lines: 1,
         },
+        false if cfg!(feature = "geist") => Setting {
+            w: PANEL_FACE_W - 2 * PANEL_PAD,
+            h: PANEL_H,
+            px: PANEL_PX,
+            min_px: PANEL_MIN_PX,
+            lines: 2,
+        },
         false => Setting {
             w: TOAST_W,
             h: TOAST_H,
@@ -274,6 +378,10 @@ fn layout_for(font: &fontdue::Font, toast: Toast, said: &str) -> text::Layout {
 }
 
 pub fn toast_lines(toast: Toast, said: &str) -> usize {
+    #[cfg(feature = "geist")]
+    if matches!(toast, Toast::Glyph(_)) {
+        return 1;
+    }
     text::label_font().map_or(1, |font| layout_for(font, toast, said).lines.len().max(1))
 }
 
@@ -288,6 +396,9 @@ pub fn toast_rect(canvas: Canvas, toast: Toast) -> (f32, f32, f32, f32) {
 pub fn toast_rect_lines(canvas: Canvas, toast: Toast, lines: usize) -> (f32, f32, f32, f32) {
     let (w, h) = toast_box_lines(toast, lines);
     let (w, h) = (w as f32, h as f32);
+    if panelled(toast) {
+        return (canvas.centred(w).floor(), PANEL_TOP, w, h);
+    }
     let middle = match toast.alarm() {
         true => canvas.h / 2.0,
         false => toast_band(lines) / 2.0,
@@ -295,11 +406,26 @@ pub fn toast_rect_lines(canvas: Canvas, toast: Toast, lines: usize) -> (f32, f32
     (canvas.centred(w), middle - h / 2.0, w, h)
 }
 
+/// Whether the toast is a panel in the Geist look rather than type on the plate.
+pub(crate) fn panelled(toast: Toast) -> bool {
+    cfg!(feature = "geist") && !toast.alarm()
+}
+
 pub fn toast_box(toast: Toast) -> (u32, u32) {
     toast_box_lines(toast, toast_lines(toast, &toast.text()))
 }
 
 fn toast_box_lines(toast: Toast, lines: usize) -> (u32, u32) {
+    #[cfg(feature = "geist")]
+    if let Toast::Glyph(g) = toast {
+        return glyph_box(g);
+    }
+    if panelled(toast) {
+        return (
+            PANEL_FACE_W,
+            PANEL_H + PANEL_LINE_H * lines.saturating_sub(1) as u32,
+        );
+    }
     let s = setting(toast);
     (
         s.w + 2 * HALO_PX,
@@ -326,6 +452,13 @@ pub fn toast_face_text(toast: Toast, said: &str) -> CartFace {
             h: 0,
         };
     };
+    #[cfg(feature = "geist")]
+    if let Toast::Glyph(g) = toast {
+        return glyph_face(font, g);
+    }
+    if panelled(toast) {
+        return panel_face(font, toast, said);
+    }
     let s = setting(toast);
     let icon = toast.icon().and_then(|i| icon_coverage(i, TOAST_ICON_PX));
     let layout = layout_for(font, toast, said);
@@ -347,6 +480,96 @@ pub fn toast_face_text(toast: Toast, said: &str) -> CartFace {
             false => HUD_INK,
         }
     })
+}
+
+/// The panel's rows from the top: how many pixels each is cut in from the left and right.
+pub(crate) const CORNER: [u32; 4] = [2, 1, 0, 0];
+
+/// How many pixels row `y` of a panel `h` tall is cut in at each end.
+pub(crate) fn cut(y: u32, h: u32) -> u32 {
+    let from_edge = y.min(h.saturating_sub(1 + y));
+    CORNER.get(from_edge as usize).copied().unwrap_or(0)
+}
+
+fn mix(under: [u8; 3], over: [u8; 3], a: u8) -> [u8; 3] {
+    let a = u32::from(a);
+    std::array::from_fn(|i| {
+        ((u32::from(over[i]) * a + u32::from(under[i]) * (255 - a) + 127) / 255) as u8
+    })
+}
+
+fn panel_face(font: &fontdue::Font, toast: Toast, said: &str) -> CartFace {
+    let layout = layout_for(font, toast, said);
+    let lines = layout.lines.len().max(1) as u32;
+    let (w, h) = (PANEL_FACE_W, PANEL_H + PANEL_LINE_H * (lines - 1));
+    let icon = toast.icon().and_then(|i| icon_coverage(i, TOAST_ICON_PX));
+    let set = layout
+        .lines
+        .iter()
+        .map(|l| text::line_width(font, l, layout.px, layout.tracking))
+        .fold(0.0, f32::max);
+    let beside_w = icon.as_ref().map_or(0, |(_, iw, _)| iw + ICON_GAP);
+    // An even width keeps the panel exactly centred.
+    let panel_w =
+        ((set.ceil() as u32 + 2 + beside_w + 2 * PANEL_PAD + 1) & !1).clamp(PANEL_MIN_W, w);
+    let cov = match icon {
+        Some(icon) => beside(icon, font, &layout, w, h).0,
+        None => text::coverage(w, h, &layout),
+    };
+    let left = (w - panel_w) / 2;
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        let cut = cut(y, h);
+        for x in 0..w {
+            let inside = x >= left + cut && x < left + panel_w - cut;
+            let px = match inside {
+                true => {
+                    let c = mix(PANEL, INK, cov[(y * w + x) as usize]);
+                    [c[0], c[1], c[2], 0xff]
+                }
+                false => [PANEL[0], PANEL[1], PANEL[2], 0],
+            };
+            rgba.extend_from_slice(&px);
+        }
+    }
+    CartFace { rgba, w, h }
+}
+
+#[cfg(feature = "geist")]
+fn glyph_layout(font: &fontdue::Font, g: Glyph) -> text::Layout {
+    text::fit(font, g.text(), 1000.0, 1, GLYPH_PX, GLYPH_PX)
+}
+
+/// The size of a level glyph's face. Digits share one width so a number lines up.
+#[cfg(feature = "geist")]
+pub(crate) fn glyph_box(g: Glyph) -> (u32, u32) {
+    let Some(font) = text::label_font() else {
+        return (0, 0);
+    };
+    let wide = |s: &str| {
+        let layout = text::fit(font, s, 1000.0, 1, GLYPH_PX, GLYPH_PX);
+        text::line_width(font, &layout.lines[0], layout.px, layout.tracking).ceil() as u32
+    };
+    let w = match g {
+        Glyph::Digit(_) => (0..10)
+            .map(|d| wide(Glyph::Digit(d).text()))
+            .max()
+            .unwrap_or(0),
+        other => wide(other.text()) + 2,
+    };
+    (w, GLYPH_H)
+}
+
+#[cfg(feature = "geist")]
+fn glyph_face(font: &fontdue::Font, g: Glyph) -> CartFace {
+    let (w, h) = glyph_box(g);
+    let ink = if g.caption() { DIM_INK } else { INK };
+    let cov = text::coverage(w, h, &glyph_layout(font, g));
+    let rgba = cov
+        .into_iter()
+        .flat_map(|a| [ink[0], ink[1], ink[2], a])
+        .collect();
+    CartFace { rgba, w, h }
 }
 
 fn beside(

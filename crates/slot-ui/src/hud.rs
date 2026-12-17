@@ -2,7 +2,9 @@ use slot_gfx::{Canvas, Draw, TexId};
 use slot_store::{BLUE_LIGHT_MAX, BRIGHTNESS_MAX, DIM_MAX, SUNLIGHT_MAX, VOLUME_MAX};
 
 use crate::icon::icon_box;
-use crate::toast::{toast_band, toast_lines, toast_rect, toast_rect_lines};
+#[cfg(feature = "geist")]
+use crate::toast::{cut, glyph_box, Glyph};
+use crate::toast::{panelled, toast_band, toast_lines, toast_rect, toast_rect_lines};
 use crate::{Badge, Icon, Toast};
 
 pub type Millis = u64;
@@ -19,6 +21,29 @@ const ALARM_DIM: [f32; 4] = [0.40, 0.03, 0.03, 0.94];
 
 pub const HUD_ICON_PX: f32 = 24.0;
 pub const HUD_INK: [u8; 3] = [0xf5, 0xf2, 0xef];
+
+/// The Geist look's colours: the panel, its track, the ink and the dim ink.
+pub(crate) const PANEL: [u8; 3] = [0x1d, 0x1e, 0x25];
+#[cfg(feature = "geist")]
+pub(crate) const TRACK_INK: [u8; 3] = [0x2a, 0x2b, 0x34];
+pub(crate) const INK: [u8; 3] = [0xf6, 0xf4, 0xef];
+#[cfg(feature = "geist")]
+pub(crate) const DIM_INK: [u8; 3] = [0xb2, 0xb2, 0xbc];
+
+#[cfg(feature = "geist")]
+const LEVEL_W: f32 = 256.0;
+#[cfg(feature = "geist")]
+const LEVEL_H: f32 = 52.0;
+#[cfg(feature = "geist")]
+const LEVEL_LIFT: f32 = 44.0;
+#[cfg(feature = "geist")]
+const LEVEL_PAD: f32 = 16.0;
+#[cfg(feature = "geist")]
+const LEVEL_TEXT_Y: f32 = 10.0;
+#[cfg(feature = "geist")]
+const LEVEL_LINE_Y: f32 = 34.0;
+#[cfg(feature = "geist")]
+const LEVEL_LINE_H: f32 = 4.0;
 
 pub const FOOTER_INK: [u8; 3] = [0xff, 0xff, 0xff];
 pub const FOOTER_INK_LIGHT: [u8; 3] = [0x00, 0x00, 0x00];
@@ -60,6 +85,17 @@ pub enum HudKind {
 }
 
 impl HudKind {
+    #[cfg(feature = "geist")]
+    fn caption(self) -> Glyph {
+        match self {
+            HudKind::Brightness => Glyph::Brightness,
+            HudKind::BlueLight => Glyph::BlueLight,
+            HudKind::Volume => Glyph::Volume,
+            HudKind::Rewind => Glyph::Rewind,
+            HudKind::Sunlight => Glyph::Sunlight,
+        }
+    }
+
     pub fn icon(self, value: u8, muted: bool, headphones: bool) -> Icon {
         match self {
             HudKind::Brightness => Icon::Brightness,
@@ -274,21 +310,7 @@ impl Hud {
         let alpha = self.alpha(now);
         let toast = self.toast_alpha(now);
         if alpha > 0.0 || toast > 0.0 {
-            out.push(Draw::Rect {
-                x: 0.0,
-                y: 0.0,
-                w: canvas.w,
-                h: match toast > 0.0 {
-                    true => toast_band(self.said_lines),
-                    false => PLATE_H,
-                },
-                colour: faded(PLATE, alpha.max(toast)),
-            });
-            if toast > 0.0 {
-                self.draw_toast(canvas, now, out);
-            } else {
-                self.draw_bar(canvas, alpha, out);
-            }
+            self.draw_overlay(canvas, now, (alpha, toast), out);
         }
         let link = self
             .link
@@ -301,6 +323,100 @@ impl Hud {
         if let Some(since) = self.alarm {
             self.draw_alarm(canvas, now.saturating_sub(since), out);
         }
+    }
+
+    fn draw_overlay(
+        &self,
+        canvas: Canvas,
+        now: Millis,
+        (alpha, toast): (f32, f32),
+        out: &mut Vec<Draw>,
+    ) {
+        let panel = self.said.is_some_and(|(t, _)| panelled(t));
+        if toast > 0.0 && panel {
+            self.draw_toast(canvas, now, out);
+        } else if toast > 0.0 || !cfg!(feature = "geist") {
+            self.draw_plate(canvas, now, (alpha, toast), out);
+        } else {
+            #[cfg(feature = "geist")]
+            self.draw_level(canvas, alpha, out);
+        }
+    }
+
+    fn draw_plate(
+        &self,
+        canvas: Canvas,
+        now: Millis,
+        (alpha, toast): (f32, f32),
+        out: &mut Vec<Draw>,
+    ) {
+        out.push(Draw::Rect {
+            x: 0.0,
+            y: 0.0,
+            w: canvas.w,
+            h: match toast > 0.0 {
+                true => toast_band(self.said_lines),
+                false => PLATE_H,
+            },
+            colour: faded(PLATE, alpha.max(toast)),
+        });
+        if toast > 0.0 {
+            self.draw_toast(canvas, now, out);
+        } else {
+            self.draw_bar(canvas, alpha, out);
+        }
+    }
+
+    /// The level panel: a caption, the value, and a line that fills with the level.
+    #[cfg(feature = "geist")]
+    fn draw_level(&self, canvas: Canvas, alpha: f32, out: &mut Vec<Draw>) {
+        let x = canvas.centred(LEVEL_W).floor();
+        let y = canvas.h - LEVEL_LIFT - LEVEL_H;
+        push_panel(x, y, LEVEL_W, LEVEL_H, faded(rgb(PANEL), alpha), out);
+        let glyph = |g: Glyph, x: f32, out: &mut Vec<Draw>| {
+            let (w, h) = glyph_box(g);
+            if let Some(tex) = self.toasts.get(Toast::Glyph(g).index()) {
+                out.push(Draw::Tex {
+                    x,
+                    y: y + LEVEL_TEXT_Y,
+                    w: w as f32,
+                    h: h as f32,
+                    tex: *tex,
+                    alpha,
+                });
+            }
+            w as f32
+        };
+        let inner = x + LEVEL_PAD;
+        glyph(self.kind.caption(), inner, out);
+        let value = self.percent().to_string();
+        let wide = |g: Glyph| glyph_box(g).0 as f32;
+        let total = wide(Glyph::Percent) + value.len() as f32 * wide(Glyph::Digit(0));
+        let mut pen = x + LEVEL_W - LEVEL_PAD - total;
+        for d in value.bytes() {
+            pen += glyph(Glyph::Digit(d - b'0'), pen, out);
+        }
+        glyph(Glyph::Percent, pen, out);
+        let line = LEVEL_W - 2.0 * LEVEL_PAD;
+        out.push(Draw::Rect {
+            x: inner,
+            y: y + LEVEL_LINE_Y,
+            w: line,
+            h: LEVEL_LINE_H,
+            colour: faded(rgb(TRACK_INK), alpha),
+        });
+        out.push(Draw::Rect {
+            x: inner,
+            y: y + LEVEL_LINE_Y,
+            w: (line * self.fraction()).round(),
+            h: LEVEL_LINE_H,
+            colour: faded(rgb(INK), alpha),
+        });
+    }
+
+    #[cfg(feature = "geist")]
+    fn percent(&self) -> u32 {
+        (self.fraction() * 100.0).round() as u32
     }
 
     fn draw_bar(&self, canvas: Canvas, alpha: f32, out: &mut Vec<Draw>) {
@@ -441,6 +557,38 @@ fn pulse(age: Millis) -> [f32; 4] {
     let phase = (age % PULSE_MS) as f32 / PULSE_MS as f32;
     let t = 0.5 + 0.5 * (phase * std::f32::consts::TAU).cos();
     std::array::from_fn(|i| ALARM_DIM[i] + (ALARM_BRIGHT[i] - ALARM_DIM[i]) * t)
+}
+
+#[cfg(feature = "geist")]
+fn rgb(c: [u8; 3]) -> [f32; 4] {
+    [
+        f32::from(c[0]) / 255.0,
+        f32::from(c[1]) / 255.0,
+        f32::from(c[2]) / 255.0,
+        1.0,
+    ]
+}
+
+/// A box with its corners cut, as rows of rectangles that do not overlap.
+#[cfg(feature = "geist")]
+fn push_panel(x: f32, y: f32, w: f32, h: f32, colour: [f32; 4], out: &mut Vec<Draw>) {
+    let rows = h as u32;
+    let mut row = 0;
+    while row < rows {
+        let inset = cut(row, rows);
+        let mut end = row + 1;
+        while end < rows && cut(end, rows) == inset {
+            end += 1;
+        }
+        out.push(Draw::Rect {
+            x: x + inset as f32,
+            y: y + row as f32,
+            w: w - 2.0 * inset as f32,
+            h: (end - row) as f32,
+            colour,
+        });
+        row = end;
+    }
 }
 
 fn faded(colour: [f32; 4], alpha: f32) -> [f32; 4] {
