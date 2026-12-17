@@ -206,11 +206,17 @@
      "desc": "The few screens still in the old style.",
      "items": [
       "Setting up a link between two handhelds.",
-      "The start-up screen and the About page.",
-      "Questions as a centred panel, and the printer scene behind the Wi-Fi upload page."
+      "The About page, as a plain panel with the credits.",
+      "Questions as a centred panel.",
+      "The Wi-Fi upload page on the plain ground, with no printer behind it.",
+      "The start-up logo was left as it is."
      ],
      "status": {
-      "default_label": "in progress"
+      "done_when": [
+       {
+        "commit_subject": "^Stand the Wi-Fi upload page on the plain ground"
+       }
+      ]
      }
     },
     {
@@ -218,11 +224,73 @@
      "name": "Full test pass",
      "desc": "Every test and check run once on the finished redesign.",
      "items": [
-      "The personal test suite and the code checks pass.",
-      "Tests from the original project that describe the old look are set aside for this build only."
+      "The whole suite runs on the personal build with <b>task test:sp</b>.",
+      "Tests from the original project that describe its look, its shelves or its update check are set aside for this build only.",
+      "Three tests time out on this Mac because emulator cores load slowly here. One fails the same way on the original build."
      ],
      "status": {
-      "default_label": "after the last screens"
+      "done_when": [
+       {
+        "commit_subject": "^Run the whole test suite on the personal build"
+       }
+      ]
+     }
+    },
+    {
+     "id": "R-8",
+     "name": "List names and Home pictures",
+     "desc": "Long names scroll past at one size, and Home's tiles are filled with box art.",
+     "items": [
+      "A long name in the list ends in an ellipsis. The one in hand, and its title, run past sideways.",
+      "Home's tiles are filled with a game's box art, or its label, and the album's cover."
+     ],
+     "status": {
+      "done_when": [
+       {
+        "commit_subject": "^Run long names past in the list view"
+       }
+      ]
+     }
+    },
+    {
+     "id": "R-9",
+     "name": "Music menu",
+     "desc": "In the list view, Music opens on Playlists, Artists, Albums and Songs, as an iPod does.",
+     "items": [
+      "Albums and playlists open their songs. A plays from the song chosen.",
+      "B goes back a level, and from the playing screen back to the list, with the music still playing.",
+      "A long synopsis climbs slowly so that all of it can be read."
+     ],
+     "status": {
+      "done_when": [
+       {
+        "commit_subject": "^Open the Music console on a menu"
+       }
+      ]
+     }
+    },
+    {
+     "id": "R-10",
+     "name": "Interaction animations",
+     "desc": "Movement between consoles, rows and tiles, so that a press is seen to do something.",
+     "items": [
+      "Sliding between consoles.",
+      "The highlight gliding between rows in a list and tiles on Home."
+     ],
+     "status": {
+      "default_label": "up next"
+     }
+    },
+    {
+     "id": "R-11",
+     "name": "Keyboard help page",
+     "desc": "The help page behind the on-screen keyboard is still in the old style.",
+     "items": [
+      "Its key names sit lower than the words beside them.",
+      "Bring it into the plain look and give it tests."
+     ],
+     "status": {
+      "default_label": "after the animations"
      }
     }
    ]
@@ -234,13 +302,14 @@
     {
      "id": "H-1",
      "name": "Box art and synopses on the card",
-     "desc": "Run the fetch tools against the memory card so the list view has pictures and text.",
+     "desc": "Box art, synopses and album covers fetched onto the memory card.",
      "items": [
-      "Needs the card plugged into the Mac.",
-      "Files are only added. Nothing on the card is deleted."
+      "Box art for 481 of 513 games and a synopsis for 501 of 508.",
+      "Covers for the 11 music discs that had none.",
+      "Files were only added. Nothing on the card was deleted."
      ],
      "status": {
-      "default_label": "needs the card plugged in"
+      "default_label": "done by hand on the card"
      }
     },
     {
@@ -252,7 +321,7 @@
       "The copy replaces slot's own files and adds new ones. Games, saves and music are left alone."
      ],
      "status": {
-      "default_label": "after the test pass"
+      "default_label": "rebuilt and copied after each change"
      }
     },
     {
@@ -267,6 +336,193 @@
      "status": {
       "default_label": "waiting on you",
       "blocked_note": "Only you can do this. It needs the handheld in your hands with the updated card in it."
+     }
+    }
+   ]
+  },
+  {
+   "title": "Part 4 · Features to add",
+   "note": "Chosen from two rounds of ideas · none started yet",
+   "phases": [
+    {
+     "id": "N-1",
+     "name": "Save vault",
+     "desc": "A rotating backup of each game's own save, with a way to restore an earlier one.",
+     "items": [
+      "A copy is kept each time a game comes out of the slot.",
+      "Restore earlier save, in the menu over a game."
+     ],
+     "status": {
+      "default_label": "later"
+     }
+    },
+    {
+     "id": "N-2",
+     "name": "Pack for a trip",
+     "desc": "One task on the Mac that gets the card ready before travelling.",
+     "items": [
+      "Fetches art and synopses for anything new.",
+      "Backs up saves and reports the free space."
+     ],
+     "status": {
+      "default_label": "later"
+     }
+    },
+    {
+     "id": "N-3",
+     "name": "Got 20 minutes?",
+     "desc": "A random pick sized to the time you have, and marks for Playing, Finished and Shelved.",
+     "items": [
+      "Home's Random tile asks for 10, 30 or 60 minutes.",
+      "Finished and shelved games drop out of the picks."
+     ],
+     "status": {
+      "default_label": "later"
+     }
+    },
+    {
+     "id": "N-4",
+     "name": "Honest battery",
+     "desc": "Time remaining in the status bar, a Travel preset, and a safe power-off when the battery is nearly flat.",
+     "items": [
+      "A setting switches the bar between percentage and time remaining.",
+      "Travel turns the radios off and caps the brightness."
+     ],
+     "status": {
+      "default_label": "later"
+     }
+    },
+    {
+     "id": "N-5",
+     "name": "Guide search and bookmarks",
+     "desc": "Find text in a walkthrough and keep several named places.",
+     "items": [],
+     "status": {
+      "default_label": "later"
+     }
+    },
+    {
+     "id": "N-6",
+     "name": "Offline achievements",
+     "desc": "Achievements tracked and shown on the handheld, with no account and no network.",
+     "items": [
+      "Where the achievement lists come from is still to be decided."
+     ],
+     "status": {
+      "default_label": "needs a decision"
+     }
+    },
+    {
+     "id": "N-7",
+     "name": "Wake-me timer",
+     "desc": "A countdown or an alarm, with the rumble motor and a chime.",
+     "items": [],
+     "status": {
+      "default_label": "later"
+     }
+    },
+    {
+     "id": "N-8",
+     "name": "Cheats",
+     "desc": "Cheat files beside a game, switched on from the menu over it.",
+     "items": [
+      "slot has no cheat support today."
+     ],
+     "status": {
+      "default_label": "later"
+     }
+    },
+    {
+     "id": "N-9",
+     "name": "Hacks with their game",
+     "desc": "A game and its hacks share one place on the shelf, with a version picker.",
+     "items": [],
+     "status": {
+      "default_label": "later"
+     }
+    },
+    {
+     "id": "N-10",
+     "name": "Year in play",
+     "desc": "Hours, streaks and most-played games and albums, printed as a receipt.",
+     "items": [
+      "Needs a log of each session, which slot does not keep yet."
+     ],
+     "status": {
+      "default_label": "later"
+     }
+    },
+    {
+     "id": "N-11",
+     "name": "Scheduled night look",
+     "desc": "The warm filter and dimming come on by themselves after a set hour.",
+     "items": [],
+     "status": {
+      "default_label": "later"
+     }
+    },
+    {
+     "id": "N-12",
+     "name": "Lyrics",
+     "desc": "A lyrics file beside a track scrolls on the playing screen.",
+     "items": [],
+     "status": {
+      "default_label": "later"
+     }
+    },
+    {
+     "id": "N-13",
+     "name": "Volume levelling",
+     "desc": "Tracks from different sources play at one loudness.",
+     "items": [],
+     "status": {
+      "default_label": "later"
+     }
+    },
+    {
+     "id": "N-14",
+     "name": "Trip photos",
+     "desc": "A shelf of your own photos, sent from a phone over the Wi-Fi page.",
+     "items": [],
+     "status": {
+      "default_label": "later"
+     }
+    },
+    {
+     "id": "N-15",
+     "name": "Lid-shut remote",
+     "desc": "With the lid closed and music playing, the shoulder buttons control it.",
+     "items": [
+      "Hold R to skip, hold L to go back, hold both to pause.",
+      "A rumble tick confirms each press."
+     ],
+     "status": {
+      "default_label": "later"
+     }
+    },
+    {
+     "id": "N-16",
+     "name": "Cartridge gimmicks",
+     "desc": "The odd hardware on some real cartridges works on the handheld.",
+     "items": [
+      "Boktai's sun sensor follows the real clock and date.",
+      "Tilt games are played with the stick.",
+      "A cartridge's own rumble reaches the motor."
+     ],
+     "status": {
+      "default_label": "later"
+     }
+    },
+    {
+     "id": "N-17",
+     "name": "Chiptune discs",
+     "desc": "A game's own music files play as CDs on the Music shelf.",
+     "items": [
+      "Super Nintendo and Game Boy music files.",
+      "Needs a new music-playing library built for the handheld."
+     ],
+     "status": {
+      "default_label": "later"
      }
     }
    ]
