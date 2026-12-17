@@ -180,6 +180,7 @@ impl App {
             glide: Glide::new(start, b, now, motion::TILE_MS),
         });
         self.motion.slide = None;
+        self.motion.began();
     }
 
     fn redraw_home(&mut self) {
@@ -612,6 +613,8 @@ impl App {
 
     /// Counts play time and loads the save a Home tile asked for once its game is running.
     pub(super) fn home_tick(&mut self, dt: f32) {
+        let now = self.now();
+        self.motion.frame(now);
         match &self.phase {
             Phase::Playing { cart } => {
                 if self.in_game_menu.is_none() && !self.game_menu_open() {

@@ -16,6 +16,8 @@ pub struct Track {
     pub file: String,
     pub title: String,
     pub artist: String,
+    /// Whether the disc is a playlist, which names tracks that are on an album too.
+    pub listed: bool,
 }
 
 /// A disc as the menu shows it: an album folder or a playlist.
@@ -41,10 +43,53 @@ fn key(text: &str) -> String {
     lower.strip_prefix("the ").unwrap_or(&lower).to_string()
 }
 
+/// A title with the mark of a second copy taken off its end: "Crawling 2", "Crawling (2)" and
+/// "Crawling copy" are "Crawling".
+fn without_copy_mark(title: &str) -> Option<&str> {
+    let t = title.trim_end();
+    if let Some(base) = t.strip_suffix(" copy") {
+        return Some(base.trim_end());
+    }
+    let (bare, bracketed) = match t.strip_suffix(')') {
+        Some(inner) => (inner, true),
+        None => (t, false),
+    };
+    let digit = bare.chars().last().filter(|c| ('2'..='9').contains(c))?;
+    let rest = &bare[..bare.len() - digit.len_utf8()];
+    let rest = match bracketed {
+        true => rest.strip_suffix('(')?,
+        false => rest,
+    };
+    let base = rest.strip_suffix(' ')?.trim_end();
+    (!base.is_empty()).then_some(base)
+}
+
 impl Library {
     pub fn new(tracks: Vec<Track>) -> Library {
-        let mut by_title: Vec<usize> = (0..tracks.len()).collect();
-        by_title.sort_by_key(|&i| (key(&tracks[i].title), key(&tracks[i].artist)));
+        // A second copy of a track on the same disc ("Crawling 2" beside "Crawling") is left out of every
+        // list: it is the same song twice on the card.
+        let mut on_disc: HashMap<&str, std::collections::HashSet<String>> = HashMap::new();
+        for t in &tracks {
+            on_disc.entry(&t.disc).or_default().insert(key(&t.title));
+        }
+        let copy: Vec<bool> = tracks
+            .iter()
+            .map(|t| {
+                without_copy_mark(&t.title)
+                    .is_some_and(|base| on_disc[t.disc.as_str()].contains(&key(base)))
+            })
+            .collect();
+        let mut by_title: Vec<usize> = (0..tracks.len()).filter(|&i| !copy[i]).collect();
+        // A song on an album and on a playlist, or on two albums, is one song in Songs and under its
+        // artist: the album's copy is the one kept.
+        by_title.sort_by_key(|&i| {
+            (
+                key(&tracks[i].title),
+                key(&tracks[i].artist),
+                tracks[i].listed,
+            )
+        });
+        by_title.dedup_by_key(|i| (key(&tracks[*i].title), key(&tracks[*i].artist)));
         let mut by_artist: HashMap<String, (String, Vec<usize>)> = HashMap::new();
         for &i in &by_title {
             let artist = &tracks[i].artist;
@@ -59,7 +104,9 @@ impl Library {
         artists.sort_by_key(|(name, _)| (name == UNKNOWN_ARTIST, key(name)));
         let mut of_disc: HashMap<String, Vec<usize>> = HashMap::new();
         for (i, t) in tracks.iter().enumerate() {
-            of_disc.entry(t.disc.clone()).or_default().push(i);
+            if !copy[i] {
+                of_disc.entry(t.disc.clone()).or_default().push(i);
+            }
         }
         Library {
             tracks,
@@ -73,8 +120,9 @@ impl Library {
         self.tracks.is_empty()
     }
 
+    /// How many songs there are, each counted once however many discs it is on.
     pub fn len(&self) -> usize {
-        self.tracks.len()
+        self.by_title.len()
     }
 
     /// The titles of the tracks on one disc, in its order.
@@ -169,6 +217,7 @@ pub fn named(
     Track {
         disc: disc.to_string(),
         file: file.to_string(),
+        listed: playlist,
         title: filled(title).unwrap_or(name_title),
         artist: filled(artist)
             .or(name_artist)
@@ -231,6 +280,7 @@ pub fn read_library(cache_dir: &Path, discs: &[(String, PathBuf)], tags: &TagRea
                     file: file.clone(),
                     title: title.clone(),
                     artist: artist.clone(),
+                    listed: playlist,
                 },
                 None => {
                     opened += 1;

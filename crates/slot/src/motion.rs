@@ -113,12 +113,42 @@ pub struct Motion {
     pub rows: Option<RowMove>,
     pub slide: Option<Slide>,
     pub ring: Option<Ring>,
+    /// Counts down the frames until a movement just begun is first seen. Drawing the page a press leads to
+    /// can take longer on the handheld than the movement lasts, so a movement is timed from the frame that
+    /// first shows it and not from the press.
+    pub fresh: u8,
 }
 
 impl Motion {
     /// Whether this build moves at all.
     pub fn on() -> bool {
         cfg!(feature = "geist")
+    }
+
+    /// Says a movement has just begun, to be timed from when it is first seen.
+    pub fn began(&mut self) {
+        self.fresh = 2;
+    }
+
+    /// Called once a frame, before anything is drawn: a movement begun on an earlier frame sets off now.
+    pub fn frame(&mut self, now: Millis) {
+        match self.fresh {
+            0 => {}
+            2 => self.fresh = 1,
+            _ => {
+                self.fresh = 0;
+                if let Some(r) = &mut self.rows {
+                    r.glide.start = now;
+                    r.fade.start = now;
+                }
+                if let Some(s) = &mut self.slide {
+                    s.glide.start = now;
+                }
+                if let Some(r) = &mut self.ring {
+                    r.glide.start = now;
+                }
+            }
+        }
     }
 
     /// The texture of redraw `version` as it was before the present one, if it is still held.
@@ -142,6 +172,7 @@ impl Motion {
         });
         self.rows = None;
         self.ring = None;
+        self.began();
     }
 
     /// Lets go of whatever has finished, so the page is drawn still.

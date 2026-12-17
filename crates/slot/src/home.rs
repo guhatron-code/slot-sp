@@ -222,7 +222,7 @@ impl Page {
     /// A picture filling a tile to its rounded corners, darkened toward the foot so type reads on it.
     fn face(&mut self, path: Option<&PathBuf>, r: Rect) -> bool {
         let (_, _, w, h) = r;
-        let Some(px) = path.and_then(|p| slot_ui::cover(p, w, h)) else {
+        let Some(px) = path.and_then(|p| tile_picture(p, w, h)) else {
             return false;
         };
         self.round_with(r, ROUND, |x, y| {
@@ -390,6 +390,33 @@ pub fn tile_rect(data: &HomeData, tile: Tile, w: u32, h: u32) -> Option<(u32, u3
         .chain(at.foot)
         .find(|(t, _)| *t == Some(tile))
         .map(|(_, r)| r)
+}
+
+/// A picture cut to a tile's size, kept from one drawing of the page to the next. Home is drawn again each
+/// time the lit tile moves, and opening and scaling its pictures anew each time takes the handheld longer
+/// than the move lasts.
+fn tile_picture(path: &PathBuf, w: u32, h: u32) -> Option<std::sync::Arc<Vec<u8>>> {
+    type Kept = Vec<(
+        (PathBuf, u32, u32, Option<std::time::SystemTime>),
+        std::sync::Arc<Vec<u8>>,
+    )>;
+    static KEPT: std::sync::Mutex<Kept> = std::sync::Mutex::new(Vec::new());
+    const MOST: usize = 12;
+    let changed = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let key = (path.clone(), w, h, changed);
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(at) = kept.iter().position(|(k, _)| *k == key) {
+        let hit = kept.remove(at);
+        let px = hit.1.clone();
+        kept.push(hit);
+        return Some(px);
+    }
+    let px = std::sync::Arc::new(slot_ui::cover(path, w, h)?);
+    if kept.len() >= MOST {
+        kept.remove(0);
+    }
+    kept.push((key, px.clone()));
+    Some(px)
 }
 
 /// The page as an opaque RGBA picture `w` by `h`, with `cursor` lit. The strip `FOOT` high along the

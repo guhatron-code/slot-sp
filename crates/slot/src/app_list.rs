@@ -178,6 +178,7 @@ impl App {
                 .and_then(|root| crate::blurb::box_art(root, cart.platform, &cart.stem)),
             tracks: Vec::new(),
             foot,
+            no_synopsis_expected: false,
         }
     }
 
@@ -377,6 +378,7 @@ impl App {
             old_rows,
             fade: Glide::new([1.0; 4], [0.0; 4], now, motion::DETAIL_MS),
         });
+        self.motion.began();
         self.motion.slide = None;
     }
 

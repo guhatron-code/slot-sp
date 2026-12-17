@@ -310,6 +310,8 @@ mod frames {
         assert!(white(at(&before, 15, 100)), "Continue is not lit");
         assert!(!white(at(&before, 452, 60)));
         f.app_mut().apply(Action::GbaDown(Btn::Right));
+        // A movement is timed from the frame that first shows it, which is the one after the press.
+        frame(&mut f, &mut c, 0.0);
         frame(&mut f, &mut c, 0.0);
         let mid = frame(&mut f, &mut c, 30.0);
         keep(&mid, "home-mid");

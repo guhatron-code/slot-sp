@@ -18,6 +18,8 @@ pub struct Detail {
     pub tracks: Vec<String>,
     /// Facts along the foot, as (label, value): ("Played", "4 h 20 m"), ("Saved", "2h ago").
     pub foot: Vec<(String, String)>,
+    /// Whether a missing synopsis is passed over in silence, as it is for anything that is not a game.
+    pub no_synopsis_expected: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -640,13 +642,15 @@ pub fn render(data: &ListData, w: u32, h: u32) -> Vec<u8> {
             p.line(&more, at(shown), 14.0, Set::Left, ink::FAINT);
         }
     } else if d.synopsis.trim().is_empty() {
-        p.line(
-            "No description for this game.",
-            at(0),
-            14.0,
-            Set::Left,
-            ink::FAINT,
-        );
+        if !d.no_synopsis_expected {
+            p.line(
+                "No description for this game.",
+                at(0),
+                14.0,
+                Set::Left,
+                ink::FAINT,
+            );
+        }
     } else {
         p.block(&d.synopsis, body, 14.0, SYNOPSIS_LINES, ink::DIM);
     }

@@ -434,6 +434,7 @@ fn a_sample_page_is_written_for_looking_at() {
                 ("Played".into(), "4 h 20 m".into()),
                 ("Saved".into(), "2h ago".into()),
             ],
+            no_synopsis_expected: false,
         }),
         empty: None,
     };

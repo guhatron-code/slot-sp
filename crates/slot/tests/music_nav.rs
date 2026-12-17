@@ -13,6 +13,7 @@ fn track(disc: &str, file: &str, title: &str, artist: &str) -> Track {
         file: file.into(),
         title: title.into(),
         artist: artist.into(),
+        listed: false,
     }
 }
 
@@ -300,4 +301,48 @@ fn the_library_is_read_once_and_then_kept_until_a_file_changes() {
     std::fs::write(discs[0].1.join("02 SOS.mp3"), b"a longer file than before").unwrap();
     read_library(&cache, &discs, &tags);
     assert_eq!(opened.get(), 3);
+}
+
+#[test]
+fn a_song_on_the_card_twice_is_listed_once() {
+    let discs = vec![
+        disc("Linkin Park", "Linkin Park", false),
+        disc("Road trip", "Road trip", true),
+    ];
+    let mut listed = track("Road trip", "crawling.mp3", "Crawling", "Linkin Park");
+    listed.listed = true;
+    let lib = Library::new(vec![
+        track("Linkin Park", "Crawling.flac", "Crawling", "Linkin Park"),
+        // A second copy of the same file beside the first, as a careless copy leaves.
+        track(
+            "Linkin Park",
+            "Crawling 2.flac",
+            "Crawling 2",
+            "Linkin Park",
+        ),
+        track("Linkin Park", "Numb.flac", "Numb", "Linkin Park"),
+        track("Linkin Park", "Numb (2).flac", "Numb (2)", "Linkin Park"),
+        // A title that only ends in a number is not a copy of anything.
+        track("Linkin Park", "Part 2.flac", "Part 2", "Linkin Park"),
+        listed,
+    ]);
+    let mut nav = Nav::default();
+    nav.move_by(3, 4);
+    nav.enter(&discs, &lib, None);
+    assert_eq!(
+        labels(&nav, &discs, &lib, None),
+        ["Crawling", "Numb", "Part 2"]
+    );
+    assert_eq!(lib.len(), 3);
+    // The copy kept is the album's, so choosing the song plays the album.
+    assert_eq!(
+        nav.enter(&discs, &lib, None),
+        Go::Play {
+            disc: "Linkin Park".into(),
+            file: Some("Crawling.flac".into())
+        }
+    );
+    assert_eq!(lib.titles_of("Linkin Park"), ["Crawling", "Numb", "Part 2"]);
+    // The playlist still lists what it names.
+    assert_eq!(lib.titles_of("Road trip"), ["Crawling"]);
 }

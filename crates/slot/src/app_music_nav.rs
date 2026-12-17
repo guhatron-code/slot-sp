@@ -203,6 +203,7 @@ impl App {
                 meta: row.note.clone(),
                 art: disc.and_then(|d| d.cover.clone()),
                 tracks,
+                no_synopsis_expected: true,
                 ..Detail::default()
             }
         });
