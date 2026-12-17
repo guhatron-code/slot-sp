@@ -6,9 +6,8 @@ use crate::icon::symbols_font;
 use crate::plate::UndoFace;
 use crate::power_menu::{MENU_H, MENU_INK, MENU_PAD};
 use crate::quick_menu::{
-    draw_menu_ground, legend_y, visible_rows, DIM_INK, POINTER_BLEED, POINTER_GAP, QUICK_EDGE,
-    QUICK_LABEL_X, QUICK_PITCH, QUICK_VALUE_GAP, SCROLL_INSET, SCROLL_W, TYPE_DROP,
-    VALUE_MIN_SCALE,
+    draw_menu_ground, visible_rows, DIM_INK, POINTER_BLEED, POINTER_GAP, QUICK_EDGE, QUICK_LABEL_X,
+    QUICK_PITCH, QUICK_VALUE_GAP, SCROLL_INSET, SCROLL_W, TYPE_DROP, VALUE_MIN_SCALE,
 };
 use crate::slot_chrome::MOUTH_H;
 
@@ -169,7 +168,7 @@ pub fn net_window(canvas: Canvas, count: usize, selected: usize) -> (usize, usiz
 pub fn net_row_top(canvas: Canvas, count: usize, selected: usize, at: usize) -> f32 {
     let (start, len) = net_window(canvas, count, selected);
     let rows = QUICK_PITCH * len as f32;
-    (legend_y(canvas) - rows) / 2.0 + QUICK_PITCH * (at as f32 - start as f32)
+    crate::quick_menu::menu_top(canvas, rows) + QUICK_PITCH * (at as f32 - start as f32)
 }
 
 fn push(out: &mut Vec<Draw>, (tex, w, h): NetFace, x: f32, y: f32) {

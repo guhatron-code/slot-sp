@@ -2226,6 +2226,17 @@ pub fn quick_scroll(
     })
 }
 
+/// Where the first row of a menu page stands. The Geist look hangs every menu from the top of the screen,
+/// level with the first row of the list view; stock slot sets it midway.
+pub(crate) const MENU_TOP: f32 = 42.0;
+
+pub(crate) fn menu_top(canvas: Canvas, rows: f32) -> f32 {
+    match cfg!(feature = "geist") {
+        true => MENU_TOP.min((legend_y(canvas) - rows).max(0.0)),
+        false => (legend_y(canvas) - rows) / 2.0,
+    }
+}
+
 pub fn quick_row_top_at(
     canvas: Canvas,
     row: QuickRow,
@@ -2240,7 +2251,7 @@ pub fn quick_row_top_at(
     let rows = QUICK_PITCH * held as f32;
     let top = match row.page() == QuickRow::PLAY_SCREEN {
         true => canvas.h - MOUTH_H - PANEL_GAP - rows,
-        false => (legend_y(canvas) - rows) / 2.0,
+        false => menu_top(canvas, rows),
     };
     top + QUICK_PITCH * (row.position(hidden) as f32 - start as f32)
 }

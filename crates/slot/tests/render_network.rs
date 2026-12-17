@@ -287,7 +287,9 @@ fn wifi_off_says_so_in_the_list() {
     f.app_mut().set_wifi_off(true);
     let px = frame(&mut f, &mut c);
     dump(&px, "off");
-    let band = [0.0, 150.0, f.app().canvas().w, 100.0];
+    // The Geist look hangs its menus from the top of the screen; stock slot sets them midway.
+    let top = if cfg!(feature = "geist") { 30.0 } else { 150.0 };
+    let band = [0.0, top, f.app().canvas().w, 100.0];
     assert!(count_in(&px, band, bright) > 100, "no message");
 }
 
