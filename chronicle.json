@@ -1,0 +1,282 @@
+{
+ "chronicleVersion": 1,
+ "name": "slot-sp",
+ "description": "A personal build of slot for the Anbernic RG SP · SNES, a music player, a Home page and a redesigned interface.",
+ "roots": {
+  "repo": "."
+ },
+ "workBranch": "snes",
+ "generatedFrom": [
+  {
+   "path": "docs/superpowers/specs/2026-11-30-snes-support-design.md",
+   "sha256": "cdfbce225ff3ffcf3e2cfb06c294e7bdbeb5f4440c59ce9a762bb197aea00c19"
+  },
+  {
+   "path": "docs/superpowers/plans/2026-11-30-snes-support.md",
+   "sha256": "17219319f77c068866938ccbaa792764fea6b021316c339c92a8add87efb860f"
+  },
+  {
+   "path": "docs/superpowers/specs/2026-12-17-music-console-design.md",
+   "sha256": "7061831409fabf7b24fcc5c8384add003ac7d1d5e0dbab6f701627c13ceee345"
+  },
+  {
+   "path": "docs/superpowers/plans/2026-12-17-music-console.md",
+   "sha256": "261c191c6825ac1bb7859af53b73ce6121af29a2317f9fd3da78224494b9c7bc"
+  },
+  {
+   "path": "docs/superpowers/specs/2026-12-17-home-dashboard-design.md",
+   "sha256": "9b9fc41c6a4695ff0cd35c1462ca1fb5b0f7b6f691d7d27afcafc5222dea7c94"
+  }
+ ],
+ "spine": [
+  {
+   "path": "README.md"
+  }
+ ],
+ "stages": [
+  {
+   "title": "Part 1 · New things slot can do",
+   "note": "Built and committed before the redesign began",
+   "phases": [
+    {
+     "id": "F-1",
+     "name": "Super Nintendo games",
+     "desc": "slot plays SNES games, with their own boxy grey cartridges on the shelf.",
+     "items": [
+      "The Snes9x emulator built for the handheld.",
+      "A drawn SNES cartridge with replaceable labels.",
+      "Fast-forward, rewind and save states work as they do for Game Boy games."
+     ],
+     "docs": [
+      {
+       "path": "docs/superpowers/specs/2026-11-30-snes-support-design.md"
+      },
+      {
+       "path": "docs/superpowers/plans/2026-11-30-snes-support.md"
+      }
+     ],
+     "status": {
+      "done_when": [
+       {
+        "commit_subject": "^Add the Super Nintendo platform and Snes9x core"
+       }
+      ]
+     }
+    },
+    {
+     "id": "F-2",
+     "name": "Music as a console",
+     "desc": "Albums on the card show up as CDs and play like a game does.",
+     "items": [
+      "A Music shelf of albums in jewel cases, with their covers.",
+      "A player that remembers where you left off and keeps playing with the lid closed.",
+      "Playlists, a play-next queue and a visualiser."
+     ],
+     "docs": [
+      {
+       "path": "docs/superpowers/specs/2026-12-17-music-console-design.md"
+      },
+      {
+       "path": "docs/superpowers/plans/2026-12-17-music-console.md"
+      }
+     ],
+     "status": {
+      "done_when": [
+       {
+        "commit_subject": "^Add the Music player core"
+       }
+      ]
+     }
+    },
+    {
+     "id": "F-3",
+     "name": "Home page and extras",
+     "desc": "slot opens on a Home page, and gained a sleep timer and cover art for SNES games.",
+     "items": [
+      "Home shows the last game, latest saves, the last album, play time and a random pick.",
+      "A sleep timer in the System menu.",
+      "SNES labels fetched from a public picture library."
+     ],
+     "docs": [
+      {
+       "path": "docs/superpowers/specs/2026-12-17-home-dashboard-design.md"
+      }
+     ],
+     "status": {
+      "done_when": [
+       {
+        "commit_subject": "^Open slot on a Home page"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "title": "Part 2 · The redesign",
+   "note": "One look across every screen · plain dark ground, no accent colour, square corners, one status bar",
+   "phases": [
+    {
+     "id": "R-1",
+     "name": "The look is settled",
+     "desc": "Home became picture tiles and the rules for every other screen were fixed.",
+     "items": [
+      "Geist SemiBold for all type, with no capitals-only text.",
+      "White marks the item in hand. No other colour is added.",
+      "No corner rounder than four pixels."
+     ],
+     "status": {
+      "done_when": [
+       {
+        "commit_subject": "^Keep every corner on Home to four pixels"
+       }
+      ]
+     }
+    },
+    {
+     "id": "R-2",
+     "name": "One status bar, new menus",
+     "desc": "Every screen ends in the same bar · battery and Wi-Fi on the left, button hints in the middle, the time on the right.",
+     "items": [
+      "The cart shelf keeps its slot, drawn flat and standing on the bar.",
+      "Settings menus sit on the plain ground with smaller rows and a box behind the row in hand."
+     ],
+     "status": {
+      "done_when": [
+       {
+        "commit_subject": "^Put one status bar with hints on every screen"
+       }
+      ]
+     }
+    },
+    {
+     "id": "R-3",
+     "name": "List view",
+     "desc": "A second way to browse · a list of games on the left, box art and a synopsis on the right.",
+     "items": [
+      "Turned on in Settings, under Shelf.",
+      "A starts the game straight away, with no cartridge animation.",
+      "Tools on the Mac fetch box art and synopses for the games on a card."
+     ],
+     "status": {
+      "done_when": [
+       {
+        "commit_subject": "^Add the list view as a Shelf setting"
+       }
+      ]
+     }
+    },
+    {
+     "id": "R-4",
+     "name": "Music player layout",
+     "desc": "The player redrawn in the new look, with its own hints in the bar.",
+     "items": [
+      "A larger cover, the track's place above its name, and a white progress line.",
+      "The track list labels what is playing and what is queued."
+     ],
+     "status": {
+      "done_when": [
+       {
+        "commit_subject": "^Lay the music player out to the new design"
+       }
+      ]
+     }
+    },
+    {
+     "id": "R-5",
+     "name": "Smaller screens",
+     "desc": "The screens around the main ones brought into the same look.",
+     "items": [
+      "Messages and the volume and brightness panels.",
+      "The screenshot gallery as a plain grid.",
+      "The link-play invitation and the Wi-Fi upload page.",
+      "The menu over a running game, and yes-or-no questions."
+     ],
+     "status": {
+      "done_when": [
+       {
+        "commit_subject": "^Set toasts and the volume and brightness overlay"
+       }
+      ]
+     }
+    },
+    {
+     "id": "R-6",
+     "name": "Last screens",
+     "desc": "The few screens still in the old style.",
+     "items": [
+      "Setting up a link between two handhelds.",
+      "The start-up screen and the About page.",
+      "Questions as a centred panel, and the printer scene behind the Wi-Fi upload page."
+     ],
+     "status": {
+      "default_label": "in progress"
+     }
+    },
+    {
+     "id": "R-7",
+     "name": "Full test pass",
+     "desc": "Every test and check run once on the finished redesign.",
+     "items": [
+      "The personal test suite and the code checks pass.",
+      "Tests from the original project that describe the old look are set aside for this build only."
+     ],
+     "status": {
+      "default_label": "after the last screens"
+     }
+    }
+   ]
+  },
+  {
+   "title": "Part 3 · Onto the handheld",
+   "note": "Nothing in Part 2 has run on the device yet",
+   "phases": [
+    {
+     "id": "H-1",
+     "name": "Box art and synopses on the card",
+     "desc": "Run the fetch tools against the memory card so the list view has pictures and text.",
+     "items": [
+      "Needs the card plugged into the Mac.",
+      "Files are only added. Nothing on the card is deleted."
+     ],
+     "status": {
+      "default_label": "needs the card plugged in"
+     }
+    },
+    {
+     "id": "H-2",
+     "name": "Build and copy to the card",
+     "desc": "Build slot for the handheld and copy it onto the card.",
+     "items": [
+      "The build runs in Docker.",
+      "The copy replaces slot's own files and adds new ones. Games, saves and music are left alone."
+     ],
+     "status": {
+      "default_label": "after the test pass"
+     }
+    },
+    {
+     "id": "H-3",
+     "name": "Try it on the RG SP",
+     "desc": "Boot the handheld and check the things that cannot be checked on the Mac.",
+     "items": [
+      "Sound, lid-closed music and battery use.",
+      "SNES speed.",
+      "How the new screens read on the real display."
+     ],
+     "status": {
+      "default_label": "waiting on you",
+      "blocked_note": "Only you can do this. It needs the handheld in your hands with the updated card in it."
+     }
+    }
+   ]
+  }
+ ],
+ "actions": [
+  {
+   "level": "hi",
+   "text": "<b>Speed up the test runs</b> · Turn on Terminal under System Settings, Privacy and Security, Developer Tools, then quit and reopen Terminal. Delete this row from chronicle.json once done.",
+   "cmd": "spctl developer-mode enable-terminal"
+  }
+ ]
+}
