@@ -39,6 +39,16 @@ tungstenite = { version = "0.30", default-features = false, features = ["handsha
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1"
 
+# The tests draw real frames and decode real pictures and sound. With nothing optimised a render test takes
+# most of a minute, so the libraries slot uses are built optimised and slot's own crates lightly so. Debug
+# information is cut to line numbers, which is what a panic prints, to keep linking 275 test programs quick.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+
 [profile.device]
 inherits = "release"
 lto = "fat"

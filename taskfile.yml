@@ -108,6 +108,25 @@ tasks:
       - cargo test -p slot-ui --features snes,music,home,timer --test render_row_edges
       - cargo test -p slot-retro --test options --test netpacket --test libretro
 
+  check:quick:
+    desc: >-
+      The check to run while working on the personal build: format, lint slot's own code, and run only the
+      test files named, eg task check:quick TESTS="list_view home". The whole suite is task test:sp
+    requires:
+      vars: [ TESTS ]
+    env:
+      SLOT_SILENT: '1'
+      SLOT_NO_HOME: '1'
+    vars:
+      NAMED:
+        sh: echo '{{.TESTS}}' | tr ' ' '\n' | sed -E 's#(.+)#binary(\1)#' | paste -sd'|' -
+    cmds:
+      - cargo fmt --all -- --check
+      - cargo clippy -p slot -p slot-ui -p slot-store --features slot/romm,slot/snes,slot/music,slot/home,slot/timer -- -D warnings
+      - >-
+        cargo nextest run --workspace --features slot/romm,slot/snes,slot/music,slot/home,slot/timer --no-fail-fast
+        -E '{{.NAMED}}'
+
   test:one:
     desc: Run tests matching FILTER, eg task test:one FILTER=gesture
     requires:
