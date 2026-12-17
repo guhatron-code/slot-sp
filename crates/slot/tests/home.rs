@@ -118,7 +118,7 @@ fn the_page_draws_at_both_panel_widths_and_lights_the_tile_in_hand() {
         assert_ne!(on_continue, on_random, "the highlight does not show");
         let gold = |page: &[u8]| {
             page.chunks_exact(4)
-                .filter(|p| p[0] == 0xE8 && p[1] == 0xB8 && p[2] == 0x3C)
+                .filter(|p| p[0] == 0xF6 && p[1] == 0xF4 && p[2] == 0xEF)
                 .count()
         };
         assert!(gold(&on_continue) > 500, "no edge round the tile in hand");

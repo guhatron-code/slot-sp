@@ -136,10 +136,9 @@ pub fn age(now: i64, then: i64) -> String {
 mod ink {
     pub const GROUND: [u8; 4] = [0x0D, 0x0F, 0x16, 0xFF];
     pub const PANEL: [u8; 4] = [0x1D, 0x1E, 0x25, 0xFF];
-    pub const EDGE: [u8; 4] = [0xE8, 0xB8, 0x3C, 0xFF];
-    pub const GOLD: [u8; 4] = [0xE8, 0xB8, 0x3C, 0xFF];
-    pub const ON_GOLD: [u8; 3] = [0x17, 0x14, 0x0A];
-    pub const ON_GOLD_DIM: [u8; 3] = [0x4E, 0x40, 0x16];
+    pub const EDGE: [u8; 4] = ACCENT;
+    /// The ink of the row in hand in slot's own menus.
+    pub const ACCENT: [u8; 4] = [0xF6, 0xF4, 0xEF, 0xFF];
     pub const VEIL: [u8; 3] = [0x08, 0x09, 0x0E];
     pub const BRIGHT: [u8; 3] = [0xF6, 0xF4, 0xEF];
     pub const DIM: [u8; 3] = [0xB2, 0xB2, 0xBC];
@@ -340,7 +339,7 @@ pub fn render(data: &HomeData, cursor: Option<Tile>, w: u32, h: u32) -> Vec<u8> 
                 (tx, (m + top_h).saturating_sub(92), tw, 18),
                 14.0,
                 Set::Left,
-                [ink::GOLD[0], ink::GOLD[1], ink::GOLD[2]],
+                ink::DIM,
             );
             let note = format!(
                 "{} · {} played",
@@ -422,19 +421,8 @@ pub fn render(data: &HomeData, cursor: Option<Tile>, w: u32, h: u32) -> Vec<u8> 
                 p.caption(r, name, 17.0, "Last album", plain);
             }
             Some(Tile::Random) => {
-                p.tile(
-                    r,
-                    lit(Tile::Random),
-                    ink::GOLD,
-                    [ink::BRIGHT[0], ink::BRIGHT[1], ink::BRIGHT[2], 255],
-                );
-                p.caption(
-                    r,
-                    "Random game",
-                    20.0,
-                    "Pick something for me",
-                    [ink::ON_GOLD, ink::ON_GOLD_DIM],
-                );
+                p.tile(r, lit(Tile::Random), ink::PANEL, ink::EDGE);
+                p.caption(r, "Random game", 20.0, "Pick something for me", plain);
             }
             _ => {
                 p.tile(r, false, ink::PANEL, ink::EDGE);

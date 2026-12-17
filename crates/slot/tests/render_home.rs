@@ -75,9 +75,12 @@ fn the_home_page_draws_over_the_wallpaper() {
     }
     let gold = px
         .chunks_exact(4)
-        .filter(|p| p[0] > 0xd8 && (0xa8..0xc8).contains(&p[1]) && p[2] < 0x60)
+        .filter(|p| p[0] > 0xe8 && p[1] > 0xe8 && p[2] > 0xe4)
         .count();
-    assert!(gold > 400, "the tile in hand has no edge on screen: {gold}");
+    assert!(
+        gold > 2000,
+        "the tile in hand has no edge on screen: {gold}"
+    );
     let bright = px
         .chunks_exact(4)
         .filter(|p| p[0] > 0xd0 && p[1] > 0xd0 && p[2] > 0xd0)

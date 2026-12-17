@@ -916,7 +916,8 @@ mod ink {
     pub const DIM: [u8; 3] = [0x9A, 0x9A, 0xA4];
     pub const FAINT: [u8; 3] = [0x5C, 0x5D, 0x66];
     pub const BAR: [u8; 3] = [0x3A, 0x3B, 0x43];
-    pub const LIT: [u8; 3] = [0xE8, 0xB8, 0x3C];
+    /// The ink of the row in hand in slot's own menus.
+    pub const LIT: [u8; 3] = [0xF6, 0xF4, 0xEF];
 }
 
 fn clock(ms: u64) -> String {
