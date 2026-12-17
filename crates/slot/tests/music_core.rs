@@ -645,3 +645,143 @@ fn x_in_the_track_list_lines_tracks_up_to_play_next() {
     tap(&mut core, ButtonMask::X);
     assert!(core.shuffle(), "X no longer shuffles on the playing screen");
 }
+
+/// The picture's ground in the core's own byte order (B, G, R, X).
+const GROUND_BGR: [u8; 3] = [0x16, 0x0F, 0x0D];
+
+/// The playing picture and then the track list's, for a panel of this size.
+fn both_pictures(panel: (u32, u32), cover: bool) -> (Vec<u8>, Vec<u8>) {
+    slot::music_core::set_panel(panel);
+    let (_d, dir) = disc(&[
+        ("01 One.wav", 5.0),
+        ("02 Two.wav", 5.0),
+        ("03 Three.wav", 5.0),
+    ]);
+    if cover {
+        std::fs::write(dir.join("cover.png"), png(64, 64, [200, 30, 30])).unwrap();
+    }
+    let mut core = loaded(&dir);
+    assert_eq!(core.video_size(), panel);
+    run(&mut core, 20);
+    let playing = core.video_xrgb8888().to_vec();
+    tap(&mut core, ButtonMask::DOWN);
+    tap(&mut core, ButtonMask::DOWN);
+    tap(&mut core, ButtonMask::X);
+    let list = core.video_xrgb8888().to_vec();
+    (playing, list)
+}
+
+#[test]
+fn the_bottom_strip_of_both_pictures_is_left_to_the_app() {
+    for panel in [(720u32, 480u32), (640, 480)] {
+        for cover in [false, true] {
+            let (playing, list) = both_pictures(panel, cover);
+            for (name, picture) in [("playing", playing), ("list", list)] {
+                let from = ((panel.1 - 32) * panel.0 * 4) as usize;
+                let stray = picture[from..]
+                    .chunks_exact(4)
+                    .filter(|p| p[..3] != GROUND_BGR)
+                    .count();
+                assert_eq!(stray, 0, "{name} picture at {panel:?} draws in the strip");
+                let above = picture[..from]
+                    .chunks_exact(4)
+                    .filter(|p| p[..3] != GROUND_BGR)
+                    .count();
+                assert!(above > 1000, "{name} picture at {panel:?} is empty");
+            }
+        }
+    }
+}
+
+#[test]
+fn nothing_on_either_picture_is_gold() {
+    for cover in [false, true] {
+        let (playing, list) = both_pictures((720, 480), cover);
+        for picture in [playing, list] {
+            let gold = picture
+                .chunks_exact(4)
+                .filter(|p| p[..3] == [0x3C, 0xB8, 0xE8])
+                .count();
+            assert_eq!(gold, 0, "gold on the picture");
+        }
+    }
+}
+
+#[test]
+fn the_list_says_which_track_plays_and_which_are_queued() {
+    let names: Vec<String> = (1..=12).map(|n| format!("{n:02} Song.wav")).collect();
+    let tracks: Vec<(&str, f32)> = names.iter().map(|n| (n.as_str(), 5.0)).collect();
+    let (_d, dir) = disc(&tracks);
+    let mut core = loaded(&dir);
+    run(&mut core, 5);
+    tap(&mut core, ButtonMask::DOWN);
+    tap(&mut core, ButtonMask::DOWN);
+    tap(&mut core, ButtonMask::DOWN);
+    tap(&mut core, ButtonMask::DOWN);
+    let plain = core.video_xrgb8888().to_vec();
+    tap(&mut core, ButtonMask::X);
+    assert_eq!(core.queued(), [3]);
+    let queued = core.video_xrgb8888().to_vec();
+    if let Ok(dir) = std::env::var("SCRATCH_PNG_DIR") {
+        tap(&mut core, ButtonMask::DOWN);
+        tap(&mut core, ButtonMask::X);
+        let png = slot::thumb::png(core.video_xrgb8888(), W, H).unwrap();
+        std::fs::write(Path::new(&dir).join("music-track-list-queued.png"), png).unwrap();
+    }
+
+    // Rows are 34 pixels high from y = 72; the labels sit in the right 140 pixels.
+    let label = |picture: &[u8], row: u32| {
+        let mut px = Vec::new();
+        for y in 72 + row * 34..72 + (row + 1) * 34 {
+            let from = ((y * W + W - 140) * 4) as usize;
+            px.extend_from_slice(&picture[from..from + 130 * 4]);
+        }
+        px
+    };
+    let bright = |px: &[u8]| {
+        px.chunks_exact(4)
+            .filter(|p| p[0] > 0xd0 && p[1] > 0xd0 && p[2] > 0xd0)
+            .count()
+    };
+    assert!(
+        bright(&label(&plain, 0)) > 20,
+        "the playing track is not labelled"
+    );
+    assert_eq!(bright(&label(&plain, 1)), 0, "an idle track is labelled");
+    assert_ne!(
+        label(&plain, 3),
+        label(&queued, 3),
+        "the queued track is not labelled"
+    );
+    assert_eq!(
+        label(&plain, 1),
+        label(&queued, 1),
+        "an idle row changed when another was queued"
+    );
+}
+
+#[test]
+fn a_number_a_file_name_begins_with_is_not_printed_twice() {
+    let list = |names: &[&str]| {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("Music/Album");
+        for name in names {
+            wav(&dir.join(name), 44_100, 2, 440.0, 3.0);
+        }
+        let mut core = loaded(&dir);
+        tap(&mut core, ButtonMask::DOWN);
+        core.video_xrgb8888().to_vec()
+    };
+    let bare = list(&["Alpha.wav", "Beta.wav", "Gamma.wav"]);
+    for numbered in [
+        ["01 Alpha.wav", "02 Beta.wav", "03 Gamma.wav"],
+        ["01 - Alpha.wav", "02 - Beta.wav", "03 - Gamma.wav"],
+        ["01. Alpha.wav", "02. Beta.wav", "03. Gamma.wav"],
+    ] {
+        assert!(
+            bare == list(&numbered),
+            "{numbered:?} prints its numbers twice"
+        );
+    }
+    assert!(lit(&bare) > 100);
+}

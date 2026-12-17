@@ -910,13 +910,13 @@ impl RetroCore for MusicCore {
 }
 
 mod ink {
-    pub const GROUND: [u8; 3] = [0x14, 0x15, 0x19];
-    pub const PANEL: [u8; 3] = [0x22, 0x23, 0x29];
+    pub const GROUND: [u8; 3] = [0x0D, 0x0F, 0x16];
+    pub const PANEL: [u8; 3] = [0x1D, 0x1E, 0x25];
     pub const BRIGHT: [u8; 3] = [0xF6, 0xF4, 0xEF];
-    pub const DIM: [u8; 3] = [0x9A, 0x9A, 0xA4];
-    pub const FAINT: [u8; 3] = [0x5C, 0x5D, 0x66];
-    pub const BAR: [u8; 3] = [0x3A, 0x3B, 0x43];
-    /// The ink of the row in hand in slot's own menus.
+    pub const DIM: [u8; 3] = [0xB2, 0xB2, 0xBC];
+    pub const FAINT: [u8; 3] = [0x86, 0x87, 0x92];
+    /// The row in hand, and the empty track of the bars and of the progress line.
+    pub const BAR: [u8; 3] = [0x2A, 0x2B, 0x34];
     pub const LIT: [u8; 3] = [0xF6, 0xF4, 0xEF];
 }
 
@@ -954,6 +954,36 @@ impl Page {
         }
     }
 
+    /// A box with its corners cut round, `radius` pixels at most.
+    fn rect_round(&mut self, r: Box4, radius: u32, c: [u8; 3]) {
+        let (x, y, w, h) = pixels(self.s, self.w, self.h, r);
+        let k = radius.min(w / 2).min(h / 2) as f32;
+        for yy in 0..h {
+            for xx in 0..w {
+                let (dx, dy) = (
+                    (k - xx as f32 - 0.5).max(xx as f32 + 0.5 - (w as f32 - k)),
+                    (k - yy as f32 - 0.5).max(yy as f32 + 0.5 - (h as f32 - k)),
+                );
+                if dx > 0.0 && dy > 0.0 && dx * dx + dy * dy > k * k {
+                    continue;
+                }
+                let i = (((y + yy) * self.w + x + xx) * 4) as usize;
+                self.rgba[i..i + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+            }
+        }
+    }
+
+    /// How wide a line of type is, in layout units, at a size in units.
+    fn width(&self, text: &str, px: f32) -> f32 {
+        let Some(font) = slot_ui::text::label_font() else {
+            return 0.0;
+        };
+        let px = px * self.s;
+        let layout = slot_ui::text::fit(font, text, f32::MAX, 1, px, px);
+        let line = layout.lines.first().map_or("", String::as_str);
+        slot_ui::text::line_width(font, line, layout.px, layout.tracking) / self.s
+    }
+
     /// One line of type in a box, on a flat ground, set left, right or centred.
     fn line(&mut self, text: &str, r: Box4, px: f32, set: Set, c: [u8; 3], ground: [u8; 3]) {
         let Some(font) = slot_ui::text::label_font() else {
@@ -974,7 +1004,6 @@ impl Page {
             Set::Right => {
                 slot_ui::text::draw_left(&mut tile, w, h, &layout, (w as f32 - width).max(0.0), c)
             }
-            Set::Centre => slot_ui::text::draw_centred(&mut tile, w, h, &layout, c),
         }
         for yy in 0..h {
             let from = (yy * w * 4) as usize;
@@ -989,13 +1018,11 @@ impl Page {
 enum Set {
     Left,
     Right,
-    Centre,
 }
 
 /// Where things sit on the playing screen, in layout units, for this picture's shape.
 struct Lay {
     uw: f32,
-    uh: f32,
     cover: f32,
     cover_px: u32,
     cx: f32,
@@ -1003,35 +1030,62 @@ struct Lay {
     /// The column of type beside the cover.
     tx: f32,
     tw: f32,
-    /// The visualiser: under the album's name, its foot level with the cover's.
+    /// The visualiser: its foot level with the cover's.
     bars: Box4,
+    /// The top of the progress line.
+    line_y: f32,
 }
 
-const EDGE: f32 = 18.0;
-const ROW: f32 = 22.0;
+/// The margin round the playing screen.
+const EDGE: f32 = 12.0;
+/// The strip along the foot of the picture that the app's own bar and hints cover.
+const RESERVED: f32 = 16.0;
+/// The track list: where its rows start, how high each is, and its side margin.
+const LIST_TOP: f32 = 36.0;
+const ROW: f32 = 17.0;
+const LIST_EDGE: f32 = 5.0;
+/// How tall the bars stand, in units, and the roundest any corner is, in pixels.
+const BARS_H: f32 = 40.0;
+const CORNER: u32 = 4;
+
+/// A file's name as the list prints it, with the number the file begins with taken off.
+fn bare_name(stem: &str) -> &str {
+    let rest = stem.trim_start_matches(|c: char| c.is_ascii_digit());
+    let digits = stem.len() - rest.len();
+    if !(1..=3).contains(&digits) {
+        return stem;
+    }
+    let name = rest.trim_start_matches([' ', '-', '.', '_', ')']);
+    if name.len() == rest.len() || name.is_empty() {
+        return stem;
+    }
+    name
+}
 
 impl MusicCore {
     fn lay(&self) -> Lay {
         let (uw, uh) = (self.w as f32 / self.s, self.h as f32 / self.s);
-        let cover = (uh - 104.0).min(uw * 0.42).floor();
-        let (cx, cy) = (EDGE, 22.0 + (uh - 240.0) / 3.0);
-        let tx = cx + cover + 16.0;
+        let cover = (uh - 96.0).min(uw * 0.42).floor();
+        let (cx, cy) = (EDGE, EDGE + (uh - 240.0) / 3.0);
+        let tx = cx + cover + EDGE;
         let tw = uw - tx - EDGE;
         Lay {
             uw,
-            uh,
             cover,
             cover_px: (cover * self.s).round() as u32,
             cx,
             cy,
             tx,
             tw,
-            bars: (tx, cy + cover - 34.0, tw.min(180.0), 34.0),
+            bars: (tx, cy + cover - BARS_H, tw, BARS_H),
+            line_y: cy + cover + 17.0,
         }
     }
 
     fn list_rows(&self) -> usize {
-        (((self.h as f32 / self.s) - 40.0) / ROW).floor().max(1.0) as usize
+        (((self.h as f32 / self.s) - RESERVED - LIST_TOP) / ROW)
+            .floor()
+            .max(1.0) as usize
     }
 
     fn draw(&mut self) {
@@ -1075,16 +1129,6 @@ impl MusicCore {
         let l = self.lay();
         let side = l.cover_px;
         let (px, py, _, _) = pixels(self.s, self.w, self.h, (l.cx, l.cy, 0.0, 0.0));
-        let rim = 1.0 / self.s.max(1.0) * 2.0;
-        page.rect(
-            (
-                l.cx - rim,
-                l.cy - rim,
-                l.cover + 2.0 * rim,
-                l.cover + 2.0 * rim,
-            ),
-            ink::BAR,
-        );
         match self
             .cover
             .as_ref()
@@ -1119,42 +1163,61 @@ impl MusicCore {
             .playing
             .as_ref()
             .map_or(("", ""), |p| (p.title.as_str(), p.artist.as_str()));
+        let status = match (self.finished, self.paused) {
+            (true, _) => Some("End of disc"),
+            (false, true) => Some("Paused"),
+            (false, false) => None,
+        };
+        let place = format!("{} of {}", self.track() + 1, self.tracks.len());
+        page.line(
+            status.unwrap_or(&place),
+            (l.tx, l.cy + 5.0, l.tw, 10.0),
+            7.0,
+            Set::Left,
+            if status.is_some() {
+                ink::BRIGHT
+            } else {
+                ink::FAINT
+            },
+            ink::GROUND,
+        );
         page.line(
             title,
-            (l.tx, l.cy + 12.0, l.tw, 28.0),
-            18.0,
+            (l.tx, l.cy + 16.0, l.tw, 20.0),
+            15.0,
             Set::Left,
             ink::BRIGHT,
             ink::GROUND,
         );
         page.line(
             artist,
-            (l.tx, l.cy + 44.0, l.tw, 20.0),
-            13.0,
+            (l.tx, l.cy + 39.0, l.tw, 12.0),
+            8.5,
             Set::Left,
             ink::DIM,
             ink::GROUND,
         );
         page.line(
             &self.name,
-            (l.tx, l.cy + 64.0, l.tw, 20.0),
-            13.0,
+            (l.tx, l.cy + 52.0, l.tw, 11.0),
+            7.5,
             Set::Left,
             ink::FAINT,
             ink::GROUND,
         );
-        let (bx, by, bw) = (EDGE, l.uh - 68.0, l.uw - 2.0 * EDGE);
+
+        let (bx, by, bw) = (EDGE, l.line_y, l.uw - 2.0 * EDGE);
         let pos = self.position_ms();
         let total = self.playing.as_ref().and_then(|p| p.total_ms);
-        page.rect((bx, by, bw, 4.0), ink::BAR);
+        page.rect((bx, by, bw, 2.0), ink::BAR);
         if let Some(total) = total.filter(|t| *t > 0) {
             let lit = bw * pos.min(total) as f32 / total as f32;
-            page.rect((bx, by, lit, 4.0), ink::LIT);
+            page.rect((bx, by, lit, 2.0), ink::LIT);
         }
         page.line(
             &clock(pos),
-            (bx, by + 10.0, 80.0, 20.0),
-            13.0,
+            (bx, by + 8.0, 80.0, 11.0),
+            7.5,
             Set::Left,
             ink::DIM,
             ink::GROUND,
@@ -1162,53 +1225,28 @@ impl MusicCore {
         if let Some(total) = total {
             page.line(
                 &clock(total),
-                (bx + bw - 80.0, by + 10.0, 80.0, 20.0),
-                13.0,
+                (bx + bw - 80.0, by + 8.0, 80.0, 11.0),
+                7.5,
                 Set::Right,
                 ink::DIM,
                 ink::GROUND,
             );
         }
-        let status = match (self.finished, self.paused) {
-            (true, _) => "End of disc",
-            (false, true) => "Paused",
-            (false, false) => "",
-        };
-        let place = format!("{} / {}", self.track() + 1, self.tracks.len());
-        let status = match status.is_empty() {
-            true => place.as_str(),
-            false => status,
-        };
-        page.line(
-            status,
-            (l.uw / 2.0 - 60.0, by + 10.0, 120.0, 20.0),
-            13.0,
-            Set::Centre,
-            ink::BRIGHT,
-            ink::GROUND,
-        );
 
-        let mark = |on: bool| if on { ink::LIT } else { ink::FAINT };
-        page.line(
-            "Shuffle",
-            (bx, l.uh - 30.0, 110.0, 18.0),
-            11.0,
-            Set::Left,
-            mark(self.shuffle),
-            ink::GROUND,
-        );
+        let y = by + 29.0;
         let repeat = match self.repeat {
-            Repeat::Off | Repeat::Disc => "Repeat",
-            Repeat::Track => "Repeat one",
+            Repeat::Off => "Off",
+            Repeat::Disc => "Disc",
+            Repeat::Track => "Track",
         };
-        page.line(
-            repeat,
-            (bx + bw - 110.0, l.uh - 30.0, 110.0, 18.0),
-            11.0,
-            Set::Right,
-            mark(self.repeat != Repeat::Off),
-            ink::GROUND,
-        );
+        let shuffle = if self.shuffle { "On" } else { "Off" };
+        for (x, name, value) in [(EDGE, "Shuffle", shuffle), (70.0, "Repeat", repeat)] {
+            let name_box = (x, y, 60.0, 10.0);
+            page.line(name, name_box, 7.0, Set::Left, ink::FAINT, ink::GROUND);
+            let after = x + page.width(name, 7.0) + 4.0;
+            let value_box = (after, y, 60.0, 10.0);
+            page.line(value, value_box, 7.0, Set::Left, ink::BRIGHT, ink::GROUND);
+        }
     }
 
     /// The visualiser, painted straight onto the picture each frame: nothing else is redrawn for it.
@@ -1217,16 +1255,17 @@ impl MusicCore {
             return;
         }
         let (x0, y0, w, h) = pixels(self.s, self.w, self.h, self.lay().bars);
-        let pitch = w / BANDS as u32;
-        let gap = ((1.5 * self.s).round() as u32).max(1);
-        if pitch <= gap || h == 0 {
+        let gap = ((3.0 * self.s).round() as u32).max(1);
+        let bands = BANDS as u32;
+        if w < bands * (gap + 1) || h == 0 {
             return;
         }
-        let bar_w = pitch - gap;
+        // The bars share the width out whole, so the last one ends where the column does.
+        let at = |i: u32| x0 + i * (w + gap) / bands;
         let floor = (self.s.round() as u32).max(1);
         for (band, level) in self.levels.iter().enumerate() {
             let lit = (level * h as f32).round() as u32;
-            let x = x0 + band as u32 * pitch;
+            let (x, end) = (at(band as u32), at(band as u32 + 1) - gap);
             for y in 0..h {
                 let c = match h - y <= lit.max(floor) {
                     true if lit > 0 => ink::LIT,
@@ -1234,7 +1273,7 @@ impl MusicCore {
                     false => ink::GROUND,
                 };
                 let row = (((y0 + y) * self.w + x) * 4) as usize;
-                for px in self.video[row..row + (bar_w * 4) as usize].chunks_exact_mut(4) {
+                for px in self.video[row..row + ((end - x) * 4) as usize].chunks_exact_mut(4) {
                     px.copy_from_slice(&[c[2], c[1], c[0], 0]);
                 }
             }
@@ -1243,12 +1282,21 @@ impl MusicCore {
 
     fn draw_list(&self, page: &mut Page, cursor: usize) {
         let uw = self.w as f32 / self.s;
+        let artist = self.playing.as_ref().map_or("", |p| p.artist.as_str());
+        page.line(
+            artist,
+            (10.0, 6.0, uw - 20.0, 10.0),
+            7.0,
+            Set::Left,
+            ink::FAINT,
+            ink::GROUND,
+        );
         page.line(
             &self.name,
-            (EDGE, 8.0, uw - 2.0 * EDGE, 22.0),
-            13.0,
+            (10.0, 15.0, uw - 20.0, 15.0),
+            11.0,
             Set::Left,
-            ink::DIM,
+            ink::BRIGHT,
             ink::GROUND,
         );
         let n = self.tracks.len();
@@ -1256,40 +1304,41 @@ impl MusicCore {
         let first = cursor.saturating_sub(rows / 2).min(n.saturating_sub(rows));
         let playing = self.track();
         for (row, track) in (first..n).take(rows).enumerate() {
-            let y = 36.0 + row as f32 * ROW;
-            let ground = if track == cursor {
-                ink::PANEL
-            } else {
-                ink::GROUND
-            };
-            page.rect((8.0, y, uw - 16.0, ROW - 1.0), ground);
-            let name = self.tracks[track]
+            let y = LIST_TOP + row as f32 * ROW;
+            let held = track == cursor;
+            let ground = if held { ink::BAR } else { ink::GROUND };
+            if held {
+                page.rect_round((LIST_EDGE, y, uw - 2.0 * LIST_EDGE, ROW), CORNER, ground);
+            }
+            let stem = self.tracks[track]
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let c = match (track == playing, track == cursor) {
-                (true, _) => ink::LIT,
-                (false, true) => ink::BRIGHT,
-                (false, false) => ink::DIM,
-            };
+            let name = format!("{:02}  {}", track + 1, bare_name(&stem));
+            let c = if held { ink::BRIGHT } else { ink::DIM };
             let queued = self.queue.iter().position(|t| *t == track);
-            let room = if queued.is_some() { 66.0 } else { 2.0 * EDGE };
+            let label = match (track == playing, queued) {
+                (true, _) => Some(("Playing".to_string(), ink::BRIGHT)),
+                (false, Some(0)) => Some(("Next".to_string(), ink::FAINT)),
+                (false, Some(place)) => Some((format!("+{}", place + 1), ink::FAINT)),
+                (false, None) => None,
+            };
+            let room = if label.is_some() { 80.0 } else { 22.0 };
             page.line(
                 &name,
-                (EDGE, y + 1.0, uw - room, ROW - 3.0),
-                13.0,
+                (11.0, y + 1.0, uw - room - 11.0, ROW - 2.0),
+                8.5,
                 Set::Left,
                 c,
                 ground,
             );
-            if let Some(place) = queued {
-                let mark = format!("+{}", place + 1);
+            if let Some((text, colour)) = label {
                 page.line(
-                    &mark,
-                    (uw - EDGE - 28.0, y + 1.0, 28.0, ROW - 3.0),
-                    13.0,
+                    &text,
+                    (uw - LIST_EDGE - 6.0 - 60.0, y + 1.0, 60.0, ROW - 2.0),
+                    7.0,
                     Set::Right,
-                    ink::LIT,
+                    colour,
                     ground,
                 );
             }

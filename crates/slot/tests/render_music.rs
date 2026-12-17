@@ -317,7 +317,7 @@ fn the_playing_screen_fills_a_4_3_and_a_square_panel() {
         for (x, y) in [(2, 2), (w - 3, 2), (2, h - 3), (w - 3, h - 3)] {
             assert_eq!(
                 at(x, y),
-                [0x14, 0x15, 0x19],
+                [0x0D, 0x0F, 0x16],
                 "the picture does not reach the corner at {x},{y} of {w}x{h}"
             );
         }
