@@ -493,12 +493,17 @@ pub struct PairFaces {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyboardFor {
-    Password { ssid: String, hidden: bool },
+    Password {
+        ssid: String,
+        hidden: bool,
+    },
     CollectionName,
     NetworkName,
     RommServer,
     RommPort,
     Nickname,
+    #[cfg(feature = "snes")]
+    GuideFind,
 }
 
 pub struct NetLegends {
@@ -1009,6 +1014,8 @@ pub struct App {
     guide: Option<(Guide, PathBuf)>,
     guide_hint_faces: Vec<TexId>,
     guide_help_face: Option<((TexId, u32, u32), TexId)>,
+    #[cfg(feature = "snes")]
+    guide_phrases: std::collections::HashMap<PathBuf, String>,
 }
 
 const FACE_AHEAD: i32 = 8;
@@ -1231,6 +1238,8 @@ impl App {
             guide: None,
             guide_hint_faces: Vec::new(),
             guide_help_face: None,
+            #[cfg(feature = "snes")]
+            guide_phrases: std::collections::HashMap::new(),
             shot_opens: 0,
             shot_tick_face: None,
             delete_shot_text: None,
@@ -9154,6 +9163,10 @@ impl App {
                     }
                 }
             }
+            #[cfg(feature = "snes")]
+            Phase::Polaroids { .. } if self.guide.is_some() && self.keyboard.is_some() => {
+                self.draw_networks(out)
+            }
             Phase::Polaroids { .. } if self.guide.is_some() => {
                 if let Some((g, _)) = &self.guide {
                     g.draw(
@@ -14912,6 +14925,8 @@ impl App {
                 "",
             ),
             KeyboardFor::CollectionName => self.name_collection(text),
+            #[cfg(feature = "snes")]
+            KeyboardFor::GuideFind => self.found_in_guide(text),
             KeyboardFor::RommServer => {
                 self.romm.server = text.trim().to_string();
                 self.keyboard = None;
@@ -16389,6 +16404,13 @@ impl App {
         self.states_from_menu = self.in_game_menu.take().is_some();
         let spot = slot_store::read_guide_spot(&root, &path);
         let mut guide = Guide::new(lines, spot, self.canvas());
+        #[cfg(feature = "snes")]
+        {
+            guide.set_marks(slot_store::read_guide_marks(&root, &path));
+            if let Some(phrase) = self.guide_phrases.get(&path) {
+                guide.set_phrase(phrase, self.canvas());
+            }
+        }
         guide.set_hint_faces(self.guide_hint_faces.clone());
         if let Some((face, title)) = self.guide_help_face {
             guide.set_help_face(face, title);
@@ -16419,6 +16441,24 @@ impl App {
         let Some((g, _)) = &mut self.guide else {
             return;
         };
+        #[cfg(feature = "snes")]
+        if let Action::GbaUp(b @ Btn::Select)
+        | Action::GbaDown(b @ (Btn::Select | Btn::Start | Btn::L2 | Btn::R2))
+        | Action::GbaDown(b @ (Btn::Up | Btn::Down | Btn::A | Btn::B | Btn::X)) = action
+        {
+            if !g.help() {
+                let down = matches!(action, Action::GbaDown(_));
+                if let Some(ask) = g.extra_button(b, down, canvas) {
+                    if g.take_marks_changed() {
+                        self.save_guide_marks();
+                    }
+                    if ask == slot_ui::GuideAsk::Phrase {
+                        self.ask_guide_phrase();
+                    }
+                    return;
+                }
+            }
+        }
         let pressed = match action {
             Action::QuickMenu => return g.toggle_help(),
             Action::GbaDown(b) => b,
@@ -16447,6 +16487,47 @@ impl App {
             Btn::Y => self.close_polaroids(),
             _ => {}
         }
+    }
+
+    #[cfg(feature = "snes")]
+    fn save_guide_marks(&self) {
+        let (Some((guide, path)), Some(root)) = (&self.guide, &self.root) else {
+            return;
+        };
+        if let Err(e) = slot_store::write_guide_marks(root, path, guide.marks()) {
+            eprintln!("slot: guide: {}: {e}", path.display());
+        }
+    }
+
+    #[cfg(feature = "snes")]
+    fn ask_guide_phrase(&mut self) {
+        let text = self
+            .guide
+            .as_ref()
+            .and_then(|(g, _)| g.phrase().map(str::to_string))
+            .unwrap_or_default();
+        self.open_keyboard(
+            "Find in the guide",
+            None,
+            KeyboardFor::GuideFind,
+            slot_ui::Layout::General,
+            &text,
+        );
+    }
+
+    #[cfg(feature = "snes")]
+    fn found_in_guide(&mut self, text: String) {
+        self.keyboard = None;
+        let canvas = self.canvas();
+        let Some((g, path)) = &mut self.guide else {
+            return;
+        };
+        let phrase = text.trim();
+        if phrase.is_empty() {
+            return;
+        }
+        g.search(phrase, canvas);
+        self.guide_phrases.insert(path.clone(), phrase.to_string());
     }
 
     pub fn guide(&self) -> Option<&Guide> {

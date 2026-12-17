@@ -97,3 +97,138 @@ pub fn write_guide_spot(root: &Path, guide: &Path, spot: GuideSpot) -> std::io::
     );
     crate::ini::write(root, &spots_file(), &key, &value)
 }
+
+#[cfg(feature = "snes")]
+pub const MAX_GUIDE_MARKS: usize = 20;
+
+#[cfg(feature = "snes")]
+const MARK_NAME_CHARS: usize = 40;
+
+#[cfg(feature = "snes")]
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct GuideMark {
+    pub line: u32,
+    pub name: String,
+}
+
+/// Marks live under their own key beside the reading place, so an older slot
+/// that only knows the place never looks at them and leaves them in the file.
+#[cfg(feature = "snes")]
+fn marks_key(guide: &Path) -> Option<String> {
+    Some(format!("{}.marks", spot_key(guide)?))
+}
+
+#[cfg(feature = "snes")]
+fn escape_mark(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for ch in name.chars() {
+        match ch {
+            '%' => out.push_str("%25"),
+            '|' => out.push_str("%7C"),
+            c if c.is_control() => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+#[cfg(feature = "snes")]
+fn unescape_mark(text: &str) -> String {
+    text.replace("%7C", "|").replace("%25", "%")
+}
+
+#[cfg(feature = "snes")]
+pub fn read_guide_marks(root: &Path, guide: &Path) -> Vec<GuideMark> {
+    let Some(value) = marks_key(guide).and_then(|k| crate::ini::value(root, &spots_file(), &k))
+    else {
+        return Vec::new();
+    };
+    value
+        .split('|')
+        .filter_map(|item| {
+            let (line, name) = item.trim().split_once(' ')?;
+            Some(GuideMark {
+                line: line.parse().ok()?,
+                name: unescape_mark(name.trim()),
+            })
+        })
+        .take(MAX_GUIDE_MARKS)
+        .collect()
+}
+
+#[cfg(feature = "snes")]
+pub fn write_guide_marks(root: &Path, guide: &Path, marks: &[GuideMark]) -> std::io::Result<()> {
+    let Some(key) = marks_key(guide) else {
+        return Ok(());
+    };
+    let path = root.join(spots_file());
+    let existing = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    let value = marks
+        .iter()
+        .take(MAX_GUIDE_MARKS)
+        .map(|m| format!("{} {}", m.line, escape_mark(&m.name)))
+        .collect::<Vec<_>>()
+        .join(" | ");
+    let value = (!value.is_empty()).then_some(value);
+    let out = crate::ini::set(&existing, &key, value.as_deref())?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    crate::atomic::atomic_write(&path, out.as_bytes())
+}
+
+#[cfg(feature = "snes")]
+fn is_heading(lines: &[String], at: usize) -> bool {
+    let text = lines[at].trim();
+    if text.is_empty() {
+        return false;
+    }
+    let rule = |s: &str| {
+        let s = s.trim();
+        s.len() >= 3 && (s.chars().all(|c| c == '=') || s.chars().all(|c| c == '-'))
+    };
+    if lines.get(at + 1).is_some_and(|next| rule(next)) && !rule(text) {
+        return true;
+    }
+    if rule(text) {
+        return false;
+    }
+    let letters = text.chars().filter(|c| c.is_alphabetic()).count();
+    let shouting = letters >= 3
+        && text.len() <= 70
+        && !text.chars().any(char::is_lowercase)
+        && !text.ends_with(['.', ',', ';']);
+    let digits = text
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .count();
+    let numbered = digits > 0
+        && text.chars().next().is_some_and(|c| c.is_ascii_digit())
+        && text[digits..].starts_with([' ', ')'])
+        && text[digits..]
+            .trim_start_matches([' ', ')'])
+            .starts_with(char::is_alphabetic)
+        && text.len() <= 70;
+    shouting || numbered
+}
+
+/// A bookmark is named after the nearest heading-like line at or above the
+/// line, or failing that the line's own first words.
+#[cfg(feature = "snes")]
+pub fn guide_mark_name(lines: &[String], line: usize) -> String {
+    let cut = |s: &str| s.trim().chars().take(MARK_NAME_CHARS).collect::<String>();
+    let line = line.min(lines.len().saturating_sub(1));
+    if lines.is_empty() {
+        return String::new();
+    }
+    // A line under a heading's rule still belongs to the section above it.
+    (0..=line)
+        .rev()
+        .take(400)
+        .find(|&i| is_heading(lines, i))
+        .map_or_else(|| cut(&lines[line]), |i| cut(&lines[i]))
+}

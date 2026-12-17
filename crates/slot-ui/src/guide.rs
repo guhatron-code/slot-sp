@@ -16,10 +16,16 @@ use crate::polaroids::{draw_album_chrome, plate, AlbumChrome};
 use crate::power_menu::{MENU_INK, MENU_PAD};
 use crate::quick_menu::{button_face, button_pair, quick_text_face, up_down_pair};
 
+#[cfg(feature = "snes")]
+mod find;
+#[cfg(feature = "snes")]
+pub use find::{find_all, GuideAsk, Hit};
+
 const MONO_TTF: &[u8] = include_bytes!("../assets/DejaVuSansMono.ttf");
 
 pub const GUIDE_HELP_TITLE: &str = "Guide Help";
 
+#[cfg(not(feature = "snes"))]
 pub const GUIDE_HINTS: [(&str, &str); 2] = [
     ("Y", "Close"),
     (
@@ -30,6 +36,13 @@ pub const GUIDE_HINTS: [(&str, &str); 2] = [
         },
         "Help",
     ),
+];
+#[cfg(feature = "snes")]
+pub const GUIDE_HINTS: [(&str, &str); 4] = [
+    ("Y", "Close"),
+    ("Menu", "Help"),
+    ("Select", "Find"),
+    ("Start", "Mark"),
 ];
 pub const GUIDE_HELP_HINT: (&str, &str) = ("B", "Back");
 
@@ -43,6 +56,12 @@ const HELP_LABEL_GAP: u32 = 18;
 const EDGE: f32 = 16.0;
 const GAP: f32 = 4.0;
 const INK: [u8; 3] = [232, 232, 232];
+#[cfg(feature = "snes")]
+const MARK_FILL: [u8; 3] = [42, 43, 52];
+#[cfg(feature = "snes")]
+const MARK_CURRENT: [u8; 3] = [246, 244, 239];
+#[cfg(feature = "snes")]
+const MARK_CURRENT_INK: [u8; 3] = [13, 15, 22];
 const BAR_W: f32 = 3.0;
 const BAR_X: f32 = 7.0;
 const BAR_MIN: f32 = 16.0;
@@ -89,6 +108,7 @@ pub struct GuideView {
     pub wrap: bool,
     pub w: u32,
     pub h: u32,
+    pub mark: u32,
 }
 
 #[derive(Copy, Clone)]
@@ -151,6 +171,8 @@ pub struct Guide {
     help: bool,
     help_face: Option<(TexId, u32, u32)>,
     help_title: Option<TexId>,
+    #[cfg(feature = "snes")]
+    extra: find::Extra,
 }
 
 impl Guide {
@@ -175,6 +197,8 @@ impl Guide {
             help: false,
             help_face: None,
             help_title: None,
+            #[cfg(feature = "snes")]
+            extra: find::Extra::default(),
         };
         if g.wrap {
             g.reflow(spot.line, spot.col, canvas);
@@ -280,7 +304,15 @@ impl Guide {
             wrap: self.wrap,
             w,
             h,
+            mark: self.mark_rev(),
         }
+    }
+
+    fn mark_rev(&self) -> u32 {
+        #[cfg(feature = "snes")]
+        return self.extra.rev();
+        #[cfg(not(feature = "snes"))]
+        0
     }
 
     fn clamp(&mut self, canvas: Canvas) {
@@ -295,6 +327,8 @@ impl Guide {
 
     pub fn scroll(&mut self, by: isize, canvas: Canvas) {
         self.line = self.line.saturating_add_signed(by);
+        #[cfg(feature = "snes")]
+        self.extra.moved();
         self.clamp(canvas);
     }
 
@@ -305,6 +339,8 @@ impl Guide {
 
     pub fn pan(&mut self, by: isize, canvas: Canvas) {
         self.col = self.col.saturating_add_signed(by * PAN_COLS as isize);
+        #[cfg(feature = "snes")]
+        self.extra.moved();
         self.clamp(canvas);
     }
 
@@ -348,6 +384,10 @@ impl Guide {
     }
 
     pub fn render(&self, canvas: Canvas, glyphs: &mut GuideGlyphs) -> UndoFace {
+        #[cfg(feature = "snes")]
+        if self.list_open() {
+            return self.render_list(canvas, glyphs);
+        }
         let view = self.view(canvas);
         let (w, h) = (view.w, view.h);
         let mut rgba = vec![0u8; (w * h * 4) as usize];
@@ -366,6 +406,25 @@ impl Guide {
                 break;
             };
             let baseline = row as f32 * line_h + ascent;
+            #[cfg(feature = "snes")]
+            let spans = self.row_spans(self.line + row, line.chars().count());
+            #[cfg(feature = "snes")]
+            for &(s, e, cur) in &spans {
+                let (s, e) = (s.max(self.col), e.max(self.col));
+                let x0 = ((s - self.col + indent) as f32 * adv).round();
+                let x1 = ((e - self.col + indent) as f32 * adv).round();
+                let fill = if cur { MARK_CURRENT } else { MARK_FILL };
+                find::fill(
+                    &mut rgba,
+                    w,
+                    h,
+                    x0,
+                    row as f32 * line_h,
+                    x1 - x0,
+                    line_h,
+                    fill,
+                );
+            }
             for (i, ch) in line.chars().skip(self.col).take(cols + 1).enumerate() {
                 if ch == ' ' {
                     continue;
@@ -373,9 +432,28 @@ impl Guide {
                 let (m, cov) = glyphs.get(font, ch, px);
                 let x = ((i + indent) as f32 * adv).round() as i32 + m.xmin;
                 let y = (baseline - (m.height as f32 + m.ymin as f32)).round() as i32;
-                ink(&mut rgba, w, h, x, y, cov, m.width as u32, m.height as u32);
+                #[cfg(feature = "snes")]
+                let colour = match spans.iter().find(|s| (s.0..s.1).contains(&(i + self.col))) {
+                    Some(s) if s.2 => MARK_CURRENT_INK,
+                    _ => INK,
+                };
+                #[cfg(not(feature = "snes"))]
+                let colour = INK;
+                ink_as(
+                    &mut rgba,
+                    w,
+                    h,
+                    x,
+                    y,
+                    cov,
+                    m.width as u32,
+                    m.height as u32,
+                    colour,
+                );
             }
         }
+        #[cfg(feature = "snes")]
+        self.paint_note(&mut rgba, w, h, glyphs);
         UndoFace { rgba, w, h }
     }
 
@@ -509,13 +587,37 @@ pub(crate) fn draw_help_screen(
 }
 
 pub fn guide_help_face() -> UndoFace {
-    help_rows_face(vec![
+    #[allow(unused_mut)]
+    let mut rows = vec![
         (up_down_pair(), "Scroll"),
         (button_pair(ButtonLegend::L1, ButtonLegend::R1), "Page"),
         (button_pair(ButtonLegend::Left, ButtonLegend::Right), "Pan"),
         (button_pair(ButtonLegend::A, ButtonLegend::B), "Zoom"),
         (button_face(ButtonLegend::X), "Wrap"),
-    ])
+    ];
+    #[cfg(feature = "snes")]
+    {
+        let more = help_rows_face(vec![
+            (button_face(ButtonLegend::Select), "Find"),
+            (crate::quick_menu::key_face("L2 R2"), "Last, next match"),
+            (button_face(ButtonLegend::Start), "Bookmark"),
+            (crate::quick_menu::key_face("Select Start"), "Bookmarks"),
+        ]);
+        let first = help_rows_face(rows);
+        side_by_side(first, more)
+    }
+    #[cfg(not(feature = "snes"))]
+    help_rows_face(rows)
+}
+
+#[cfg(feature = "snes")]
+fn side_by_side(a: UndoFace, b: UndoFace) -> UndoFace {
+    let gap = 3 * HELP_LABEL_GAP;
+    let (w, h) = (a.w + gap + b.w, a.h.max(b.h));
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    blit(&mut rgba, w, &a.rgba, a.w, a.h, 0, 0);
+    blit(&mut rgba, w, &b.rgba, b.w, b.h, a.w + gap, 0);
+    UndoFace { rgba, w, h }
 }
 
 pub(crate) fn help_rows_face(rows: Vec<(UndoFace, &str)>) -> UndoFace {
@@ -579,7 +681,17 @@ impl GuideGlyphs {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn ink(dst: &mut [u8], dst_w: u32, dst_h: u32, x: i32, y: i32, cov: &[u8], gw: u32, gh: u32) {
+fn ink_as(
+    dst: &mut [u8],
+    dst_w: u32,
+    dst_h: u32,
+    x: i32,
+    y: i32,
+    cov: &[u8],
+    gw: u32,
+    gh: u32,
+    colour: [u8; 3],
+) {
     for gy in 0..gh {
         let dy = y + gy as i32;
         if dy < 0 || dy >= dst_h as i32 {
@@ -594,7 +706,7 @@ fn ink(dst: &mut [u8], dst_w: u32, dst_h: u32, x: i32, y: i32, cov: &[u8], gw: u
             let i = (dy as u32 * dst_w + dx as u32) as usize * 4;
             for c in 0..3 {
                 let under = dst[i + c] as u32;
-                dst[i + c] = ((INK[c] as u32 * a + under * (255 - a) + 127) / 255) as u8;
+                dst[i + c] = ((colour[c] as u32 * a + under * (255 - a) + 127) / 255) as u8;
             }
         }
     }

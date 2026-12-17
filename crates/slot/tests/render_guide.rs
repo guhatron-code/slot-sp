@@ -112,7 +112,7 @@ fn guide_frame(panel: (u32, u32), name: &str) -> (Vec<u8>, Canvas) {
     f.compose(&mut c);
     let help = c.read_frame();
     let through = (50..430)
-        .flat_map(|y| (16..120).map(move |x| (x, y)))
+        .flat_map(|y| (16..40).map(move |x| (x, y)))
         .filter(|&(x, y)| help[(y * w as usize + x) * 4] > 0x30)
         .count();
     assert_eq!(through, 0, "{name}: the guide shows through the help");

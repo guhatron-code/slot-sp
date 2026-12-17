@@ -1761,7 +1761,7 @@ const BAR_TEXT_Y: u32 =
     MOUTH_H as u32 - (crate::slot_chrome::BAR_H as u32 + crate::plate::HINT_H) / 2;
 
 /// A button as the Geist look shows it: its name in type, placed for the status bar.
-fn key_face(name: &str) -> UndoFace {
+pub(crate) fn key_face(name: &str) -> UndoFace {
     let word = word_ink(name, MENU_INK);
     let (w, h) = (word.w, MOUTH_H as u32);
     let mut rgba = vec![0u8; (w * h * 4) as usize];
