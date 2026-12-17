@@ -189,22 +189,60 @@ fn snes_picture(
     stem: &str,
     fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>, UpdateFail>,
 ) -> Result<Option<Vec<u8>>, UpdateFail> {
+    libretro_picture(Platform::Snes, folder, stem, fetch)
+}
+
+/// One picture of a game from the libretro collection, following a pointer file once.
+fn libretro_picture(
+    platform: Platform,
+    folder: &str,
+    stem: &str,
+    fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>, UpdateFail>,
+) -> Result<Option<Vec<u8>>, UpdateFail> {
     use super::libretro;
     for name in libretro::candidates(stem) {
-        let Some(bytes) = got(fetch, &libretro::url(folder, &name))? else {
+        let Some(url) = libretro::url_for(platform, folder, &name) else {
+            return Ok(None);
+        };
+        let Some(bytes) = got(fetch, &url)? else {
             continue;
         };
         if libretro::is_png(&bytes) {
             return Ok(Some(bytes));
         }
         if let Some(real) = libretro::pointed(&bytes) {
-            match got(fetch, &libretro::url(folder, &real))? {
+            let Some(url) = libretro::url_for(platform, folder, &real) else {
+                continue;
+            };
+            match got(fetch, &url)? {
                 Some(bytes) if libretro::is_png(&bytes) => return Ok(Some(bytes)),
                 _ => continue,
             }
         }
     }
     Ok(None)
+}
+
+/// A client for the picture collections, which says only that it is a tool and nothing about who runs it.
+pub fn box_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(20)))
+        .user_agent("slot-art-tool")
+        .build()
+        .into()
+}
+
+/// The box picture of a game from the libretro collection as a PNG of at most 512 pixels on its long side.
+/// `None` when the collection has no such game or no collection for the system.
+pub fn fetch_box_png(
+    agent: &ureq::Agent,
+    platform: Platform,
+    stem: &str,
+) -> Result<Option<Vec<u8>>, UpdateFail> {
+    let bytes = libretro_picture(platform, super::libretro::BOXARTS, stem, &mut |url| {
+        fetch_art(agent, url)
+    })?;
+    Ok(bytes.and_then(|b| super::libretro::shrunk(&b)))
 }
 
 /// A Super Nintendo label: the game's logo on a ground of its own, or the middle of its box.
