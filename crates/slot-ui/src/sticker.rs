@@ -753,7 +753,13 @@ pub fn draw_sticker(
     let Some((tex, fw, fh)) = face else {
         return;
     };
-    let (x, y, w, h) = sticker_rect_sized(canvas, fw, fh);
+    let (x, mut y, w, h) = sticker_rect_sized(canvas, fw, fh);
+    if cfg!(feature = "geist") {
+        // The plain panel sits centred in the room above the status bar.
+        y = ((canvas.h - crate::slot_chrome::BAR_H - h) / 2.0)
+            .max(0.0)
+            .round();
+    }
     out.push(Draw::Tex {
         x,
         y,

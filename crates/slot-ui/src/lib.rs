@@ -43,6 +43,7 @@ mod silhouette;
 mod slot_chrome;
 #[cfg(feature = "nds")]
 pub use box_screen::BoxScreen;
+mod about;
 pub mod hand;
 pub mod house_label;
 pub mod hue;
@@ -53,6 +54,7 @@ pub mod sticker_curl;
 pub mod text;
 mod toast;
 
+pub use about::{about_panel_face, ABOUT_W, MAX_ABOUT_H};
 pub use art::decode as decode_png;
 pub use backdrop::{
     bezel_face, blur_background, blur_background_at, default_background, default_background_at,

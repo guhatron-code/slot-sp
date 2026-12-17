@@ -2903,6 +2903,7 @@ fn sync_about(app: &mut App, compositor: &mut Compositor, state: &mut AboutFace)
         model: &model,
     };
     let face = match crate::baseos::var("BASEOS_TARGET").as_deref() {
+        _ if cfg!(feature = "geist") => slot_ui::about_panel_face(&fields),
         Some("rgdsplus") => slot_ui::ds_sticker_face(&fields),
         _ => sticker_face(&fields),
     };
