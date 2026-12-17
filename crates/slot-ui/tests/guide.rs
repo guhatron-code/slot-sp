@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 use slot_store::GuideSpot;
 use slot_ui::{
     cell, fitting_zoom, page_box, Canvas, Guide, GuideGlyphs, GUIDE_COLUMNS, GUIDE_ZOOMS,
@@ -127,6 +128,8 @@ fn the_page_follows_the_scroll() {
     assert!(!after[line_h..].iter().any(|&b| b));
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_legend_is_back_and_help_only() {
     let g = Guide::new(lines(3, 10), None, WIDE);

@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 use slot_store::{Cart, Platform};
 use slot_ui::{draw_empty_slot, shelf_cart, Canvas, Draw, Shelf, TexId, CART_W, SLOT_W};
 
@@ -29,6 +30,8 @@ fn the_selected_cart_centres_on_a_native_canvas() {
     assert_eq!(placed.x + placed.w / 2.0, 320.0);
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_slot_strip_on_a_native_canvas_is_the_centre_of_its_bitmap() {
     let mut out = Vec::new();
@@ -41,6 +44,8 @@ fn the_slot_strip_on_a_native_canvas_is_the_centre_of_its_bitmap() {
     assert_eq!(strip, Some((0.0, 640.0, NATIVE.window(SLOT_W as f32))));
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_framed_canvas_draws_the_slot_strip_whole_as_today() {
     let mut out = Vec::new();

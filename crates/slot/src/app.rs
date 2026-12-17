@@ -9213,7 +9213,12 @@ impl App {
                 #[cfg(feature = "snes")]
                 snes_buttons: self.snes_buttons(),
                 over_game: true,
-                footer_top: self.canvas().h - MOUTH_H + self.menu_footer_offset(),
+                // The dimmed game runs down to the status bar in the Geist look.
+                footer_top: self.canvas().h + self.menu_footer_offset()
+                    - match cfg!(feature = "geist") {
+                        true => slot_ui::BAR_H,
+                        false => MOUTH_H,
+                    },
                 canvas: self.canvas(),
             }
             .draw(out);
@@ -9295,13 +9300,17 @@ impl App {
         let row = match &self.phase {
             Phase::Playing { cart } if self.footer > 0.0 => {
                 let row = self.in_game_menu_shown().or(self.footer_row);
-                match row.is_some_and(QuickRow::binds) {
-                    true => slot_ui::draw_plugged_slot(self.canvas(), self.plugged_face, 1.0, out),
-                    false => self.draw_seated_mouth(cart, out),
+                match (cfg!(feature = "geist"), row.is_some_and(QuickRow::binds)) {
+                    // The menu over a game ends in the status bar, as every menu does.
+                    (true, _) => self.draw_foot(out),
+                    (false, true) => {
+                        slot_ui::draw_plugged_slot(self.canvas(), self.plugged_face, 1.0, out)
+                    }
+                    (false, false) => self.draw_seated_mouth(cart, out),
                 }
                 row
             }
-            Phase::QuickMenu { row } if row.binds() => {
+            Phase::QuickMenu { row } if row.binds() && !cfg!(feature = "geist") => {
                 slot_ui::draw_plugged_slot(self.canvas(), self.plugged_face, 1.0, out);
                 Some(*row)
             }
@@ -9372,13 +9381,21 @@ impl App {
     }
 
     fn draw_prompt(&self, faces: &[(TexId, u32, u32)], out: &mut Vec<Draw>) {
+        // A question stands on the plain ground with the status bar under it, in the Geist look.
+        let ground = match cfg!(feature = "geist") {
+            true => slot_ui::PLAIN_GROUND.map(|c| f32::from(c) / 255.0),
+            false => [0.0; 3],
+        };
         out.push(Draw::Rect {
             x: 0.0,
             y: 0.0,
             w: self.canvas().w,
             h: self.canvas().h,
-            colour: [0.0, 0.0, 0.0, 1.0],
+            colour: [ground[0], ground[1], ground[2], 1.0],
         });
+        if cfg!(feature = "geist") {
+            self.draw_foot(out);
+        }
         let [lines @ .., no, yes] = faces else {
             return;
         };

@@ -77,13 +77,30 @@ pub fn hint_coloured(key: &str, label: &str, ink: [u8; 3]) -> UndoFace {
     let mut rgba = vec![0u8; (w * HINT_H * 4) as usize];
 
     let cap_w = cap_width(key);
+    // The Geist look names a button in plain type, with what it does in quieter ink after it.
+    let plain = cfg!(feature = "geist");
+    let ink = if plain {
+        crate::quick_menu::DIM_INK
+    } else {
+        ink
+    };
     let mut cap = Vec::with_capacity((cap_w * CAP * 4) as usize);
     for _ in 0..cap_w * CAP {
-        cap.extend_from_slice(&[INK[0], INK[1], INK[2], 255]);
+        cap.extend_from_slice(&match plain {
+            true => [0, 0, 0, 0],
+            false => [INK[0], INK[1], INK[2], 255],
+        });
     }
     if let Some(font) = text::label_font() {
-        let layout = text::fit(font, key, cap_w as f32, 1, KEY_PX, KEY_PX);
-        text::draw_centred(&mut cap, cap_w, CAP, &layout, CAP_INK);
+        let px = if plain { LABEL_PX } else { KEY_PX };
+        let layout = text::fit(font, key, cap_w as f32, 1, px, KEY_PX);
+        text::draw_centred(
+            &mut cap,
+            cap_w,
+            CAP,
+            &layout,
+            if plain { INK } else { CAP_INK },
+        );
     }
     blit(&mut rgba, w, &cap, cap_w, CAP, 0, (HINT_H - CAP) / 2);
 

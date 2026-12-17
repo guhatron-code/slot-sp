@@ -1827,7 +1827,10 @@ impl UiFaces {
             quick_legend: quick_legend_faces(footer_ink(false)),
             quick_legend_light: quick_legend_faces(footer_ink(true)),
             descriptions: [
-                quick_description_face(&["Supports single button and MENU+button."]),
+                quick_description_face(&[match cfg!(feature = "geist") {
+                    true => "Supports single button and Menu+button.",
+                    false => "Supports single button and MENU+button.",
+                }]),
                 quick_description_face(&["Supports single button and two button chords."]),
             ],
             sockets: slot_store::Core::ALL

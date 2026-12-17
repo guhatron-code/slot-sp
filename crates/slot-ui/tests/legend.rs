@@ -1,8 +1,11 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 use slot_ui::{
     core_button_legends, footer_ink, link_button_legends, quick_legend_faces, UndoFace, HINT_EDGE,
     MOUTH_H,
 };
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn footer_legends_keep_the_hint_on_the_inner_side() {
     let menu = quick_legend_faces(footer_ink(false));

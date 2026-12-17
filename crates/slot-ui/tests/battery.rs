@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 use slot_power::{Battery, Charge};
 use slot_store::BatteryDisplay;
 use slot_ui::{draw_gauge, Draw, Gauge, Printed, TexId, GAUGE_H, GAUGE_W, HUD_INK, WALL};
@@ -175,6 +176,8 @@ fn percentage_draws_the_number_where_the_capsule_starts() {
     assert!((percent[0].0 - capsule_left).abs() < 0.01, "{percent:?}");
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_wifi_icon_keeps_the_same_gap_after_every_display() {
     let face = (TexId::from_raw(2), 18, 14);

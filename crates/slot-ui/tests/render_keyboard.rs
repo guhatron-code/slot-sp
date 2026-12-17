@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 #![cfg(target_os = "macos")]
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -161,6 +162,8 @@ fn help_is_full_screen(px: &[u8]) {
     }
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_keyboard_help_is_a_full_screen_page_and_menu_is_the_right_legend() {
     let Some((_g, _s, mut c)) = compositor() else {

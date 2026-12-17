@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 use slot_store::{Cart, Core, Platform};
 use slot_ui::{
     board_at, board_face, board_in, chip_face, chip_shadow_face, lid_at, lift_of, on_board, padded,
@@ -26,11 +27,15 @@ fn rgb(face: &CartFace, x: u32, y: u32) -> [u8; 3] {
 
 const EMERALD: &str = "Pokemon - Emerald Version (USA, Europe)";
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_marking_is_the_title_stacked() {
     assert_eq!(rom_marking(EMERALD), ["POKEMON", "EMERALD", "VERSION"]);
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn a_long_title_folds_its_tail_into_the_third_line() {
     assert_eq!(
@@ -39,6 +44,8 @@ fn a_long_title_folds_its_tail_into_the_third_line() {
     );
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn bracketed_tags_never_reach_the_chip() {
     assert_eq!(

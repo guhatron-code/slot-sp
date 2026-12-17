@@ -67,6 +67,17 @@ impl Device {
     }
 
     pub fn label(self) -> &'static str {
+        // The personal look prints no capitals, button names included.
+        #[cfg(feature = "snes")]
+        match self {
+            Device::Up => return "Up",
+            Device::Down => return "Down",
+            Device::Left => return "Left",
+            Device::Right => return "Right",
+            Device::Select => return "Select",
+            Device::Start => return "Start",
+            _ => {}
+        }
         match self {
             Device::Up => "UP",
             Device::Down => "DOWN",

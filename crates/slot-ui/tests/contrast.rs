@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 use slot_gfx::BACKDROP;
 use slot_ui::{
     edge, gb_table_shells, gba_shell_for, housing, opening, shell_presets, table_keys,
@@ -47,6 +48,8 @@ fn every_shell_is_visible_against_the_backdrop() {
     }
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn every_chrome_band_is_visible_against_its_neighbour() {
     let d = |a: [f32; 4], b: [f32; 4]| -> f32 {

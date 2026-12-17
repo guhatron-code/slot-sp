@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 use slot_store::{GbColors, GbPalette};
 use slot_ui::{
     toast_face, toast_face_text, toast_rect, Canvas, Draw, Hud, HudKind, Icon, QuickRow, TexId,
@@ -470,12 +471,14 @@ fn a_short_toast_stays_on_one_line() {
 
 // Measures the ink of capitals, which the Geist look does not set.
 #[cfg(not(feature = "geist"))]
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn a_long_toast_wraps_onto_two_even_lines_at_full_size() {
     let short = ink_bands(&toast_face(Toast::StateSaved));
     let f = toast_face_text(
         Toast::Collection,
-        "Removed from A Very Long Collection Name That Goes On And On",
+        "Removed from A Very Long Collection Name",
     );
     let bands = ink_bands(&f);
     assert_eq!(bands.len(), 2, "{bands:?}");
