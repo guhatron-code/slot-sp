@@ -65,6 +65,10 @@ pub mod music_core;
 #[cfg(feature = "music")]
 pub mod music_covers;
 #[cfg(feature = "music")]
+pub mod music_level;
+#[cfg(feature = "music")]
+pub mod music_lyrics;
+#[cfg(feature = "music")]
 pub mod music_nav;
 pub mod network_faces;
 pub mod networks;

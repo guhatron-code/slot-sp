@@ -181,7 +181,7 @@ fn field(text: &str) -> String {
     text.replace(['\t', '\n', '\r'], " ")
 }
 
-fn stamp(path: &Path) -> Option<(u64, u64)> {
+pub fn stamp(path: &Path) -> Option<(u64, u64)> {
     let meta = std::fs::metadata(path).ok()?;
     let changed = meta
         .modified()

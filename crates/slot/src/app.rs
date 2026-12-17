@@ -1504,6 +1504,13 @@ impl App {
 
     pub fn boot_marked(root: &Path, loading: Option<LoadingMark>) -> Self {
         crate::root::ensure(root);
+        #[cfg(feature = "music")]
+        {
+            let off = slot_store::ini::value(root, LEVEL_FILE, LEVEL_KEY)
+                .is_some_and(|v| v.trim() == "off");
+            crate::music_level::set_on(!off);
+            crate::music_core::set_level_cache(Some(slot_store::music::cover_cache_dir(root)));
+        }
         crate::server::sweep_names(root);
         slot_store::header_index::load(root);
         crate::boot_time::mark("root");
@@ -3069,6 +3076,12 @@ impl App {
             QuickRow::SleepTimer => QuickValue::SLEEP
                 .into_iter()
                 .find(|v| v.minutes().unwrap_or(0) == self.sleep_min),
+            #[cfg(feature = "music")]
+            QuickRow::LevelVolume => Some(if crate::music_level::on() {
+                QuickValue::On
+            } else {
+                QuickValue::Off
+            }),
             QuickRow::GbStretch => Some(stretch_value(self.resolved_stretch(Platform::Gb))),
             QuickRow::GbcStretch => Some(stretch_value(self.resolved_stretch(Platform::Gbc))),
             QuickRow::GbaBlending => Some(blending_value(self.state.blending_gba)),
@@ -7096,6 +7109,8 @@ impl App {
             QuickRow::SnesScale => {}
             #[cfg(feature = "timer")]
             QuickRow::SleepTimer => {}
+            #[cfg(feature = "music")]
+            QuickRow::LevelVolume => {}
             #[cfg(feature = "home")]
             QuickRow::ListView => {}
         }
@@ -7181,6 +7196,20 @@ impl App {
         #[cfg(feature = "home")]
         if row == QuickRow::ListView {
             self.set_list_on(!self.list_on);
+            return;
+        }
+        #[cfg(feature = "music")]
+        if row == QuickRow::LevelVolume {
+            let on = !crate::music_level::on();
+            crate::music_level::set_on(on);
+            if let Some(root) = &self.root {
+                let _ = slot_store::ini::write(
+                    root,
+                    LEVEL_FILE,
+                    LEVEL_KEY,
+                    if on { "on" } else { "off" },
+                );
+            }
             return;
         }
         #[cfg(feature = "timer")]
@@ -7466,6 +7495,8 @@ impl App {
             QuickRow::SnesScale | QuickRow::ScreenSnes => return,
             #[cfg(feature = "timer")]
             QuickRow::SleepTimer => return,
+            #[cfg(feature = "music")]
+            QuickRow::LevelVolume => return,
             #[cfg(feature = "home")]
             QuickRow::ListView => return,
         }
@@ -17190,6 +17221,12 @@ fn music_strip_picture(said: &str) -> Vec<u8> {
     line(hint, w - hint_w - 4, hint_w, 11.0, [0x9a, 0x9a, 0xa4]);
     rgba
 }
+
+/// Where the Level volume setting is kept.
+#[cfg(feature = "music")]
+const LEVEL_FILE: &str = "Config/look.txt";
+#[cfg(feature = "music")]
+const LEVEL_KEY: &str = "level_volume";
 
 /// What a Music disc has no use for in the in-game menu.
 #[cfg(feature = "music")]

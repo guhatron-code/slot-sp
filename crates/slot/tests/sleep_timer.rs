@@ -32,8 +32,10 @@ fn minutes(a: &mut App, n: u32) {
 fn the_row_sits_in_the_system_menu_with_five_settings() {
     assert!(QuickRow::SYSTEM.contains(&QuickRow::SleepTimer));
     assert_eq!(QuickRow::SleepTimer.label(), "Sleep Timer");
-    assert_eq!(QuickRow::ALL.last(), Some(&QuickRow::SleepTimer));
-    assert_eq!(QuickRow::SleepTimer.index(), QuickRow::ALL.len() - 1);
+    assert_eq!(
+        QuickRow::ALL[QuickRow::SleepTimer.index()],
+        QuickRow::SleepTimer
+    );
     let mins: Vec<u8> = QuickValue::SLEEP
         .iter()
         .map(|v| v.minutes().unwrap_or(0))

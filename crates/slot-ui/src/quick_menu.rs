@@ -155,6 +155,9 @@ pub enum QuickRow {
     ListView,
     #[cfg(feature = "timer")]
     SleepTimer,
+    /// Evens out the loudness of one track to the next in the Music player.
+    #[cfg(feature = "music")]
+    LevelVolume,
 }
 
 impl QuickRow {
@@ -162,6 +165,7 @@ impl QuickRow {
         135 + cfg!(feature = "nds") as usize
             + 2 * cfg!(feature = "snes") as usize
             + cfg!(feature = "timer") as usize
+            + cfg!(feature = "music") as usize
             + cfg!(feature = "home") as usize] = [
         QuickRow::FastForward,
         QuickRow::FastForwardSound,
@@ -308,6 +312,8 @@ impl QuickRow {
         QuickRow::ListView,
         #[cfg(feature = "timer")]
         QuickRow::SleepTimer,
+        #[cfg(feature = "music")]
+        QuickRow::LevelVolume,
     ];
 
     pub const MAIN: [QuickRow; 6] = [
@@ -332,13 +338,16 @@ impl QuickRow {
         QuickRow::ListView,
     ];
 
-    pub const SYSTEM: [QuickRow; 7 + cfg!(feature = "timer") as usize] = [
+    pub const SYSTEM: [QuickRow;
+        7 + cfg!(feature = "timer") as usize + cfg!(feature = "music") as usize] = [
         QuickRow::Wifi,
         QuickRow::DateTime,
         QuickRow::Nickname,
         QuickRow::LidOff,
         #[cfg(feature = "timer")]
         QuickRow::SleepTimer,
+        #[cfg(feature = "music")]
+        QuickRow::LevelVolume,
         QuickRow::BatteryDisplay,
         QuickRow::CheckUpdates,
         QuickRow::About,
@@ -597,6 +606,8 @@ impl QuickRow {
             | QuickRow::Nickname => &QuickRow::SYSTEM,
             #[cfg(feature = "timer")]
             QuickRow::SleepTimer => &QuickRow::SYSTEM,
+            #[cfg(feature = "music")]
+            QuickRow::LevelVolume => &QuickRow::SYSTEM,
             #[cfg(feature = "home")]
             QuickRow::ListView => &QuickRow::GENERAL,
             QuickRow::WifiPower | QuickRow::Networks => &QuickRow::WIFI,
@@ -790,6 +801,8 @@ impl QuickRow {
             QuickRow::CheckUpdates => "Check for Updates",
             #[cfg(feature = "timer")]
             QuickRow::SleepTimer => "Sleep Timer",
+            #[cfg(feature = "music")]
+            QuickRow::LevelVolume => "Level volume",
             #[cfg(feature = "home")]
             QuickRow::ListView => "List View",
             QuickRow::Server => "Gamebit",

@@ -14,6 +14,23 @@ use symphonia::core::meta::{MetadataOptions, MetadataRevision, StandardTagKey};
 use symphonia::core::probe::Hint;
 use symphonia::core::units::Time;
 
+use crate::music_level::Leveller;
+use crate::music_lyrics::Lyrics;
+
+/// Where measured loudness is kept between plays, set by the app once the card is known.
+static LEVEL_CACHE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Tells the player where to keep what it learns of each file's loudness.
+pub fn set_level_cache(dir: Option<PathBuf>) {
+    if let Ok(mut held) = LEVEL_CACHE.lock() {
+        *held = dir;
+    }
+}
+
+fn level_cache() -> Option<PathBuf> {
+    LEVEL_CACHE.lock().ok().and_then(|d| d.clone())
+}
+
 /// The panel the picture is drawn for, set by the app before a disc goes in.
 static PANEL_W: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(720);
 static PANEL_H: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(480);
@@ -107,6 +124,22 @@ struct Playing {
     /// Where between `ahead[at]` and the next frame the next output frame falls.
     phase: f64,
     ended: bool,
+    level: Leveller,
+    lyrics: Option<Lyrics>,
+}
+
+/// The gain, in decibels, a file's own tags ask for.
+fn gain_tag(rev: &MetadataRevision) -> Option<f32> {
+    rev.tags().iter().find_map(|t| {
+        let named = |name: &str| t.key.eq_ignore_ascii_case(name);
+        match t.std_key {
+            Some(StandardTagKey::ReplayGainTrackGain) => {
+                crate::music_level::parse_gain_db(&t.value.to_string())
+            }
+            _ if named("R128_TRACK_GAIN") => crate::music_level::r128_gain_db(&t.value.to_string()),
+            _ => None,
+        }
+    })
 }
 
 fn tag(rev: &MetadataRevision, key: StandardTagKey) -> Option<String> {
@@ -158,7 +191,7 @@ struct Opened {
     art: Option<Vec<u8>>,
 }
 
-fn open(path: &Path) -> Result<Opened, String> {
+fn open(path: &Path, cache: Option<&Path>) -> Result<Opened, String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
     if file.metadata().map(|m| m.len()).unwrap_or(0) == 0 {
         return Err("empty file".into());
@@ -197,12 +230,13 @@ fn open(path: &Path) -> Result<Opened, String> {
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| e.to_string())?;
 
-    let (mut title, mut artist, mut art) = (None, None, None);
+    let (mut title, mut artist, mut art, mut gain) = (None, None, None, None);
     let mut read = |rev: &MetadataRevision| {
         title = title
             .take()
             .or_else(|| tag(rev, StandardTagKey::TrackTitle));
         artist = artist.take().or_else(|| tag(rev, StandardTagKey::Artist));
+        gain = gain.or_else(|| gain_tag(rev));
         if art.is_none() {
             art = rev
                 .visuals()
@@ -238,6 +272,8 @@ fn open(path: &Path) -> Result<Opened, String> {
             at: 0,
             phase: 0.0,
             ended: false,
+            level: Leveller::new(path, gain, cache),
+            lyrics: Lyrics::beside(path),
         },
         art,
     })
@@ -339,7 +375,7 @@ pub fn cover_bytes(disc: &Path) -> Option<Vec<u8>> {
     slot_store::music::tracks(disc)
         .iter()
         .take(ART_PROBES)
-        .find_map(|t| open(t).ok()?.art)
+        .find_map(|t| open(t, None).ok()?.art)
 }
 
 fn side_of(bytes: &[u8]) -> Option<(u32, u32)> {
@@ -426,6 +462,10 @@ pub struct MusicCore {
     drawn: Option<Drawn>,
     /// How loud each band of the visualiser is, from 0 to 1.
     levels: [f32; BANDS],
+    /// Whether this player levels the volume, besides the setting the menu has.
+    levelling: bool,
+    /// Where the loudness it measures is kept.
+    level_cache: Option<PathBuf>,
 }
 
 #[derive(PartialEq, Clone)]
@@ -438,6 +478,8 @@ struct Drawn {
     repeat: Repeat,
     list: Option<usize>,
     queue: Vec<usize>,
+    /// How many lines of the lyrics have begun, when the track has any.
+    lyric: Option<usize>,
 }
 
 impl Default for MusicCore {
@@ -477,7 +519,30 @@ impl MusicCore {
             video: vec![0; (w * h * 4) as usize],
             drawn: None,
             levels: [0.0; BANDS],
+            levelling: true,
+            level_cache: level_cache(),
         }
+    }
+
+    /// Turns this player's volume levelling on or off, besides the menu's setting.
+    pub fn set_levelling(&mut self, on: bool) {
+        self.levelling = on;
+    }
+
+    /// Where this player keeps each file's measured loudness.
+    pub fn set_level_cache(&mut self, dir: Option<PathBuf>) {
+        self.level_cache = dir;
+    }
+
+    fn open_track(&self, path: &Path) -> Result<Opened, String> {
+        open(path, self.level_cache.as_deref())
+    }
+
+    /// The line of lyrics being sung and the one after it, when the track has lyrics.
+    pub fn lyric_lines(&self) -> Option<(Option<String>, Option<String>)> {
+        let p = self.playing.as_ref()?;
+        let (now, next) = p.lyrics.as_ref()?.at(p.position_ms());
+        Some((now.map(str::to_string), next.map(str::to_string)))
     }
 
     pub fn track(&self) -> usize {
@@ -557,7 +622,7 @@ impl MusicCore {
             }
             let place = raw.rem_euclid(n as isize) as usize;
             let path = &self.tracks[self.order[place]];
-            match open(path) {
+            match self.open_track(path) {
                 Ok(opened) => {
                     self.at = place;
                     self.playing = Some(opened.playing);
@@ -583,7 +648,7 @@ impl MusicCore {
         while let Some(track) = self.queue.pop_front() {
             let place = self.order.iter().position(|t| *t == track);
             let from = self.after_queue.unwrap_or(self.at);
-            let opened = place.is_some_and(|place| match open(&self.tracks[track]) {
+            let opened = place.is_some_and(|place| match self.open_track(&self.tracks[track]) {
                 Ok(opened) => {
                     self.after_queue = Some(from);
                     self.at = place;
@@ -734,8 +799,12 @@ impl MusicCore {
         let mut made = 0;
         // Tracks tried in a row that gave no sound: a disc of nothing but those must not spin for ever.
         let mut dry = 0;
+        let level = self.levelling && crate::music_level::on();
         while made < FRAMES_PER_RUN && self.sounding() {
-            let frame = self.playing.as_mut().and_then(Playing::next_frame);
+            let frame = self.playing.as_mut().and_then(|p| {
+                let frame = p.next_frame()?;
+                Some(if level { p.level.apply(frame) } else { frame })
+            });
             match frame {
                 Some([l, r]) => {
                     let to_i16 = |s: f32| (s.clamp(-1.0, 1.0) * 32767.0) as i16;
@@ -1054,6 +1123,37 @@ impl Page {
     }
 }
 
+impl Page {
+    /// Type that wraps over up to `lines` lines inside a box, set left on a flat ground.
+    fn block(&mut self, text: &str, r: Box4, px: f32, lines: usize, c: [u8; 3], ground: [u8; 3]) {
+        let Some(font) = slot_ui::text::label_font() else {
+            return;
+        };
+        let (x, y, w, h) = pixels(self.s, self.w, self.h, r);
+        if text.is_empty() || w == 0 || h == 0 {
+            return;
+        }
+        let px = px * self.s;
+        let layout = slot_ui::text::fit_box(
+            font,
+            text,
+            w as f32,
+            h as f32,
+            lines,
+            px,
+            (px * 0.7).max(8.0),
+        );
+        let mut tile: Vec<u8> = [ground[0], ground[1], ground[2], 255].repeat((w * h) as usize);
+        slot_ui::text::draw_left(&mut tile, w, h, &layout, 0.0, c);
+        for yy in 0..h {
+            let from = (yy * w * 4) as usize;
+            let to = (((y + yy) * self.w + x) * 4) as usize;
+            self.rgba[to..to + (w * 4) as usize]
+                .copy_from_slice(&tile[from..from + (w * 4) as usize]);
+        }
+    }
+}
+
 #[derive(Copy, Clone)]
 enum Set {
     Left,
@@ -1122,6 +1222,12 @@ impl MusicCore {
         }
     }
 
+    /// How many lines of the lyrics have begun, when the playing track has lyrics.
+    fn lyric_place(&self) -> Option<usize> {
+        let p = self.playing.as_ref()?;
+        Some(p.lyrics.as_ref()?.begun(p.position_ms()))
+    }
+
     fn list_rows(&self) -> usize {
         (((self.h as f32 / self.s) - RESERVED - LIST_TOP) / ROW)
             .floor()
@@ -1138,6 +1244,7 @@ impl MusicCore {
             repeat: self.repeat,
             list: self.list,
             queue: self.queue.iter().copied().collect(),
+            lyric: self.lyric_place(),
         };
         if self.drawn.as_ref() == Some(&now) {
             self.draw_bars();
@@ -1263,6 +1370,35 @@ impl MusicCore {
             ink::GROUND,
         );
 
+        if let Some((now, next)) = self.lyric_lines() {
+            // Beneath the album's name, in the place the bars would stand: the cover and the type above
+            // it keep their places.
+            let top = l.cy + 70.0;
+            let room = (l.cy + l.cover - top).max(20.0);
+            let (big, small) = (room * 0.55, room * 0.4);
+            if let Some(now) = now {
+                page.block(
+                    &now,
+                    (l.tx, top, l.tw, big),
+                    11.0,
+                    2,
+                    ink::BRIGHT,
+                    ink::GROUND,
+                );
+            }
+            if let Some(next) = next {
+                let at = top + big + room * 0.05;
+                page.block(
+                    &next,
+                    (l.tx, at, l.tw, small),
+                    8.5,
+                    2,
+                    ink::DIM,
+                    ink::GROUND,
+                );
+            }
+        }
+
         let (bx, by, bw) = (EDGE, l.line_y, l.uw - 2.0 * EDGE);
         let pos = self.position_ms();
         let total = self.playing.as_ref().and_then(|p| p.total_ms);
@@ -1308,7 +1444,8 @@ impl MusicCore {
 
     /// The visualiser, painted straight onto the picture each frame: nothing else is redrawn for it.
     fn draw_bars(&mut self) {
-        if self.list.is_some() {
+        // A track with lyrics gives the bars' place to them.
+        if self.list.is_some() || self.lyric_place().is_some() {
             return;
         }
         let (x0, y0, w, h) = pixels(self.s, self.w, self.h, self.lay().bars);
