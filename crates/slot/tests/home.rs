@@ -30,6 +30,7 @@ fn data(last: bool, recents: usize, saves: usize, album: bool, games: usize) -> 
         recents: (0..recents)
             .map(|i| (game(&format!("R{i}")), face()))
             .collect(),
+        recents_all: Vec::new(),
         saves: (0..saves)
             .map(|i| Save {
                 game: game(&format!("S{i}")),
@@ -63,25 +64,30 @@ fn an_age_reads_in_the_largest_unit_that_fits() {
 
 #[test]
 fn the_highlight_walks_the_tiles_and_stops_at_the_edges() {
-    let d = data(true, 3, 2, true, 9);
+    // Continue, one save and one recent game beside it, and the album and Random along the foot.
+    let d = data(true, 3, 1, true, 9);
     assert_eq!(d.first(), Some(Tile::Continue));
     assert_eq!(d.step(Tile::Continue, Dir::Up), Tile::Continue);
     assert_eq!(d.step(Tile::Continue, Dir::Left), Tile::Continue);
-    assert_eq!(d.step(Tile::Continue, Dir::Down), Tile::Recent(0));
-    assert_eq!(d.step(Tile::Recent(0), Dir::Right), Tile::Recent(1));
-    assert_eq!(d.step(Tile::Recent(2), Dir::Right), Tile::Random);
-    assert_eq!(d.step(Tile::Recent(1), Dir::Left), Tile::Recent(0));
-    assert_eq!(d.step(Tile::Recent(0), Dir::Left), Tile::Recent(0));
-    assert_eq!(d.step(Tile::Recent(1), Dir::Up), Tile::Continue);
     assert_eq!(d.step(Tile::Continue, Dir::Right), Tile::Save(0));
-    assert_eq!(d.step(Tile::Save(0), Dir::Down), Tile::Save(1));
-    assert_eq!(d.step(Tile::Save(1), Dir::Down), Tile::Album);
-    assert_eq!(d.step(Tile::Album, Dir::Down), Tile::Random);
-    assert_eq!(d.step(Tile::Random, Dir::Down), Tile::Random);
-    assert_eq!(d.step(Tile::Random, Dir::Up), Tile::Album);
     assert_eq!(d.step(Tile::Save(0), Dir::Up), Tile::Save(0));
-    assert_eq!(d.step(Tile::Album, Dir::Left), Tile::Continue);
-    assert_eq!(d.step(Tile::Save(1), Dir::Right), Tile::Save(1));
+    assert_eq!(d.step(Tile::Save(0), Dir::Down), Tile::Recent(0));
+    assert_eq!(d.step(Tile::Recent(0), Dir::Up), Tile::Save(0));
+    assert_eq!(d.step(Tile::Recent(0), Dir::Right), Tile::Recent(0));
+    assert_eq!(d.step(Tile::Recent(0), Dir::Left), Tile::Continue);
+    assert_eq!(d.step(Tile::Recent(0), Dir::Down), Tile::Random);
+    assert_eq!(d.step(Tile::Continue, Dir::Down), Tile::Album);
+    assert_eq!(d.step(Tile::Album, Dir::Left), Tile::Album);
+    assert_eq!(d.step(Tile::Album, Dir::Right), Tile::Random);
+    assert_eq!(d.step(Tile::Random, Dir::Right), Tile::Random);
+    assert_eq!(d.step(Tile::Random, Dir::Down), Tile::Random);
+    assert_eq!(d.step(Tile::Random, Dir::Left), Tile::Album);
+    assert_eq!(d.step(Tile::Random, Dir::Up), Tile::Continue);
+    // Two saves fill both places beside Continue, so no recent game is shown there.
+    let full = data(true, 3, 3, false, 9);
+    assert_eq!(full.step(Tile::Save(0), Dir::Down), Tile::Save(1));
+    assert_eq!(full.step(Tile::Save(1), Dir::Down), Tile::Random);
+    assert_eq!(full.step(Tile::Continue, Dir::Down), Tile::Random);
 }
 
 #[test]
@@ -116,10 +122,13 @@ fn the_page_draws_at_both_panel_widths_and_lights_the_tile_in_hand() {
                 .count()
         };
         assert!(gold(&on_continue) > 500, "no edge round the tile in hand");
-        assert_eq!(gold(&render(&d, None, w, 480)), 0);
         assert!(
-            on_continue.chunks_exact(4).filter(|p| p[3] == 0).count() > 10_000,
-            "the wallpaper cannot show through"
+            gold(&on_random) < gold(&on_continue),
+            "the edge did not move"
+        );
+        assert!(
+            on_continue.chunks_exact(4).all(|p| p[3] == 0xFF),
+            "the page is not its own ground"
         );
     }
 }
@@ -258,10 +267,8 @@ fn continue_puts_the_last_game_in_and_a_recent_only_shows_it() {
     );
 
     let mut a = App::boot(d.path());
-    tap(&mut a, Btn::Down);
-    assert_eq!(a.home_cursor(), Some(Tile::Recent(0)));
     tap(&mut a, Btn::Right);
-    assert_eq!(a.home_cursor(), Some(Tile::Recent(1)));
+    assert_eq!(a.home_cursor(), Some(Tile::Recent(0)));
     tap(&mut a, Btn::A);
     assert!(!a.home_open());
     assert!(

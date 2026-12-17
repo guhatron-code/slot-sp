@@ -4393,7 +4393,7 @@ impl App {
         }
         #[cfg(feature = "music")]
         if platform == Platform::Music {
-            return slot_gfx::game_layout(self.panel, MUSIC_SHOWN, sizing);
+            return slot_gfx::game_layout(self.panel, self.panel, sizing);
         }
         let picture = match source == WHOLE_TEXTURE {
             true => (slot_gfx::SRC_W, slot_gfx::SRC_H),
@@ -7959,6 +7959,8 @@ impl App {
 
     pub fn set_panel(&mut self, panel: (u32, u32)) {
         self.panel = panel;
+        #[cfg(feature = "music")]
+        crate::music_core::set_panel(panel);
     }
 
     fn legend_y(&self) -> f32 {
@@ -16842,10 +16844,6 @@ fn free_stamp(taken: &[String], now: i64) -> String {
 
 #[cfg(feature = "snes")]
 const SNES_SHOWN: (u32, u32) = (640, 480);
-
-/// The player's 320x240 picture is laid out at twice its size.
-#[cfg(feature = "music")]
-const MUSIC_SHOWN: (u32, u32) = (640, 480);
 
 /// What the sleep timer may be set to, in minutes: the values of `QuickValue::SLEEP`.
 #[cfg(feature = "timer")]

@@ -5,7 +5,7 @@ use fontdue::{Font, FontSettings};
 #[cfg(not(feature = "geist"))]
 const LABEL_TTF: &[u8] = include_bytes!("../assets/label.ttf");
 #[cfg(feature = "geist")]
-const LABEL_TTF: &[u8] = include_bytes!("../assets/geist.ttf");
+const LABEL_TTF: &[u8] = include_bytes!("../assets/geist-semibold.ttf");
 
 pub struct Layout {
     pub lines: Vec<String>,

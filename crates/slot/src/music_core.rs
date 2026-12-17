@@ -14,8 +14,27 @@ use symphonia::core::meta::{MetadataOptions, MetadataRevision, StandardTagKey};
 use symphonia::core::probe::Hint;
 use symphonia::core::units::Time;
 
-pub const W: u32 = 320;
-pub const H: u32 = 240;
+/// The panel the picture is drawn for, set by the app before a disc goes in.
+static PANEL_W: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(720);
+static PANEL_H: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(480);
+
+/// Tells the player the panel's size, so its picture is the panel's shape and fills it.
+pub fn set_panel(panel: (u32, u32)) {
+    use std::sync::atomic::Ordering::Relaxed;
+    PANEL_W.store(panel.0, Relaxed);
+    PANEL_H.store(panel.1, Relaxed);
+}
+
+/// The picture's size: the panel's own pixels, halved while a side is over 800.
+pub fn picture_size() -> (u32, u32) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let (mut w, mut h) = (PANEL_W.load(Relaxed), PANEL_H.load(Relaxed));
+    while w > 800 || h > 800 {
+        w /= 2;
+        h /= 2;
+    }
+    (w.max(320), h.max(240))
+}
 /// What the core hands the mixer, whatever rate the file is in.
 pub const OUT_RATE: u32 = 48_000;
 const FPS: u32 = 60;
@@ -23,13 +42,11 @@ const FRAMES_PER_RUN: usize = (OUT_RATE / FPS) as usize;
 const SEEK_MS: u64 = 10_000;
 /// Previous restarts the track once this much of it has played.
 const RESTART_AFTER_MS: u64 = 3_000;
-const COVER: u32 = 120;
 /// A cover bigger than this a side is not decoded.
 const MAX_COVER_SIDE: u32 = 4096;
 const MAX_COVER_BYTES: usize = 24 << 20;
 /// How many tracks are opened looking for embedded art before giving up.
 const ART_PROBES: usize = 5;
-const LIST_ROWS: usize = 9;
 /// The visualiser's bars, spread evenly by pitch from the bass to the top of the treble.
 pub const BANDS: usize = 12;
 const BAND_LOW_HZ: f32 = 60.0;
@@ -365,6 +382,10 @@ pub struct MusicCore {
     seed: u64,
     cover: Option<Vec<u8>>,
     audio: Vec<i16>,
+    /// The picture's size in pixels, and how many pixels one unit of the layout is.
+    w: u32,
+    h: u32,
+    s: f32,
     video: Vec<u8>,
     drawn: Option<Drawn>,
     /// How loud each band of the visualiser is, from 0 to 1.
@@ -395,7 +416,11 @@ impl MusicCore {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
             .unwrap_or(1);
+        let (w, h) = picture_size();
         MusicCore {
+            w,
+            h,
+            s: (w as f32 / 320.0).min(h as f32 / 240.0),
             disc: PathBuf::new(),
             name: String::new(),
             tracks: Vec::new(),
@@ -413,7 +438,7 @@ impl MusicCore {
             seed: seed | 1,
             cover: None,
             audio: Vec::new(),
-            video: vec![0; (W * H * 4) as usize],
+            video: vec![0; (w * h * 4) as usize],
             drawn: None,
             levels: [0.0; BANDS],
         }
@@ -772,11 +797,12 @@ impl RetroCore for MusicCore {
                 rom.display()
             )));
         }
+        let side = self.lay().cover_px;
         // The shelf's small cover, when it has been made, is far quicker to read than the disc's own.
         let cached = slot_store::music::cached_cover_of(rom)
             .and_then(|path| std::fs::read(path).ok())
-            .and_then(|png| slot_ui::cover_bytes(&png, COVER, COVER));
-        self.cover = cached.or_else(|| cover_bytes(rom).and_then(|b| cover_square(&b, COVER)));
+            .and_then(|png| slot_ui::cover_bytes(&png, side, side));
+        self.cover = cached.or_else(|| cover_bytes(rom).and_then(|b| cover_square(&b, side)));
         Ok(())
     }
 
@@ -799,7 +825,7 @@ impl RetroCore for MusicCore {
     }
 
     fn video_size(&self) -> (u32, u32) {
-        (W, H)
+        (self.w, self.h)
     }
 
     fn takes_xy(&self) -> bool {
@@ -898,36 +924,45 @@ fn clock(ms: u64) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
+/// A box in layout units: the page is 240 units high on a 4:3 or wider panel, and at least 320 wide.
+type Box4 = (f32, f32, f32, f32);
+
+/// A box of layout units as whole pixels, cut to a picture `w` by `h`.
+fn pixels(s: f32, w: u32, h: u32, (x, y, bw, bh): Box4) -> (u32, u32, u32, u32) {
+    let at = |v: f32, most: u32| ((v * s).round().max(0.0) as u32).min(most);
+    let (x0, y0) = (at(x, w), at(y, h));
+    let (x1, y1) = (at(x + bw, w), at(y + bh, h));
+    (x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0))
+}
+
 struct Page {
+    w: u32,
+    h: u32,
+    s: f32,
     rgba: Vec<u8>,
 }
 
 impl Page {
-    fn rect(&mut self, (x, y, w, h): (u32, u32, u32, u32), c: [u8; 3]) {
-        for yy in y..(y + h).min(H) {
-            for xx in x..(x + w).min(W) {
-                let i = ((yy * W + xx) * 4) as usize;
+    fn rect(&mut self, r: Box4, c: [u8; 3]) {
+        let (x, y, w, h) = pixels(self.s, self.w, self.h, r);
+        for yy in y..y + h {
+            for xx in x..x + w {
+                let i = ((yy * self.w + xx) * 4) as usize;
                 self.rgba[i..i + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
             }
         }
     }
 
     /// One line of type in a box, on a flat ground, set left, right or centred.
-    fn line(
-        &mut self,
-        text: &str,
-        (x, y, w, h): (u32, u32, u32, u32),
-        px: f32,
-        set: Set,
-        c: [u8; 3],
-        ground: [u8; 3],
-    ) {
+    fn line(&mut self, text: &str, r: Box4, px: f32, set: Set, c: [u8; 3], ground: [u8; 3]) {
         let Some(font) = slot_ui::text::label_font() else {
             return;
         };
+        let (x, y, w, h) = pixels(self.s, self.w, self.h, r);
         if text.is_empty() || w == 0 || h == 0 {
             return;
         }
+        let px = px * self.s;
         let layout = slot_ui::text::fit(font, text, w as f32, 1, px, (px * 0.6).max(8.0));
         let mut tile: Vec<u8> = [ground[0], ground[1], ground[2], 255].repeat((w * h) as usize);
         let width = layout.lines.first().map_or(0.0, |l| {
@@ -940,18 +975,14 @@ impl Page {
             }
             Set::Centre => slot_ui::text::draw_centred(&mut tile, w, h, &layout, c),
         }
-        for yy in 0..h.min(H.saturating_sub(y)) {
+        for yy in 0..h {
             let from = (yy * w * 4) as usize;
-            let cols = w.min(W.saturating_sub(x));
-            let to = (((y + yy) * W + x) * 4) as usize;
-            self.rgba[to..to + (cols * 4) as usize]
-                .copy_from_slice(&tile[from..from + (cols * 4) as usize]);
+            let to = (((y + yy) * self.w + x) * 4) as usize;
+            self.rgba[to..to + (w * 4) as usize]
+                .copy_from_slice(&tile[from..from + (w * 4) as usize]);
         }
     }
 }
-
-/// Where the visualiser sits: under the album's name, beside the cover.
-const BARS: (u32, u32, u32, u32) = (150, 116, 156, 30);
 
 #[derive(Copy, Clone)]
 enum Set {
@@ -960,7 +991,48 @@ enum Set {
     Centre,
 }
 
+/// Where things sit on the playing screen, in layout units, for this picture's shape.
+struct Lay {
+    uw: f32,
+    uh: f32,
+    cover: f32,
+    cover_px: u32,
+    cx: f32,
+    cy: f32,
+    /// The column of type beside the cover.
+    tx: f32,
+    tw: f32,
+    /// The visualiser: under the album's name, its foot level with the cover's.
+    bars: Box4,
+}
+
+const EDGE: f32 = 18.0;
+const ROW: f32 = 22.0;
+
 impl MusicCore {
+    fn lay(&self) -> Lay {
+        let (uw, uh) = (self.w as f32 / self.s, self.h as f32 / self.s);
+        let cover = (uh - 104.0).min(uw * 0.42).floor();
+        let (cx, cy) = (EDGE, 22.0 + (uh - 240.0) / 3.0);
+        let tx = cx + cover + 16.0;
+        let tw = uw - tx - EDGE;
+        Lay {
+            uw,
+            uh,
+            cover,
+            cover_px: (cover * self.s).round() as u32,
+            cx,
+            cy,
+            tx,
+            tw,
+            bars: (tx, cy + cover - 34.0, tw.min(180.0), 34.0),
+        }
+    }
+
+    fn list_rows(&self) -> usize {
+        (((self.h as f32 / self.s) - 40.0) / ROW).floor().max(1.0) as usize
+    }
+
     fn draw(&mut self) {
         let now = Drawn {
             track: self.track(),
@@ -977,7 +1049,11 @@ impl MusicCore {
             return;
         }
         let mut page = Page {
-            rgba: [ink::GROUND[0], ink::GROUND[1], ink::GROUND[2], 255].repeat((W * H) as usize),
+            w: self.w,
+            h: self.h,
+            s: self.s,
+            rgba: [ink::GROUND[0], ink::GROUND[1], ink::GROUND[2], 255]
+                .repeat((self.w * self.h) as usize),
         };
         match self.list {
             Some(cursor) => self.draw_list(&mut page, cursor),
@@ -995,76 +1071,89 @@ impl MusicCore {
     }
 
     fn draw_playing(&self, page: &mut Page) {
-        let (cx, cy) = (16, 26);
-        page.rect((cx - 1, cy - 1, COVER + 2, COVER + 2), ink::BAR);
-        match &self.cover {
+        let l = self.lay();
+        let side = l.cover_px;
+        let (px, py, _, _) = pixels(self.s, self.w, self.h, (l.cx, l.cy, 0.0, 0.0));
+        let rim = 1.0 / self.s.max(1.0) * 2.0;
+        page.rect(
+            (
+                l.cx - rim,
+                l.cy - rim,
+                l.cover + 2.0 * rim,
+                l.cover + 2.0 * rim,
+            ),
+            ink::BAR,
+        );
+        match self
+            .cover
+            .as_ref()
+            .filter(|c| c.len() == (side * side * 4) as usize)
+        {
             Some(cover) => {
-                for y in 0..COVER {
-                    let from = (y * COVER * 4) as usize;
-                    let to = (((cy + y) * W + cx) * 4) as usize;
-                    page.rgba[to..to + (COVER * 4) as usize]
-                        .copy_from_slice(&cover[from..from + (COVER * 4) as usize]);
+                let cols = side.min(self.w.saturating_sub(px)) as usize * 4;
+                for y in 0..side.min(self.h.saturating_sub(py)) {
+                    let from = (y * side * 4) as usize;
+                    let to = (((py + y) * self.w + px) * 4) as usize;
+                    page.rgba[to..to + cols].copy_from_slice(&cover[from..from + cols]);
                 }
             }
             None => {
-                page.rect((cx, cy, COVER, COVER), ink::PANEL);
+                page.rect((l.cx, l.cy, l.cover, l.cover), ink::PANEL);
                 // A bare disc: a ring with a hole, where the cover would be.
-                let (mx, my) = (
-                    cx as f32 + COVER as f32 / 2.0,
-                    cy as f32 + COVER as f32 / 2.0,
-                );
-                for y in cy..cy + COVER {
-                    for x in cx..cx + COVER {
-                        let d =
-                            ((x as f32 + 0.5 - mx).powi(2) + (y as f32 + 0.5 - my).powi(2)).sqrt();
-                        if (10.0..46.0).contains(&d) {
-                            page.rect((x, y, 1, 1), ink::BAR);
+                let mid = side as f32 / 2.0;
+                let (hole, rim) = (side as f32 * 0.085, side as f32 * 0.385);
+                for y in 0..side.min(self.h.saturating_sub(py)) {
+                    for x in 0..side.min(self.w.saturating_sub(px)) {
+                        let d = ((x as f32 + 0.5 - mid).powi(2) + (y as f32 + 0.5 - mid).powi(2))
+                            .sqrt();
+                        if (hole..rim).contains(&d) {
+                            let i = (((py + y) * self.w + px + x) * 4) as usize;
+                            page.rgba[i..i + 3].copy_from_slice(&ink::BAR);
                         }
                     }
                 }
             }
         }
-        let (tx, tw) = (cx + COVER + 14, W - (cx + COVER + 14) - 14);
         let (title, artist) = self
             .playing
             .as_ref()
             .map_or(("", ""), |p| (p.title.as_str(), p.artist.as_str()));
         page.line(
             title,
-            (tx, 44, tw, 26),
-            17.0,
+            (l.tx, l.cy + 12.0, l.tw, 28.0),
+            18.0,
             Set::Left,
             ink::BRIGHT,
             ink::GROUND,
         );
         page.line(
             artist,
-            (tx, 74, tw, 18),
-            12.0,
+            (l.tx, l.cy + 44.0, l.tw, 20.0),
+            13.0,
             Set::Left,
             ink::DIM,
             ink::GROUND,
         );
         page.line(
             &self.name,
-            (tx, 94, tw, 18),
-            12.0,
+            (l.tx, l.cy + 64.0, l.tw, 20.0),
+            13.0,
             Set::Left,
             ink::FAINT,
             ink::GROUND,
         );
-        let (bx, by, bw) = (16, 170, W - 32);
+        let (bx, by, bw) = (EDGE, l.uh - 68.0, l.uw - 2.0 * EDGE);
         let pos = self.position_ms();
         let total = self.playing.as_ref().and_then(|p| p.total_ms);
-        page.rect((bx, by, bw, 4), ink::BAR);
+        page.rect((bx, by, bw, 4.0), ink::BAR);
         if let Some(total) = total.filter(|t| *t > 0) {
-            let lit = (bw as u64 * pos.min(total) / total) as u32;
-            page.rect((bx, by, lit, 4), ink::LIT);
+            let lit = bw * pos.min(total) as f32 / total as f32;
+            page.rect((bx, by, lit, 4.0), ink::LIT);
         }
         page.line(
             &clock(pos),
-            (bx, by + 10, 80, 18),
-            12.0,
+            (bx, by + 10.0, 80.0, 20.0),
+            13.0,
             Set::Left,
             ink::DIM,
             ink::GROUND,
@@ -1072,8 +1161,8 @@ impl MusicCore {
         if let Some(total) = total {
             page.line(
                 &clock(total),
-                (bx + bw - 80, by + 10, 80, 18),
-                12.0,
+                (bx + bw - 80.0, by + 10.0, 80.0, 20.0),
+                13.0,
                 Set::Right,
                 ink::DIM,
                 ink::GROUND,
@@ -1091,8 +1180,8 @@ impl MusicCore {
         };
         page.line(
             status,
-            (W / 2 - 60, by + 10, 120, 18),
-            12.0,
+            (l.uw / 2.0 - 60.0, by + 10.0, 120.0, 20.0),
+            13.0,
             Set::Centre,
             ink::BRIGHT,
             ink::GROUND,
@@ -1101,8 +1190,8 @@ impl MusicCore {
         let mark = |on: bool| if on { ink::LIT } else { ink::FAINT };
         page.line(
             "Shuffle",
-            (bx, 212, 90, 16),
-            10.0,
+            (bx, l.uh - 30.0, 110.0, 18.0),
+            11.0,
             Set::Left,
             mark(self.shuffle),
             ink::GROUND,
@@ -1113,8 +1202,8 @@ impl MusicCore {
         };
         page.line(
             repeat,
-            (bx + bw - 110, 212, 110, 16),
-            10.0,
+            (bx + bw - 110.0, l.uh - 30.0, 110.0, 18.0),
+            11.0,
             Set::Right,
             mark(self.repeat != Repeat::Off),
             ink::GROUND,
@@ -1126,19 +1215,24 @@ impl MusicCore {
         if self.list.is_some() {
             return;
         }
-        let (x0, y0, w, h) = BARS;
+        let (x0, y0, w, h) = pixels(self.s, self.w, self.h, self.lay().bars);
         let pitch = w / BANDS as u32;
-        let bar_w = pitch - 3;
+        let gap = ((1.5 * self.s).round() as u32).max(1);
+        if pitch <= gap || h == 0 {
+            return;
+        }
+        let bar_w = pitch - gap;
+        let floor = (self.s.round() as u32).max(1);
         for (band, level) in self.levels.iter().enumerate() {
             let lit = (level * h as f32).round() as u32;
             let x = x0 + band as u32 * pitch;
             for y in 0..h {
-                let c = match h - y <= lit.max(1) {
+                let c = match h - y <= lit.max(floor) {
                     true if lit > 0 => ink::LIT,
                     true => ink::BAR,
                     false => ink::GROUND,
                 };
-                let row = (((y0 + y) * W + x) * 4) as usize;
+                let row = (((y0 + y) * self.w + x) * 4) as usize;
                 for px in self.video[row..row + (bar_w * 4) as usize].chunks_exact_mut(4) {
                     px.copy_from_slice(&[c[2], c[1], c[0], 0]);
                 }
@@ -1147,27 +1241,27 @@ impl MusicCore {
     }
 
     fn draw_list(&self, page: &mut Page, cursor: usize) {
+        let uw = self.w as f32 / self.s;
         page.line(
             &self.name,
-            (16, 8, W - 32, 22),
+            (EDGE, 8.0, uw - 2.0 * EDGE, 22.0),
             13.0,
             Set::Left,
             ink::DIM,
             ink::GROUND,
         );
         let n = self.tracks.len();
-        let first = cursor
-            .saturating_sub(LIST_ROWS / 2)
-            .min(n.saturating_sub(LIST_ROWS));
+        let rows = self.list_rows();
+        let first = cursor.saturating_sub(rows / 2).min(n.saturating_sub(rows));
         let playing = self.track();
-        for (row, track) in (first..n).take(LIST_ROWS).enumerate() {
-            let y = 36 + row as u32 * 22;
+        for (row, track) in (first..n).take(rows).enumerate() {
+            let y = 36.0 + row as f32 * ROW;
             let ground = if track == cursor {
                 ink::PANEL
             } else {
                 ink::GROUND
             };
-            page.rect((8, y, W - 16, 21), ground);
+            page.rect((8.0, y, uw - 16.0, ROW - 1.0), ground);
             let name = self.tracks[track]
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
@@ -1178,14 +1272,21 @@ impl MusicCore {
                 (false, false) => ink::DIM,
             };
             let queued = self.queue.iter().position(|t| *t == track);
-            let room = if queued.is_some() { 56 } else { 32 };
-            page.line(&name, (16, y + 1, W - room, 19), 12.0, Set::Left, c, ground);
+            let room = if queued.is_some() { 66.0 } else { 2.0 * EDGE };
+            page.line(
+                &name,
+                (EDGE, y + 1.0, uw - room, ROW - 3.0),
+                13.0,
+                Set::Left,
+                c,
+                ground,
+            );
             if let Some(place) = queued {
                 let mark = format!("+{}", place + 1);
                 page.line(
                     &mark,
-                    (W - 44, y + 1, 28, 19),
-                    12.0,
+                    (uw - EDGE - 28.0, y + 1.0, 28.0, ROW - 3.0),
+                    13.0,
                     Set::Right,
                     ink::LIT,
                     ground,

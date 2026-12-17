@@ -95,7 +95,7 @@ fn fitted(font: &fontdue::Font, text: &str, px: f32, fit_w: f32, min_px: f32) ->
 
 fn fits(line: &str) -> bool {
     text::label_font()
-        .is_none_or(|font| text::line_width(font, &line.to_uppercase(), MIN_PX, 0.0) <= FIT_W)
+        .is_none_or(|font| text::line_width(font, &text::cased(line), MIN_PX, 0.0) <= FIT_W)
 }
 
 fn raster(lines: &[Line], top: usize, w: usize, h: usize, fit_w: f32, min_px: f32) -> Vec<f32> {
@@ -264,19 +264,22 @@ pub fn receipt_face(modules: &[Vec<bool>], text: &ReceiptText) -> UndoFace {
     let mut ink = vec![0.0; PW * PH];
     let side = stamp_code(&mut ink, modules);
     let mut lines = vec![Line {
-        text: "SCAN OR GO TO".into(),
+        text: match cfg!(feature = "geist") {
+            true => "Scan or go to".into(),
+            false => "SCAN OR GO TO".into(),
+        },
         px: 18.0,
         gap: 24,
     }];
     if let Some(host) = text.host.as_ref().filter(|h| fits(h)) {
         lines.push(Line {
-            text: host.to_uppercase(),
+            text: text::cased(host),
             px: 26.0,
             gap: 28,
         });
     }
     lines.push(Line {
-        text: text.ip.to_uppercase(),
+        text: text::cased(&text.ip),
         px: 22.0,
         gap: 28,
     });
@@ -294,7 +297,7 @@ pub fn receipt_blank(lines: &[&str]) -> UndoFace {
     let rows: Vec<Line> = lines
         .iter()
         .map(|l| Line {
-            text: l.to_uppercase(),
+            text: text::cased(l),
             px: 24.0,
             gap: 32,
         })

@@ -4,7 +4,10 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use slot::music_core::{MusicCore, Repeat, H, OUT_RATE, W};
+use slot::music_core::{MusicCore, Repeat, OUT_RATE};
+
+const W: u32 = 720;
+const H: u32 = 480;
 use slot_retro::{ButtonMask, RetroCore};
 
 /// A sine tone as a 16-bit WAV.

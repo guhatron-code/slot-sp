@@ -206,6 +206,17 @@ fn the_music_shelf_and_the_playing_screen_draw() {
         f.compose(&mut c);
         std::thread::sleep(Duration::from_millis(10));
     }
+    if let Ok(dir) = std::env::var("SCRATCH_PNG_DIR") {
+        let (w, h) = c.frame_size();
+        let file = std::fs::File::create(format!("{dir}/music-playing-{w}x{h}.png")).unwrap();
+        let mut e = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+        e.set_color(png::ColorType::Rgba);
+        e.set_depth(png::BitDepth::Eight);
+        e.write_header()
+            .unwrap()
+            .write_image_data(&c.read_frame())
+            .unwrap();
+    }
     let playing = c.read_frame();
     save(&playing, "playing");
     let blue = count(&playing, |p| p[2] > 140 && p[0] < 90 && p[1] < 130);
@@ -248,4 +259,67 @@ fn the_music_shelf_and_the_playing_screen_draw() {
     let strip: Vec<u8> = shelf[..(OUT_W * 40 * 4) as usize].to_vec();
     let said = count(&strip, |p| p[0] > 0xd0 && p[1] > 0xd0 && p[2] > 0xd0);
     assert!(said > 60, "the shelf does not say what is playing: {said}");
+}
+
+/// The player's picture is the panel's own shape, so it fills every screen without bars or stretching.
+#[test]
+fn the_playing_screen_fills_a_4_3_and_a_square_panel() {
+    for panel in [(640u32, 480u32), (720, 720)] {
+        let Ok(surface) = HeadlessSurface::new() else {
+            return;
+        };
+        let Ok(mut c) = Compositor::new(&surface) else {
+            return;
+        };
+        let d = card();
+        write_slot_state(
+            d.path(),
+            &SlotState {
+                cart: Some("Kind of Blue".into()),
+                cart_platform: Some(Platform::Music),
+                clock_set: true,
+                ..SlotState::default()
+            },
+        )
+        .unwrap();
+        slot::music_core::set_panel(panel);
+        let mut f = Frontend::boot(Box::new(SimPlatform::at(d.path().to_path_buf())));
+        f.upload_faces(&mut c);
+        f.app_mut().set_panel(panel);
+        c.fit(panel);
+        let mut input = Script(VecDeque::new());
+        for _ in 0..400 {
+            f.advance(&mut input);
+            f.compose(&mut c);
+            std::thread::sleep(Duration::from_millis(10));
+            if matches!(f.app().phase(), Phase::Playing { .. }) && f.app().screen_power() >= 1.0 {
+                break;
+            }
+        }
+        for _ in 0..60 {
+            f.advance(&mut input);
+            f.compose(&mut c);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let (w, h) = c.frame_size();
+        let px = c.read_frame();
+        if let Ok(dir) = std::env::var("SCRATCH_PNG_DIR") {
+            let file = std::fs::File::create(format!("{dir}/music-playing-{w}x{h}.png")).unwrap();
+            let mut e = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+            e.set_color(png::ColorType::Rgba);
+            e.set_depth(png::BitDepth::Eight);
+            e.write_header().unwrap().write_image_data(&px).unwrap();
+        }
+        let at = |x: u32, y: u32| {
+            let i = ((y * w + x) * 4) as usize;
+            [px[i], px[i + 1], px[i + 2]]
+        };
+        for (x, y) in [(2, 2), (w - 3, 2), (2, h - 3), (w - 3, h - 3)] {
+            assert_eq!(
+                at(x, y),
+                [0x14, 0x15, 0x19],
+                "the picture does not reach the corner at {x},{y} of {w}x{h}"
+            );
+        }
+    }
 }

@@ -18,7 +18,14 @@ pub const SHOT_HINTS: [(&str, &str); 9] = [
     ("A", "Zoom"),
     (PAN_KEY, "Pan"),
     ("B", "Zoom Out"),
-    ("SELECT", "Multi"),
+    (
+        if cfg!(feature = "geist") {
+            "Select"
+        } else {
+            "SELECT"
+        },
+        "Multi",
+    ),
     ("A", "Tick"),
     ("B", "Done"),
 ];

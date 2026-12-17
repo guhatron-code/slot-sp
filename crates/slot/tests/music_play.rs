@@ -151,12 +151,12 @@ impl Pass {
 }
 
 #[test]
-fn a_disc_goes_in_and_plays_on_a_320_by_240_picture() {
+fn a_disc_goes_in_and_plays_on_a_picture_the_panels_size() {
     let d = card(&["Blue"], "Blue");
     let mut p = Pass::boot(d.path());
     p.play();
     assert_eq!(p.session.app().playing_platform(), Platform::Music);
-    assert_eq!(p.session.video_size(), Some((320, 240)));
+    assert_eq!(p.session.video_size(), Some((720, 480)));
     let lit = |frame: &[u8]| {
         frame
             .chunks_exact(4)
@@ -172,7 +172,7 @@ fn a_disc_goes_in_and_plays_on_a_320_by_240_picture() {
         std::thread::sleep(Duration::from_millis(5));
         frame = p.frame();
     }
-    assert_eq!(frame.len(), 320 * 240 * 4);
+    assert_eq!(frame.len(), 720 * 480 * 4);
     assert!(lit(&frame) > 30, "the now-playing screen is blank");
 }
 

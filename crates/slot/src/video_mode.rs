@@ -61,7 +61,7 @@ pub fn picture_for(
     }
     #[cfg(feature = "music")]
     if platform == Platform::Music {
-        return (Sizing::Fit, WHOLE_TEXTURE);
+        return (Sizing::Panel, WHOLE_TEXTURE);
     }
     let (w, h) = platform.picture();
     let x = SRC_W.saturating_sub(w) as f32 / 2.0 / SRC_W as f32;

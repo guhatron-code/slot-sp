@@ -28,7 +28,7 @@ const MARK_INK: [u8; 3] = [0xbd, 0xbd, 0xbd];
 
 pub fn rom_marking(stem: &str) -> Vec<String> {
     let mut title: Vec<String> = Vec::new();
-    for word in clean_label(stem).to_uppercase().split_whitespace() {
+    for word in crate::text::cased(&clean_label(stem)).split_whitespace() {
         match title.last_mut() {
             Some(line) if line.len() + 1 + word.len() <= MARK_LINE_CHARS => {
                 line.push(' ');

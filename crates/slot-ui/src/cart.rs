@@ -650,6 +650,21 @@ fn dress(s: &Spec, rgba: &mut [u8]) {
         #[cfg(feature = "music")]
         Mould::Cd => "COMPACT DISC",
     };
+    // The Geist look prints no capitals, the console's name on its cart included.
+    let mixed = match title {
+        "GAME BOY ADVANCE" => "Game Boy Advance",
+        "GAME BOY" => "Game Boy",
+        "GAME BOY COLOR" => "Game Boy Color",
+        "NINTENDO DS" => "Nintendo DS",
+        "SUPER NINTENDO" => "Super Nintendo",
+        "COMPACT DISC" => "Compact Disc",
+        other => other,
+    };
+    let title = if cfg!(feature = "geist") {
+        mixed
+    } else {
+        title
+    };
     stamp_console(rgba, s.w, s.h, title, y0);
 }
 

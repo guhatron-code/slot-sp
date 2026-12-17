@@ -184,18 +184,27 @@ impl App {
                 self.playtime.of(cart.platform, &cart.stem),
             )
         });
+        // Continue has the last game; the tiles beside it show other games, each once.
+        let same = |g: &Game, cart: &Cart| g.platform == cart.platform && g.stem == cart.stem;
+        let first = games.first().copied();
+        let saves: Vec<Save> = saves
+            .into_iter()
+            .map(|(_, s)| s)
+            .filter(|s| first.is_none_or(|cart| !same(&s.game, cart)))
+            .take(home::SAVES_SHOWN)
+            .collect();
+        let face = |cart: &&Cart| (game_of(cart), slot_ui::cart_face(cart));
         HomeData {
             last,
             recents: games
                 .iter()
+                .skip(1)
+                .filter(|cart| !saves.iter().any(|s| same(&s.game, cart)))
                 .take(home::RECENTS_SHOWN)
-                .map(|cart| (game_of(cart), slot_ui::cart_face(cart)))
+                .map(face)
                 .collect(),
-            saves: saves
-                .into_iter()
-                .take(home::SAVES_SHOWN)
-                .map(|(_, s)| s)
-                .collect(),
+            recents_all: games.iter().take(1).map(face).collect(),
+            saves,
             album: recents
                 .iter()
                 .find(|c| is_music(c.platform))
@@ -337,7 +346,6 @@ impl App {
     }
 
     pub(super) fn draw_home(&self, out: &mut Vec<Draw>) {
-        self.draw_background(out);
         if let (Some(tex), Some(view)) = (self.home_face, &self.home) {
             out.push(Draw::Tex {
                 x: 0.0,
@@ -348,8 +356,15 @@ impl App {
                 alpha: 1.0,
             });
         }
-        super::draw_empty_slot(self.canvas(), self.slot_faces, out);
-        self.draw_status_footer(out);
+        // The page is its own ground; only the clock and the battery are laid over its foot.
+        super::draw_footer(
+            self.canvas(),
+            self.gauge(),
+            self.bolt,
+            self.shelf_clock,
+            super::footer_ink(false),
+            out,
+        );
         // Volume, brightness and toasts show over Home as they do over the shelf.
         self.hud.draw(self.canvas(), self.now(), out);
     }

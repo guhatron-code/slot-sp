@@ -84,6 +84,9 @@ pub fn run() {
         _ => slot::audio::opened_sink(),
     };
     slot::boot_time::mark("audio");
+    // A disc left in the slot starts before the first frame, so the player must know the panel now.
+    #[cfg(feature = "music")]
+    slot::music_core::set_panel(window);
     let mut frontend = Frontend::boot_with(Box::new(platform), sink);
     slot::boot_time::mark("frontend");
     let target = slot::baseos::var("BASEOS_TARGET").unwrap_or_default();

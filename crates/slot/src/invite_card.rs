@@ -83,8 +83,11 @@ pub fn line_one_face(nickname: &str) -> UndoFace {
         return empty();
     };
     let width = |s: &str| text::line_width(font, s, whole.px, whole.tracking);
-    let name = nickname.to_uppercase();
-    let rest = " WANTS TO PLAY".to_string();
+    let name = slot_ui::text::cased(nickname);
+    let rest = match cfg!(feature = "geist") {
+        true => " wants to play".to_string(),
+        false => " WANTS TO PLAY".to_string(),
+    };
     let full = width(&format!("{name}{rest}"));
     let w = (full.ceil() as u32).clamp(1, LINE_MAX_W as u32);
     let h = LINE_ONE_H;
