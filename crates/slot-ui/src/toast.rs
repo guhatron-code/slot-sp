@@ -46,13 +46,16 @@ pub enum Toast {
     Duplicate(QuickRow),
     #[cfg(feature = "snes")]
     DuplicateSnes(QuickRow),
+    /// The battery ran low with a game in; its state is saved and the device is about to switch off.
+    #[cfg(feature = "snes")]
+    BatteryLow,
     /// A piece of type for the level panel, which the app uploads like any other face.
     #[cfg(feature = "geist")]
     Glyph(Glyph),
 }
 
 impl Toast {
-    const FIXED: [Toast; 32] = [
+    const FIXED: [Toast; 32 + cfg!(feature = "snes") as usize] = [
         Toast::StateSaved,
         Toast::StateLoaded,
         Toast::GameReset,
@@ -85,6 +88,8 @@ impl Toast {
         Toast::TintLow,
         Toast::TintMedium,
         Toast::TintHigh,
+        #[cfg(feature = "snes")]
+        Toast::BatteryLow,
     ];
 
     pub fn all() -> Vec<Toast> {
@@ -169,7 +174,7 @@ impl Toast {
             Toast::CardRepaired | Toast::CardRepairFailed => REPAIR_HOLD_MS,
             Toast::Duplicate(_) | Toast::KidUnlocked => WARNING_HOLD_MS,
             #[cfg(feature = "snes")]
-            Toast::DuplicateSnes(_) => WARNING_HOLD_MS,
+            Toast::DuplicateSnes(_) | Toast::BatteryLow => WARNING_HOLD_MS,
             Toast::TintOff | Toast::TintLow | Toast::TintMedium | Toast::TintHigh => TINT_HOLD_MS,
             _ => crate::hud::HUD_MS,
         }
@@ -229,6 +234,8 @@ impl Toast {
             Toast::TintLow => "Wallpaper Tint: 25%",
             Toast::TintMedium => "Wallpaper Tint: 45%",
             Toast::TintHigh => "Wallpaper Tint: 65%",
+            #[cfg(feature = "snes")]
+            Toast::BatteryLow => "Battery low. Saved, switching off.",
             Toast::Palette(p) => p.label(),
             Toast::Duplicate(_) => "",
             #[cfg(feature = "snes")]

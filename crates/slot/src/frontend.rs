@@ -2349,10 +2349,7 @@ fn sync_clock(app: &mut App, compositor: &mut Compositor, clocks: &mut Clocks) {
             app.set_shelf_title_face(id, w);
         }
     }
-    let battery_shown = app
-        .battery()
-        .map(|b| format!("{}%", b.percent))
-        .unwrap_or_default();
+    let battery_shown = app.battery_words().unwrap_or_default();
     if battery_shown != clocks.battery {
         clocks.battery = battery_shown.clone();
         if !battery_shown.is_empty() {

@@ -105,7 +105,12 @@ const SETTLED_MS: Millis = 10_000;
 const BLE_WARM_MS: Millis = 5_000;
 const CARD_CHECK_MS: Millis = 2_000;
 
-const BATTERY_CRITICAL: u8 = 5;
+/// The charge at or below which the device saves and switches off. The personal build waits for 4.
+const BATTERY_CRITICAL: u8 = if cfg!(feature = "snes") { 4 } else { 5 };
+
+/// How long the personal build shows its low-battery notice before it switches off.
+#[cfg(feature = "snes")]
+const LOW_NOTICE_MS: Millis = 3_000;
 
 const REPAIR_BATTERY_MIN: u8 = 20;
 
@@ -835,6 +840,12 @@ pub struct App {
     /// The sleep timer is putting the device to sleep, whatever is playing.
     #[cfg(feature = "timer")]
     sleep_forced: bool,
+    /// How long the battery will last, worked out from how fast it has been falling.
+    #[cfg(feature = "snes")]
+    estimator: slot_power::Estimator,
+    /// When the low-battery notice has been up long enough to switch off.
+    #[cfg(feature = "snes")]
+    low_battery_at: Option<Millis>,
     #[cfg(feature = "home")]
     home: Option<home_view::HomeView>,
     #[cfg(feature = "home")]
@@ -1432,6 +1443,10 @@ impl App {
             sleep_at: None,
             #[cfg(feature = "timer")]
             sleep_forced: false,
+            #[cfg(feature = "snes")]
+            estimator: slot_power::Estimator::new(),
+            #[cfg(feature = "snes")]
+            low_battery_at: None,
             #[cfg(feature = "home")]
             home: None,
             #[cfg(feature = "home")]
@@ -3142,6 +3157,11 @@ impl App {
                 BatteryDisplay::Both => QuickValue::Both,
                 BatteryDisplay::Icon => QuickValue::Icon,
                 BatteryDisplay::Percent => QuickValue::Percentage,
+            }),
+            #[cfg(feature = "snes")]
+            QuickRow::BatteryShows => Some(match self.state.battery_shows {
+                slot_store::BatteryShows::Percent => QuickValue::Percentage,
+                slot_store::BatteryShows::TimeLeft => QuickValue::TimeLeft,
             }),
             QuickRow::WallpaperTint => Some(match self.state.wallpaper_tint {
                 WallpaperTint::Off => QuickValue::Off,
@@ -6396,6 +6416,49 @@ impl App {
         self.battery
     }
 
+    /// What the bar prints for the battery: the percentage, or in the personal build the time left
+    /// when Battery shows asks for it and there is an estimate.
+    pub fn battery_words(&self) -> Option<String> {
+        let b = self.battery?;
+        #[cfg(feature = "snes")]
+        if self.state.battery_shows == slot_store::BatteryShows::TimeLeft
+            && !matches!(b.charge, Charge::Charging | Charge::Full)
+        {
+            if let Some(minutes) = self.estimator.minutes_left() {
+                return Some(slot_power::clock_words(minutes));
+            }
+        }
+        Some(format!("{}%", b.percent))
+    }
+
+    /// Feeds the time-left estimate with a reading taken at `secs` on any steady clock.
+    #[cfg(feature = "snes")]
+    pub fn note_battery(&mut self, b: Battery, secs: f64) {
+        self.battery = Some(b);
+        let on_battery = !matches!(b.charge, Charge::Charging | Charge::Full);
+        self.estimator.note(secs, b.percent, on_battery);
+    }
+
+    #[cfg(feature = "snes")]
+    fn note_battery_now(&mut self) {
+        let (Some(b), Some(power)) = (self.battery, &self.power) else {
+            return;
+        };
+        let secs = power.now() as f64;
+        self.note_battery(b, secs);
+    }
+
+    /// Switches off once the low-battery notice has been read.
+    #[cfg(feature = "snes")]
+    fn tick_low_battery(&mut self) {
+        if self.low_battery_at.is_none_or(|at| self.now() < at) || self.powering_off {
+            return;
+        }
+        self.low_battery_at = None;
+        self.flush_resume();
+        self.begin_power_off();
+    }
+
     pub fn poweroff(&mut self) {
         self.settle_saves();
         self.drop_ble();
@@ -7111,6 +7174,8 @@ impl App {
             QuickRow::SleepTimer => {}
             #[cfg(feature = "music")]
             QuickRow::LevelVolume => {}
+            #[cfg(feature = "snes")]
+            QuickRow::BatteryShows => {}
             #[cfg(feature = "home")]
             QuickRow::ListView => {}
         }
@@ -7372,6 +7437,8 @@ impl App {
             }
             QuickRow::Theme => s.appearance = s.appearance.toggle(),
             QuickRow::BatteryDisplay => s.battery_display = s.battery_display.step(right),
+            #[cfg(feature = "snes")]
+            QuickRow::BatteryShows => s.battery_shows = s.battery_shows.step(),
             QuickRow::WallpaperTint => s.wallpaper_tint = s.wallpaper_tint.step(right),
             QuickRow::ScreenGeneral
             | QuickRow::Brightness
@@ -7837,6 +7904,8 @@ impl App {
         self.clock += dt as f64 * 1000.0;
         #[cfg(feature = "timer")]
         self.tick_sleep_timer();
+        #[cfg(feature = "snes")]
+        self.tick_low_battery();
         #[cfg(feature = "home")]
         self.home_tick(dt);
         #[cfg(feature = "home")]
@@ -8269,6 +8338,8 @@ impl App {
         if self.now() >= self.battery_at {
             self.battery_at = self.now() + BATTERY_POLL_MS;
             self.battery = self.power.as_ref().and_then(|p| p.battery());
+            #[cfg(feature = "snes")]
+            self.note_battery_now();
             if let Some(b) = self.battery {
                 self.on_battery(b);
             }
@@ -8289,6 +8360,8 @@ impl App {
             if let (Some(power), Some(b)) = (self.power.as_ref(), self.battery.as_mut()) {
                 b.charge = power.charge();
             }
+            #[cfg(feature = "snes")]
+            self.note_battery_now();
             let state = self.led_state();
             self.set_led(state);
         }
@@ -16196,6 +16269,24 @@ impl App {
     }
 
     pub fn on_battery(&mut self, b: Battery) {
+        #[cfg(feature = "snes")]
+        {
+            if matches!(b.charge, Charge::Charging | Charge::Full) {
+                self.low_battery_at = None;
+            }
+            if b.percent <= BATTERY_CRITICAL
+                && !self.powering_off
+                && !matches!(b.charge, Charge::Charging | Charge::Full)
+                && self.seated().is_some()
+            {
+                if self.low_battery_at.is_none() {
+                    self.flush_resume();
+                    self.hud.toast(Toast::BatteryLow, self.now());
+                    self.low_battery_at = Some(self.now() + LOW_NOTICE_MS);
+                }
+                return;
+            }
+        }
         if b.percent > BATTERY_CRITICAL || self.powering_off {
             return;
         }

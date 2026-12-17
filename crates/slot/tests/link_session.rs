@@ -385,6 +385,11 @@ fn a_critical_battery_reading_ends_a_live_session_instead_of_pausing_it() {
         percent: 3,
         charge: Charge::Discharging,
     });
+    // The personal build shows a notice first and switches off when it has been read.
+    #[cfg(feature = "snes")]
+    for _ in 0..240 {
+        a.update(1.0 / 60.0);
+    }
     assert!(
         !a.link_active(),
         "a critical battery reading must end a live session, not merely pause it"
@@ -530,6 +535,11 @@ fn a_critical_battery_reading_reaches_the_emulator_thread_too() {
     let (power, _) = panel_with_battery(d.path(), Duration::from_secs(300), 1, 3);
     s.app_mut().set_power(power);
     step(&mut s, &mut now, None);
+    // The personal build shows a notice first and ends the session when it has been read.
+    #[cfg(feature = "snes")]
+    for _ in 0..400 {
+        step(&mut s, &mut now, None);
+    }
 
     assert!(
         !s.app().link_active(),

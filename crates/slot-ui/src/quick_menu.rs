@@ -149,6 +149,8 @@ pub enum QuickRow {
     GbcOverlay,
     Overlay,
     BatteryDisplay,
+    #[cfg(feature = "snes")]
+    BatteryShows,
     System,
     /// Shelves as lists with box art and a synopsis, in place of carts.
     #[cfg(feature = "home")]
@@ -166,7 +168,8 @@ impl QuickRow {
             + 2 * cfg!(feature = "snes") as usize
             + cfg!(feature = "timer") as usize
             + cfg!(feature = "music") as usize
-            + cfg!(feature = "home") as usize] = [
+            + cfg!(feature = "home") as usize
+            + cfg!(feature = "snes") as usize] = [
         QuickRow::FastForward,
         QuickRow::FastForwardSound,
         QuickRow::Screen,
@@ -307,6 +310,8 @@ impl QuickRow {
         QuickRow::GbcOverlay,
         QuickRow::Overlay,
         QuickRow::BatteryDisplay,
+        #[cfg(feature = "snes")]
+        QuickRow::BatteryShows,
         QuickRow::System,
         #[cfg(feature = "home")]
         QuickRow::ListView,
@@ -339,7 +344,9 @@ impl QuickRow {
     ];
 
     pub const SYSTEM: [QuickRow;
-        7 + cfg!(feature = "timer") as usize + cfg!(feature = "music") as usize] = [
+        7 + cfg!(feature = "timer") as usize
+            + cfg!(feature = "music") as usize
+            + cfg!(feature = "snes") as usize] = [
         QuickRow::Wifi,
         QuickRow::DateTime,
         QuickRow::Nickname,
@@ -349,6 +356,8 @@ impl QuickRow {
         #[cfg(feature = "music")]
         QuickRow::LevelVolume,
         QuickRow::BatteryDisplay,
+        #[cfg(feature = "snes")]
+        QuickRow::BatteryShows,
         QuickRow::CheckUpdates,
         QuickRow::About,
     ];
@@ -608,6 +617,8 @@ impl QuickRow {
             QuickRow::SleepTimer => &QuickRow::SYSTEM,
             #[cfg(feature = "music")]
             QuickRow::LevelVolume => &QuickRow::SYSTEM,
+            #[cfg(feature = "snes")]
+            QuickRow::BatteryShows => &QuickRow::SYSTEM,
             #[cfg(feature = "home")]
             QuickRow::ListView => &QuickRow::GENERAL,
             QuickRow::WifiPower | QuickRow::Networks => &QuickRow::WIFI,
@@ -789,6 +800,8 @@ impl QuickRow {
             QuickRow::General => "Shelf",
             QuickRow::System => "System",
             QuickRow::BatteryDisplay => "Battery Display",
+            #[cfg(feature = "snes")]
+            QuickRow::BatteryShows => "Battery shows",
             QuickRow::LidOff => "Lid Power Off",
             QuickRow::KidMode => "Kid Mode",
             QuickRow::KidShelf => "Kid Shelf",
@@ -1087,6 +1100,8 @@ pub enum QuickValue {
     Both,
     Icon,
     Percentage,
+    #[cfg(feature = "snes")]
+    TimeLeft,
     #[cfg(feature = "timer")]
     Min60,
     #[cfg(feature = "timer")]
@@ -1094,7 +1109,8 @@ pub enum QuickValue {
 }
 
 impl QuickValue {
-    pub const ALL: [QuickValue; 57 + 2 * cfg!(feature = "timer") as usize] = [
+    pub const ALL: [QuickValue;
+        57 + 2 * cfg!(feature = "timer") as usize + cfg!(feature = "snes") as usize] = [
         QuickValue::Speed1_5,
         QuickValue::Speed2,
         QuickValue::Speed3,
@@ -1152,6 +1168,8 @@ impl QuickValue {
         QuickValue::Both,
         QuickValue::Icon,
         QuickValue::Percentage,
+        #[cfg(feature = "snes")]
+        QuickValue::TimeLeft,
         #[cfg(feature = "timer")]
         QuickValue::Min60,
         #[cfg(feature = "timer")]
@@ -1225,6 +1243,8 @@ impl QuickValue {
             QuickValue::Both => "Both",
             QuickValue::Icon => "Icon",
             QuickValue::Percentage => "Percentage",
+            #[cfg(feature = "snes")]
+            QuickValue::TimeLeft => "Time left",
             QuickValue::Low => "25%",
             QuickValue::Medium => "45%",
             QuickValue::High => "65%",

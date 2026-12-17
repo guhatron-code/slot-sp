@@ -70,6 +70,8 @@ pub use scan::{
     StoreError,
 };
 pub use shots::{shot_stamp, ShotDir, ShotEntry, SCREENSHOTS_DIR};
+#[cfg(feature = "snes")]
+pub use slot_state::BatteryShows;
 pub use slot_state::{
     bezel_for_scale, bezel_scale, legacy_turbo_off, read_slot_state, write_slot_state, Appearance,
     BatteryDisplay, BezelPick, Blending, KidMode, Recent, Scale, Shader, ShelfMode, SlotState,

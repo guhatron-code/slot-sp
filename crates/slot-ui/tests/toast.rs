@@ -84,10 +84,14 @@ fn the_banner_says_what_happened_and_never_what_is_on_screen() {
         ],
         "a banner was added or dropped: every face is uploaded by its place in this list"
     );
+    // The personal build adds one fixed banner, for the low battery.
+    #[cfg(feature = "snes")]
+    assert_eq!(all[32], Toast::BatteryLow);
+    let fixed = 32 + cfg!(feature = "snes") as usize;
     let palettes = GbColors::all().count();
     assert_eq!(palettes, 49);
     assert_eq!(
-        all[32..32 + palettes],
+        all[fixed..fixed + palettes],
         GbColors::all().map(Toast::Palette).collect::<Vec<_>>()[..],
         "the palette banners do not follow the fixed ones in palette order"
     );
@@ -98,7 +102,7 @@ fn the_banner_says_what_happened_and_never_what_is_on_screen() {
     #[cfg(feature = "snes")]
     let all = &all[..all.len() - QuickRow::SNES_RENAMED.len()];
     assert_eq!(
-        all[32 + palettes..],
+        all[fixed + palettes..],
         QuickRow::ALL
             .into_iter()
             .filter(|r| r.binds())

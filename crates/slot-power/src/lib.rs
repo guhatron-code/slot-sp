@@ -6,6 +6,7 @@ macro_rules! eprintln {
 }
 
 mod device;
+mod estimate;
 mod motor;
 mod power;
 mod sim;
@@ -15,6 +16,7 @@ pub use device::{
     record_first_frame, rumble_node, stage_repair, take_repair_result, trace_first_frame,
     uptime_seconds, usb_card, CardMount, DevicePlatform, SOUND_CARDS,
 };
+pub use estimate::{clock_words, Estimator};
 pub use motor::Motor;
 pub use power::Power;
 pub use sim::SimPlatform;

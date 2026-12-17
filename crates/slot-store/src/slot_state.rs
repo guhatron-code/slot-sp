@@ -165,6 +165,38 @@ impl WallpaperTint {
     }
 }
 
+/// What the status bar prints beside the battery: the charge, or how long it will last.
+#[cfg(feature = "snes")]
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
+pub enum BatteryShows {
+    #[default]
+    Percent,
+    TimeLeft,
+}
+
+#[cfg(feature = "snes")]
+impl BatteryShows {
+    pub fn key(self) -> &'static str {
+        match self {
+            BatteryShows::Percent => "percent",
+            BatteryShows::TimeLeft => "time",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<BatteryShows> {
+        [BatteryShows::Percent, BatteryShows::TimeLeft]
+            .into_iter()
+            .find(|d| d.key() == value)
+    }
+
+    pub fn step(self) -> BatteryShows {
+        match self {
+            BatteryShows::Percent => BatteryShows::TimeLeft,
+            BatteryShows::TimeLeft => BatteryShows::Percent,
+        }
+    }
+}
+
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 pub enum BatteryDisplay {
     #[default]
@@ -472,6 +504,8 @@ pub struct SlotState {
     pub show_recents: bool,
     pub show_titles: bool,
     pub battery_display: BatteryDisplay,
+    #[cfg(feature = "snes")]
+    pub battery_shows: BatteryShows,
     pub wifi_off: bool,
     pub nickname: String,
     pub gb_core: Core,
@@ -663,6 +697,8 @@ impl Default for SlotState {
             show_recents: false,
             show_titles: false,
             battery_display: BatteryDisplay::Both,
+            #[cfg(feature = "snes")]
+            battery_shows: BatteryShows::Percent,
             wifi_off: false,
             nickname: String::new(),
             gb_core: Core::Gambatte,
@@ -794,6 +830,8 @@ pub fn write_slot_state(root: &Path, s: &SlotState) -> std::io::Result<()> {
     text.push_str(&format!("show_recents={}\n", s.show_recents as u8));
     text.push_str(&format!("show_titles={}\n", s.show_titles as u8));
     text.push_str(&format!("battery_display={}\n", s.battery_display.key()));
+    #[cfg(feature = "snes")]
+    text.push_str(&format!("battery_shows={}\n", s.battery_shows.key()));
     if s.wifi_off {
         text.push_str("wifi_off=1\n");
     }
@@ -908,6 +946,8 @@ fn parse(text: &str) -> Option<SlotState> {
     let mut show_recents = None;
     let mut show_titles = None;
     let mut battery_display = None;
+    #[cfg(feature = "snes")]
+    let mut battery_shows = None;
     let mut wifi_off = None;
     let mut nickname = None;
     let mut gb_core = None;
@@ -980,6 +1020,8 @@ fn parse(text: &str) -> Option<SlotState> {
             "show_recents" => show_recents = flag(value),
             "show_titles" => show_titles = flag(value),
             "battery_display" => battery_display = BatteryDisplay::parse(value),
+            #[cfg(feature = "snes")]
+            "battery_shows" => battery_shows = BatteryShows::parse(value),
             "wifi_off" => wifi_off = flag(value),
             "nickname" => nickname = Some(value.to_string()),
             "gb_core" => gb_core = Core::parse(value).filter(|c| c.runs(Platform::Gb)),
@@ -1065,6 +1107,8 @@ fn parse(text: &str) -> Option<SlotState> {
         show_recents: show_recents.unwrap_or(fallback.show_recents),
         show_titles: show_titles.unwrap_or(fallback.show_titles),
         battery_display: battery_display.unwrap_or(fallback.battery_display),
+        #[cfg(feature = "snes")]
+        battery_shows: battery_shows.unwrap_or(fallback.battery_shows),
         wifi_off: wifi_off.unwrap_or(fallback.wifi_off),
         nickname: nickname.unwrap_or_default(),
         gb_core: gb_core.unwrap_or(Core::Mgba),

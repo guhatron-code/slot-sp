@@ -93,6 +93,11 @@ fn battery_critical_flushes_and_powers_off() {
     let d = tmp_root_with_carts(&["Emerald"]);
     let mut a = app_playing_in(d.path(), "Emerald");
     a.on_battery(unknown(3));
+    // The personal build shows a notice first and switches off when it has been read.
+    #[cfg(feature = "snes")]
+    for _ in 0..240 {
+        a.update(1.0 / 60.0);
+    }
     assert!(
         StateRing::new(d.path(), Platform::Gba, Core::Mgba, "Emerald")
             .read_resume()
@@ -305,6 +310,11 @@ fn a_critical_battery_that_is_discharging_still_powers_off() {
     let d = tmp_root_with_carts(&["Emerald"]);
     let mut a = app_playing_in(d.path(), "Emerald");
     a.on_battery(at(3, Charge::Discharging));
+    // The personal build shows a notice first and switches off when it has been read.
+    #[cfg(feature = "snes")]
+    for _ in 0..240 {
+        a.update(1.0 / 60.0);
+    }
     assert!(a.powering_off());
     assert!(
         StateRing::new(d.path(), Platform::Gba, Core::Mgba, "Emerald")
@@ -319,6 +329,11 @@ fn an_unknown_charge_state_powers_off_exactly_as_before() {
     let d = tmp_root_with_carts(&["Emerald"]);
     let mut a = app_playing_in(d.path(), "Emerald");
     a.on_battery(at(3, Charge::Unknown));
+    // The personal build shows a notice first and switches off when it has been read.
+    #[cfg(feature = "snes")]
+    for _ in 0..240 {
+        a.update(1.0 / 60.0);
+    }
     assert!(a.powering_off());
     assert!(
         StateRing::new(d.path(), Platform::Gba, Core::Mgba, "Emerald")

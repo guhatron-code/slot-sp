@@ -712,9 +712,11 @@ fn show_titles_sits_under_recents_on_the_general_page() {
 #[test]
 fn the_battery_display_sits_above_check_for_updates_on_the_system_page() {
     let at = |r: QuickRow| QuickRow::SYSTEM.iter().position(|g| *g == r);
+    // The personal build puts Battery shows between the two.
+    let gap = 1 + cfg!(feature = "snes") as usize;
     assert_eq!(
         at(QuickRow::CheckUpdates),
-        at(QuickRow::BatteryDisplay).map(|i| i + 1)
+        at(QuickRow::BatteryDisplay).map(|i| i + gap)
     );
     assert_eq!(QuickRow::BatteryDisplay.label(), "Battery Display");
     assert_eq!(QuickRow::BatteryDisplay.parent(), Some(QuickRow::System));
