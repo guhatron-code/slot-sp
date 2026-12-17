@@ -858,6 +858,13 @@ pub struct App {
     home_seed: u64,
     #[cfg(feature = "home")]
     playtime: crate::playtime::PlayTime,
+    #[cfg(all(feature = "snes", feature = "home"))]
+    marks: crate::marks::Marks,
+    /// How long a game Home's pick is asked for, and the title it chose last.
+    #[cfg(all(feature = "snes", feature = "home"))]
+    pick_length: crate::pick::Length,
+    #[cfg(all(feature = "snes", feature = "home"))]
+    pick_last: Option<String>,
     /// Shelves are shown as lists with box art, not as carts.
     #[cfg(feature = "home")]
     list_on: bool,
@@ -1459,6 +1466,12 @@ impl App {
             home_seed: 0,
             #[cfg(feature = "home")]
             playtime: crate::playtime::PlayTime::default(),
+            #[cfg(all(feature = "snes", feature = "home"))]
+            marks: crate::marks::Marks::default(),
+            #[cfg(all(feature = "snes", feature = "home"))]
+            pick_length: crate::pick::Length::Thirty,
+            #[cfg(all(feature = "snes", feature = "home"))]
+            pick_last: None,
             #[cfg(feature = "home")]
             list_on: false,
             #[cfg(feature = "home")]
@@ -1589,6 +1602,11 @@ impl App {
         #[cfg(feature = "home")]
         {
             app.playtime = crate::playtime::PlayTime::load(root);
+            #[cfg(feature = "snes")]
+            {
+                app.marks = crate::marks::Marks::load(root);
+                app.load_pick_length();
+            }
             app.load_list_setting();
             if !app.single_cart() && std::env::var_os("SLOT_NO_HOME").is_none() {
                 app.open_home();
@@ -16902,6 +16920,10 @@ impl App {
             return;
         }
         self.has_states = true;
+        #[cfg(all(feature = "snes", feature = "home"))]
+        if let Phase::Playing { cart } = &self.phase {
+            self.marks.saved(self.platform, cart);
+        }
         self.hud.toast(Toast::StateSaved, self.now());
         self.pending = Some((PendingUndo::Save { stamp, evicted }, self.now()));
     }

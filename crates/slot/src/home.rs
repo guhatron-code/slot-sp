@@ -40,6 +40,9 @@ pub struct HomeData {
     pub played_secs: u64,
     /// The faint line under the play time that says when the card was last packed, when it was.
     pub packed: Option<String>,
+    /// The Random tile's question and small line, when the build asks how long there is. Without it the
+    /// tile says "Random game".
+    pub pick: Option<(String, String)>,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -479,7 +482,10 @@ pub fn render(data: &HomeData, cursor: Option<Tile>, w: u32, h: u32) -> Vec<u8> 
             }
             Some(Tile::Random) => {
                 p.tile(r, lit(Tile::Random), ink::PANEL, ink::EDGE);
-                p.caption(r, "Random game", 20.0, "Pick something for me", plain);
+                match &data.pick {
+                    Some((ask, line)) => p.caption(r, ask, 20.0, line, plain),
+                    None => p.caption(r, "Random game", 20.0, "Pick something for me", plain),
+                }
             }
             _ => {
                 p.tile(r, false, ink::PANEL, ink::EDGE);
@@ -509,6 +515,10 @@ pub fn render(data: &HomeData, cursor: Option<Tile>, w: u32, h: u32) -> Vec<u8> 
             }
         }
     }
-    crate::bar::paint(&mut p.rgba, w, h, &[("A", "Open"), ("R", "Shelves")]);
+    let hints: &[(&str, &str)] = match (cursor, &data.pick) {
+        (Some(Tile::Random), Some(_)) => &[("A", "Pick"), ("X", "Length"), ("R", "Shelves")],
+        _ => &[("A", "Open"), ("R", "Shelves")],
+    };
+    crate::bar::paint(&mut p.rgba, w, h, hints);
     p.rgba
 }

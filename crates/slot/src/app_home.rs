@@ -14,6 +14,14 @@ use crate::motion::{self, Glide, Motion, Ring};
 /// How many recent games are looked through for the latest saves.
 const SAVE_SEARCH: usize = 8;
 
+/// Where the length Home's pick was last asked for is kept.
+#[cfg(feature = "snes")]
+const PICK_FILE: &str = "Config/pick.txt";
+
+/// A save newer than this many days counts as recent when a short game is wanted.
+#[cfg(feature = "snes")]
+const RECENT_SAVE_DAYS: i64 = 21;
+
 pub(super) struct HomeView {
     data: HomeData,
     cursor: Option<Tile>,
@@ -279,7 +287,57 @@ impl App {
             games: shown.iter().filter(|c| !is_music(c.platform)).count(),
             played_secs: self.playtime.total_but(music()),
             packed: self.packed_line(now),
+            pick: self.pick_tile(),
         }
+    }
+
+    /// The Random tile's question and its small line, for the personal build.
+    #[cfg(all(feature = "snes", feature = "home"))]
+    fn pick_tile(&self) -> Option<(String, String)> {
+        let running = self
+            .home_carts()
+            .into_iter()
+            .filter(|c| !is_music(c.platform))
+            .filter(|c| !crate::marks::Mark::leaves_out(self.marks.get(c.platform, &c.stem)))
+            .count();
+        let line = match (&self.pick_last, running) {
+            (Some(last), _) => format!("Last pick: {last}"),
+            (None, 1) => "1 game in the running".to_string(),
+            (None, n) => format!("{n} games in the running"),
+        };
+        Some((self.pick_length.question().to_string(), line))
+    }
+
+    #[cfg(not(all(feature = "snes", feature = "home")))]
+    fn pick_tile(&self) -> Option<(String, String)> {
+        None
+    }
+
+    #[cfg(feature = "snes")]
+    pub(super) fn load_pick_length(&mut self) {
+        let word = self
+            .root
+            .as_ref()
+            .and_then(|root| slot_store::ini::value(root, PICK_FILE, "length"));
+        if let Some(length) = word.as_deref().and_then(crate::pick::Length::from_word) {
+            self.pick_length = length;
+        }
+    }
+
+    /// Moves the Random tile on to the next length and remembers it.
+    #[cfg(feature = "snes")]
+    fn next_pick_length(&mut self) {
+        self.pick_length = self.pick_length.next();
+        if let Some(root) = &self.root {
+            let _ = slot_store::ini::write(root, PICK_FILE, "length", self.pick_length.word());
+        }
+        let tile = self.pick_tile();
+        if let Some(view) = &mut self.home {
+            if let (Some((ask, _)), Some(pick)) = (&tile, &mut view.data.pick) {
+                pick.0 = ask.clone();
+            }
+        }
+        self.redraw_home();
     }
 
     /// How long ago the card was packed on the Mac, as the play-time tile says it. `None` without a note.
@@ -333,6 +391,8 @@ impl App {
                     self.home_act(tile);
                 }
             }
+            #[cfg(feature = "snes")]
+            Action::GbaDown(Btn::X) if view.cursor == Some(Tile::Random) => self.next_pick_length(),
             Action::GbaDown(Btn::B) | Action::PreviousShelf => self.leave_home(),
             // The right shoulder goes on to the first shelf of the carousel.
             Action::NextShelf => {
@@ -402,6 +462,62 @@ impl App {
         }
     }
 
+    #[cfg(feature = "snes")]
+    fn random_game(&mut self) -> Option<Game> {
+        use crate::pick::{self, Candidate, Dice};
+        let carts: Vec<Cart> = self
+            .home_carts()
+            .into_iter()
+            .filter(|c| !is_music(c.platform))
+            .cloned()
+            .collect();
+        let now = self.wall_secs();
+        let mut candidates = Vec::with_capacity(carts.len());
+        for cart in &carts {
+            let mark = self.marks.get(cart.platform, &cart.stem);
+            let mut c = Candidate {
+                mark,
+                ..Candidate::default()
+            };
+            // What is left out is never looked into: a save is only read for the games that may be picked.
+            if pick::in_the_running(&c) {
+                c.genre = self.genre_of(cart);
+                let newest = self
+                    .ring_of(cart)
+                    .and_then(|ring| ring.list().ok())
+                    .and_then(|all| all.into_iter().next())
+                    .and_then(|e| slot_store::parse_stamp(&e.stamp));
+                c.started = newest.is_some() || self.playtime.of(cart.platform, &cart.stem) > 0;
+                c.recent_save = newest.is_some_and(|at| now - at <= RECENT_SAVE_DAYS * 86_400);
+            }
+            candidates.push(c);
+        }
+        if self.home_seed == 0 {
+            self.home_seed = (self.wall_secs() as u64) ^ (self.clock.to_bits()) | 1;
+        }
+        let mut dice = Dice::new(self.home_seed);
+        let chosen = pick::pick(self.pick_length, &candidates, &mut dice);
+        self.home_seed = dice.roll();
+        let game = game_of(&carts[chosen?]);
+        self.pick_last = Some(game.title.clone());
+        Some(game)
+    }
+
+    /// The genre the synopsis file gives a game; empty when it gives none.
+    #[cfg(feature = "snes")]
+    fn genre_of(&mut self, cart: &Cart) -> String {
+        let Some(root) = self.root.clone() else {
+            return String::new();
+        };
+        self.blurbs
+            .entry(cart.platform)
+            .or_insert_with(|| crate::blurb::blurbs(&root, cart.platform))
+            .get(&cart.stem)
+            .map(|b| b.genre.clone())
+            .unwrap_or_default()
+    }
+
+    #[cfg(not(feature = "snes"))]
     fn random_game(&mut self) -> Option<Game> {
         let games: Vec<Game> = self
             .home_carts()

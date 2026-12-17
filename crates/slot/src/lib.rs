@@ -58,6 +58,8 @@ pub mod link_state;
 #[cfg(feature = "home")]
 pub mod list_view;
 pub mod loading_mark;
+#[cfg(all(feature = "snes", feature = "home"))]
+pub mod marks;
 #[cfg(feature = "home")]
 pub mod motion;
 #[cfg(feature = "music")]
@@ -78,6 +80,8 @@ pub mod pacer;
 pub mod packed;
 pub mod panel_turn;
 pub mod persist;
+#[cfg(all(feature = "snes", feature = "home"))]
+pub mod pick;
 #[cfg(feature = "home")]
 pub mod playtime;
 pub mod prefetch;

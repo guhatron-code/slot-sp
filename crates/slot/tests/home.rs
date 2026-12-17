@@ -45,6 +45,7 @@ fn data(last: bool, recents: usize, saves: usize, album: bool, games: usize) -> 
         games,
         played_secs: 31 * 3600,
         packed: None,
+        pick: None,
     }
 }
 

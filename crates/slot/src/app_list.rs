@@ -165,6 +165,10 @@ impl App {
         if let Some(at) = saved {
             foot.push(("Saved".to_string(), crate::home::age(self.wall_secs(), at)));
         }
+        #[cfg(all(feature = "snes", feature = "home"))]
+        if let Some(mark) = self.marks.get(cart.platform, &cart.stem) {
+            foot.push(("Mark".to_string(), mark.name().to_string()));
+        }
         Detail {
             title,
             meta,
@@ -268,6 +272,7 @@ impl App {
         let mut page = list_view::render(&data, size.0, size.1);
         let hints: &[(&str, &str)] = match data.rows.is_empty() {
             true => &[("L R", "Console")],
+            false if cfg!(feature = "snes") => &[("A", "Play"), ("X", "Mark"), ("L R", "Console")],
             false => &[("A", "Play"), ("L R", "Console")],
         };
         #[cfg(feature = "music")]
@@ -529,6 +534,14 @@ impl App {
                 }
             }
             Action::GbaUp(Btn::A) => {}
+            #[cfg(feature = "snes")]
+            Action::GbaDown(Btn::X) => {
+                if let Some(cart) = self.selected_cart().filter(|c| !is_music(c.platform)) {
+                    let (platform, stem) = (cart.platform, cart.stem.clone());
+                    self.marks.cycle(platform, &stem);
+                    self.list_page = None;
+                }
+            }
             // These open tools drawn on the cart shelf; the list has no place for them.
             Action::SelectHold | Action::SelectTap | Action::FavoriteHold => {}
             _ => return false,
