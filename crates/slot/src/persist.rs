@@ -11,6 +11,10 @@ pub trait Snapshot {
 
     fn reset(&self) {}
 
+    /// Makes these the only cheats on; each is one cheat's lines joined with `+`.
+    #[cfg(feature = "snes")]
+    fn set_cheats(&self, _codes: Vec<String>) {}
+
     fn resume_trusted(&self) -> bool {
         true
     }

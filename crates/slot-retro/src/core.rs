@@ -91,6 +91,10 @@ pub trait RetroCore: Send {
         self.run_frame(p1);
     }
     fn set_option(&mut self, _key: &str, _value: &str) {}
+    /// Forgets every cheat the core was given.
+    fn cheat_reset(&mut self) {}
+    /// Gives the core one cheat; lines of one cheat are joined with `+`.
+    fn cheat_set(&mut self, _index: usize, _enabled: bool, _code: &str) {}
     fn set_frame_skip(&mut self, _skip: bool) {}
     fn video_size(&self) -> (u32, u32) {
         (GBA_W, GBA_H)

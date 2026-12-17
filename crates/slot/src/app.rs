@@ -1070,6 +1070,12 @@ pub struct App {
     shot_tick_face: Option<(TexId, u32, u32)>,
     delete_shot_text: Option<[(TexId, u32, u32); 2]>,
     has_guide: bool,
+    /// The cheats of the game being played, if it has a cheat file.
+    #[cfg(feature = "snes")]
+    cheats: Option<CheatList>,
+    /// The row in hand on the Cheats page, while that page is open.
+    #[cfg(feature = "snes")]
+    cheats_page: Option<usize>,
     guide: Option<(Guide, PathBuf)>,
     guide_hint_faces: Vec<TexId>,
     guide_help_face: Option<((TexId, u32, u32), TexId)>,
@@ -1300,6 +1306,10 @@ impl App {
             delete_shot_faces: Vec::new(),
             shot_hint_faces: Vec::new(),
             has_guide: false,
+            #[cfg(feature = "snes")]
+            cheats: None,
+            #[cfg(feature = "snes")]
+            cheats_page: None,
             guide: None,
             guide_hint_faces: Vec::new(),
             guide_help_face: None,
@@ -3033,6 +3043,10 @@ impl App {
         if !self.has_guide || self.link_active() {
             hidden.push(QuickRow::Guide);
         }
+        #[cfg(feature = "snes")]
+        if !self.has_cheats() {
+            hidden.push(QuickRow::Cheats);
+        }
         let offer = match self.undo_available(self.now()) {
             true => self.pending.as_ref().map(|(what, _)| what),
             false => None,
@@ -3376,7 +3390,7 @@ impl App {
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt => None,
             #[cfg(feature = "snes")]
-            QuickRow::ScreenSnes | QuickRow::Photos => None,
+            QuickRow::ScreenSnes | QuickRow::Photos | QuickRow::Cheats => None,
         }
     }
 
@@ -5176,6 +5190,8 @@ impl App {
             lost_at: None,
         });
         self.sync_link_badge();
+        #[cfg(feature = "snes")]
+        self.switch_cheats_off();
         if self.link_core.is_some() {
             self.joined_link = true;
             self.retire_switched_resume();
@@ -7110,6 +7126,10 @@ impl App {
     }
 
     fn in_game_menu_input(&mut self, row: QuickRow, action: Action) {
+        #[cfg(feature = "snes")]
+        if self.cheats_open() {
+            return self.cheats_input(action);
+        }
         let hidden = self.in_game_hidden();
         let hidden = &hidden[..];
         if row.binds() {
@@ -7147,6 +7167,8 @@ impl App {
             QuickRow::States => self.open_states(),
             QuickRow::Screenshots => self.open_shots(),
             QuickRow::Guide => self.open_guide(),
+            #[cfg(feature = "snes")]
+            QuickRow::Cheats => self.open_cheats(),
             QuickRow::ExitGame => self.eject(),
             _ => {
                 if let Some(child) = row.child() {
@@ -7385,7 +7407,7 @@ impl App {
                 }
             }
             #[cfg(feature = "snes")]
-            QuickRow::SnesScale => {}
+            QuickRow::SnesScale | QuickRow::Cheats => {}
             #[cfg(feature = "snes")]
             QuickRow::Photos => self.open_photos(),
             #[cfg(feature = "timer")]
@@ -7815,7 +7837,9 @@ impl App {
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt => return,
             #[cfg(feature = "snes")]
-            QuickRow::SnesScale | QuickRow::ScreenSnes | QuickRow::Photos => return,
+            QuickRow::SnesScale | QuickRow::ScreenSnes | QuickRow::Photos | QuickRow::Cheats => {
+                return
+            }
             #[cfg(feature = "timer")]
             QuickRow::SleepTimer => return,
             #[cfg(feature = "snes")]
@@ -8939,6 +8963,8 @@ impl App {
         *core_ready = true;
         let cart = cart.clone();
         self.retire_refused_resume(&cart);
+        #[cfg(feature = "snes")]
+        self.start_cheats();
     }
 
     fn retire_refused_resume(&mut self, stem: &str) {
@@ -9733,9 +9759,19 @@ impl App {
         if self.shot_wanted && matches!(self.phase, Phase::Playing { .. }) && self.game_visible() {
             out.push(Draw::Capture);
         }
-        if let (Some(row), Phase::Playing { .. }, true) =
-            (self.in_game_menu_shown(), &self.phase, self.screen >= 1.0)
+        #[cfg(feature = "snes")]
+        if self.cheats_open()
+            && self.screen >= 1.0
+            && self.in_game_menu_shown().is_some()
+            && matches!(self.phase, Phase::Playing { .. })
         {
+            self.draw_cheats(out);
+        }
+        if let (Some(row), Phase::Playing { .. }, true) = (
+            self.in_game_menu_shown(),
+            &self.phase,
+            self.screen >= 1.0 && !self.cheats_open(),
+        ) {
             let hidden = self.in_game_hidden();
             let bound = self.bound_faces();
             QuickMenu {
@@ -10036,12 +10072,18 @@ impl App {
             self.draw_spread_legends(&legends, y, 1.0, out);
             return;
         }
+        #[cfg(feature = "snes")]
+        let resume = if self.cheats_open() { back } else { resume };
         let left = match row.page() == QuickRow::PLAY {
             true => resume,
             false => back,
         };
         self.draw_side_legend(left, false, y, out);
-        let right = if row.opens() { open } else { change };
+        #[cfg(feature = "snes")]
+        let opens = row.opens() && !self.cheats_open();
+        #[cfg(not(feature = "snes"))]
+        let opens = row.opens();
+        let right = if opens { open } else { change };
         self.draw_side_legend(right, true, y, out);
     }
 
@@ -15613,6 +15655,10 @@ impl App {
             selected, NetScreen,
         };
         let (snap, off) = (self.wifi(), self.state.wifi_off);
+        #[cfg(feature = "snes")]
+        if let Some(screen) = self.cheats_screen() {
+            return Some(screen);
+        }
         match &self.phase {
             Phase::Networks { pick } => {
                 let rows = list_rows(snap, off);
@@ -17087,6 +17133,187 @@ impl App {
         slot_store::find_guide(root, cart.platform, &cart.stem)
     }
 
+    #[cfg(not(feature = "snes"))]
+    fn cheats_open(&self) -> bool {
+        false
+    }
+
+    /// The Cheats page is open over the game.
+    #[cfg(feature = "snes")]
+    fn cheats_open(&self) -> bool {
+        self.cheats_page.is_some() && self.in_game_menu == Some(QuickRow::Cheats)
+    }
+
+    /// The seated game has cheats to offer, and nothing forbids them.
+    #[cfg(feature = "snes")]
+    pub fn has_cheats(&self) -> bool {
+        self.cheats.is_some() && !self.link_active()
+    }
+
+    /// Reads the seated game's cheat file, if it has one, and gives the core what was left on for it.
+    #[cfg(feature = "snes")]
+    fn start_cheats(&mut self) {
+        self.cheats = None;
+        self.cheats_page = None;
+        let (Some(root), Some(cart)) = (self.root.clone(), self.seated_cart()) else {
+            return;
+        };
+        let (platform, stem) = (cart.platform, cart.stem.clone());
+        let Some(path) = slot_store::find_cheats(&root, platform, &stem) else {
+            return;
+        };
+        let items = match slot_store::read_cheats(&path) {
+            Ok(items) => items,
+            Err(e) => {
+                eprintln!("slot: cheats: {}: {e}", path.display());
+                return;
+            }
+        };
+        if items.is_empty() {
+            return;
+        }
+        let kept = slot_store::read_cheat_set(&root, platform, &stem);
+        let linked = self.link_active();
+        let on = items
+            .iter()
+            .map(|c| match (&kept, linked) {
+                (_, true) => false,
+                (Some(descs), _) => descs.contains(&c.desc),
+                (None, _) => c.enabled,
+            })
+            .collect();
+        self.cheats = Some(CheatList {
+            platform,
+            stem,
+            items,
+            on,
+            touched: false,
+        });
+        if !linked {
+            self.give_cheats();
+        }
+    }
+
+    /// Tells the core the whole set that is on, when there is one.
+    #[cfg(feature = "snes")]
+    fn give_cheats(&self) {
+        let (Some(list), Some(snapshot)) = (&self.cheats, &self.snapshot) else {
+            return;
+        };
+        let codes: Vec<String> = list.on_codes();
+        if codes.is_empty() && !list.touched {
+            return;
+        }
+        snapshot.set_cheats(codes);
+    }
+
+    /// Link play takes the cheats away for the session: they show off, and the file of what was on is kept.
+    #[cfg(feature = "snes")]
+    fn switch_cheats_off(&mut self) {
+        self.cheats_page = None;
+        if let Some(list) = &mut self.cheats {
+            if list.on.iter().any(|on| *on) {
+                list.on.fill(false);
+                list.touched = true;
+                if let Some(snapshot) = &self.snapshot {
+                    snapshot.set_cheats(Vec::new());
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "snes")]
+    fn open_cheats(&mut self) {
+        if !self.has_cheats() {
+            return self.refuse();
+        }
+        self.cheats_page = Some(0);
+    }
+
+    #[cfg(feature = "snes")]
+    fn flip_cheat(&mut self, at: usize) {
+        let Some(list) = &mut self.cheats else {
+            return;
+        };
+        let Some(on) = list.on.get_mut(at) else {
+            return;
+        };
+        *on = !*on;
+        list.touched = true;
+        if let Some(root) = &self.root {
+            let descs = list.on_descs();
+            if let Err(e) = slot_store::write_cheat_set(root, list.platform, &list.stem, &descs) {
+                eprintln!("slot: cheats: {e}");
+            }
+        }
+        self.give_cheats();
+    }
+
+    #[cfg(feature = "snes")]
+    fn cheats_input(&mut self, action: Action) {
+        let count = self.cheats.as_ref().map_or(0, |l| l.items.len());
+        let at = self.cheats_page.unwrap_or(0).min(count.saturating_sub(1));
+        let page = |down: bool| match down {
+            true => (at + CHEATS_PAGE).min(count.saturating_sub(1)),
+            false => at.saturating_sub(CHEATS_PAGE),
+        };
+        match action {
+            Action::GbaDown(Btn::Up) if count > 0 => {
+                self.cheats_page = Some((at + count - 1) % count)
+            }
+            Action::GbaDown(Btn::Down) if count > 0 => self.cheats_page = Some((at + 1) % count),
+            Action::GbaDown(Btn::L1) => self.cheats_page = Some(page(false)),
+            Action::GbaDown(Btn::R1) => self.cheats_page = Some(page(true)),
+            Action::GbaDown(Btn::A | Btn::Left | Btn::Right) if count > 0 => self.flip_cheat(at),
+            Action::GbaDown(Btn::B) => self.cheats_page = None,
+            Action::QuickMenu => {
+                self.cheats_page = None;
+                self.tap_in_game_menu(None);
+            }
+            _ => {}
+        }
+    }
+
+    /// The Cheats page as the list the Wi-Fi pages are drawn from: each cheat's words and whether it is on.
+    #[cfg(feature = "snes")]
+    fn cheats_screen(&self) -> Option<crate::networks::NetScreen> {
+        if !self.cheats_open() {
+            return None;
+        }
+        let list = self.cheats.as_ref()?;
+        let canvas = self.canvas();
+        let room = canvas.w - 2.0 * slot_ui::QUICK_EDGE - CHEAT_VALUE_ROOM;
+        Some(crate::networks::NetScreen {
+            selected: self.cheats_page.unwrap_or(0).min(list.items.len() - 1),
+            lines: list
+                .items
+                .iter()
+                .zip(&list.on)
+                .map(|(c, on)| crate::networks::Line {
+                    label: slot_ui::cut_to_fit(&c.desc, room),
+                    value: Some(if *on { "On" } else { "Off" }.to_string()),
+                    lock: false,
+                    bars: None,
+                })
+                .collect(),
+            message: None,
+        })
+    }
+
+    #[cfg(feature = "snes")]
+    fn draw_cheats(&self, out: &mut Vec<Draw>) {
+        slot_ui::NetworkList {
+            lines: &self.net_lines,
+            icons: None,
+            selected: self.cheats_page.unwrap_or(0),
+            message: None,
+            pointer: self.quick_menu_faces.as_ref().map(|f| f.pointer),
+            ground: None,
+            canvas: self.canvas(),
+        }
+        .draw(out);
+    }
+
     fn open_guide(&mut self) {
         if self.link_active() {
             return self.refuse();
@@ -17849,6 +18076,45 @@ type PhotoList = (String, Vec<ShotEntry>);
 /// How often the Tools page looks again for photos, in milliseconds.
 #[cfg(feature = "snes")]
 const PHOTO_LOOK_MS: f64 = 2000.0;
+/// How many cheats a press of L or R moves over.
+#[cfg(feature = "snes")]
+const CHEATS_PAGE: usize = 8;
+
+/// What a value's word takes from the width of a cheat's line.
+#[cfg(feature = "snes")]
+const CHEAT_VALUE_ROOM: f32 = 120.0;
+
+/// The cheats of one game, and which are on.
+#[cfg(feature = "snes")]
+struct CheatList {
+    platform: Platform,
+    stem: String,
+    items: Vec<slot_store::Cheat>,
+    on: Vec<bool>,
+    /// The core has been given a set, so an empty one must be sent to clear it.
+    touched: bool,
+}
+
+#[cfg(feature = "snes")]
+impl CheatList {
+    fn on_codes(&self) -> Vec<String> {
+        self.items
+            .iter()
+            .zip(&self.on)
+            .filter(|(_, on)| **on)
+            .map(|(c, _)| c.code.clone())
+            .collect()
+    }
+
+    fn on_descs(&self) -> Vec<String> {
+        self.items
+            .iter()
+            .zip(&self.on)
+            .filter(|(_, on)| **on)
+            .map(|(c, _)| c.desc.clone())
+            .collect()
+    }
+}
 
 /// What the sleep timer may be set to, in minutes: the values of `QuickValue::SLEEP`.
 #[cfg(feature = "timer")]

@@ -98,6 +98,8 @@ fn screen_shows_the_palette_only_when_palettes_are_live() {
         QuickRow::States,
         QuickRow::Screenshots,
         QuickRow::Guide,
+        #[cfg(feature = "snes")]
+        QuickRow::Cheats,
         QuickRow::UndoSave,
         QuickRow::UndoLoad,
         QuickRow::UndoReset,

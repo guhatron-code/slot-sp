@@ -13,6 +13,8 @@ compile_error!("the music and nds features cannot be combined");
 mod atomic;
 mod bindings;
 pub mod cart_shell;
+#[cfg(feature = "snes")]
+mod cheats;
 mod collections;
 mod config;
 mod core;
@@ -44,6 +46,11 @@ pub use bindings::{
     ShortcutKeys, COLLECTION_ACTIONS, SHELF_ACTIONS,
 };
 pub use cart_shell::{Outline, ShellChoice, ShellFinish, CART_SHELL_FILE, LABELS_SHELL_FILE};
+#[cfg(feature = "snes")]
+pub use cheats::{
+    find_cheats, parse_cheats, read_cheat_set, read_cheats, write_cheat_set, Cheat, CHEATS_DIR,
+    CHEAT_SET_FILE, MAX_CHEATS,
+};
 pub use collections::{
     delete_collection, name_ok, read_collections, write_collection, write_order, Collection,
     COLLECTIONS_DIR, ORDER_FILE,

@@ -719,6 +719,22 @@ impl RetroCore for LibretroCore {
         unsafe { (self.api.reset)() };
     }
 
+    fn cheat_reset(&mut self) {
+        if let (true, Some(reset)) = (self.loaded, self.api.cheat_reset) {
+            let _a = Active::bind(&mut self.host);
+            unsafe { reset() };
+        }
+    }
+
+    fn cheat_set(&mut self, index: usize, enabled: bool, code: &str) {
+        let (true, Some(set), Ok(code)) = (self.loaded, self.api.cheat_set, CString::new(code))
+        else {
+            return;
+        };
+        let _a = Active::bind(&mut self.host);
+        unsafe { set(index as c_uint, enabled, code.as_ptr()) };
+    }
+
     fn set_frame_skip(&mut self, skip: bool) {
         if self.host.video_skip.is_some() {
             self.host.video_skip = Some(skip);
@@ -2189,6 +2205,8 @@ mod tests {
                 unserialize: restore,
                 get_memory_data: mem,
                 get_memory_size: mem_size,
+                cheat_reset: None,
+                cheat_set: None,
             },
             host: host_with(HashMap::new(), false),
             rom: Vec::new(),

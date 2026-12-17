@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use crate::core::{AvInfo, ButtonMask, CoreError, RetroCore, GBA_H, GBA_W};
 use crate::sensors::Sensors;
@@ -13,7 +14,19 @@ fn samples_at(frame: u64) -> u64 {
     (frame as f64 * SAMPLE_RATE / FPS) as u64
 }
 
+/// What a core was told about cheats, in order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CheatCall {
+    Reset,
+    Set {
+        index: usize,
+        enabled: bool,
+        code: String,
+    },
+}
+
 pub struct MockCore {
+    cheats: Arc<Mutex<Vec<CheatCall>>>,
     frame: u64,
     video: Vec<u8>,
     audio: Vec<i16>,
@@ -36,6 +49,7 @@ impl MockCore {
 
     pub fn with_size(w: u32, h: u32) -> Self {
         let mut c = MockCore {
+            cheats: Arc::default(),
             frame: 0,
             video: vec![0; (w * h * 4) as usize],
             audio: Vec::new(),
@@ -46,6 +60,11 @@ impl MockCore {
         };
         c.render();
         c
+    }
+
+    /// The cheat calls made so far, shared so a test can read them after the core has moved to its thread.
+    pub fn cheat_log(&self) -> Arc<Mutex<Vec<CheatCall>>> {
+        self.cheats.clone()
     }
 
     fn render(&mut self) {
@@ -108,6 +127,24 @@ impl RetroCore for MockCore {
         self.frame = 0;
         self.audio.clear();
         self.render();
+    }
+
+    fn cheat_reset(&mut self) {
+        self.cheats
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(CheatCall::Reset);
+    }
+
+    fn cheat_set(&mut self, index: usize, enabled: bool, code: &str) {
+        self.cheats
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(CheatCall::Set {
+                index,
+                enabled,
+                code: code.to_string(),
+            });
     }
 
     fn set_frame_skip(&mut self, skip: bool) {

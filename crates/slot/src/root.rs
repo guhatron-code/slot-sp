@@ -10,6 +10,16 @@ pub const DIRS: &[&str] = &[
     "Bezels/GBC",
     "Cache",
     "Cache/romm",
+    #[cfg(feature = "snes")]
+    "Cheats",
+    #[cfg(feature = "snes")]
+    "Cheats/GBA",
+    #[cfg(feature = "snes")]
+    "Cheats/GB",
+    #[cfg(feature = "snes")]
+    "Cheats/GBC",
+    #[cfg(feature = "snes")]
+    "Cheats/SNES",
     "Config",
     "Games",
     "Games/GBA",

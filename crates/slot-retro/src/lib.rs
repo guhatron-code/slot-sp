@@ -23,6 +23,6 @@ pub use ffi::{
 };
 pub use libretro::LibretroCore;
 pub use link::{Link, LinkChannel, LoopbackLink};
-pub use mock::MockCore;
+pub use mock::{CheatCall, MockCore};
 pub use rumble::Rumble;
 pub use sensors::Sensors;

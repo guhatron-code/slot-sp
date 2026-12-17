@@ -175,6 +175,9 @@ pub enum QuickRow {
     /// The owner's own pictures, opened from the Tools page.
     #[cfg(feature = "snes")]
     Photos,
+    /// The cheats of the game being played, on a page of their own.
+    #[cfg(feature = "snes")]
+    Cheats,
 }
 
 impl QuickRow {
@@ -184,7 +187,7 @@ impl QuickRow {
             + cfg!(feature = "timer") as usize
             + cfg!(feature = "music") as usize
             + cfg!(feature = "home") as usize
-            + 5 * cfg!(feature = "snes") as usize
+            + 6 * cfg!(feature = "snes") as usize
             + cfg!(all(feature = "snes", feature = "home")) as usize] = [
         QuickRow::FastForward,
         QuickRow::FastForwardSound,
@@ -345,6 +348,8 @@ impl QuickRow {
         QuickRow::YourPlay,
         #[cfg(feature = "snes")]
         QuickRow::Photos,
+        #[cfg(feature = "snes")]
+        QuickRow::Cheats,
     ];
 
     pub const MAIN: [QuickRow; 6] = [
@@ -555,7 +560,7 @@ impl QuickRow {
         QuickRow::ResumePowerOn,
     ];
 
-    pub const PLAY: [QuickRow; 9] = [
+    pub const PLAY: [QuickRow; 9 + cfg!(feature = "snes") as usize] = [
         QuickRow::Resume,
         QuickRow::UndoSave,
         QuickRow::UndoLoad,
@@ -563,6 +568,8 @@ impl QuickRow {
         QuickRow::States,
         QuickRow::Screenshots,
         QuickRow::Guide,
+        #[cfg(feature = "snes")]
+        QuickRow::Cheats,
         QuickRow::Settings,
         QuickRow::ExitGame,
     ];
@@ -694,6 +701,8 @@ impl QuickRow {
             | QuickRow::Guide
             | QuickRow::Settings
             | QuickRow::ExitGame => &QuickRow::PLAY,
+            #[cfg(feature = "snes")]
+            QuickRow::Cheats => &QuickRow::PLAY,
             QuickRow::PlayScreen | QuickRow::PlayGameplay | QuickRow::PlayControls => {
                 &QuickRow::SETTINGS
             }
@@ -841,6 +850,8 @@ impl QuickRow {
             QuickRow::States => "States",
             QuickRow::Screenshots => "Screenshots",
             QuickRow::Guide => "Guide",
+            #[cfg(feature = "snes")]
+            QuickRow::Cheats => "Cheats",
             QuickRow::Settings => "Settings",
             QuickRow::ExitGame => "Exit Game",
             QuickRow::General => "Shelf",
@@ -964,7 +975,10 @@ impl QuickRow {
             return true;
         }
         #[cfg(feature = "snes")]
-        if matches!(self, QuickRow::ScreenSnes | QuickRow::Photos) {
+        if matches!(
+            self,
+            QuickRow::ScreenSnes | QuickRow::Photos | QuickRow::Cheats
+        ) {
             return true;
         }
         #[cfg(all(feature = "snes", feature = "home"))]
@@ -1604,6 +1618,31 @@ pub fn quick_warning_value_face(text: &str, lit: bool) -> UndoFace {
         }
     }
     UndoFace { rgba, w, h }
+}
+
+/// Cuts a line to `max_w` pixels of menu type, ending in an ellipsis when something was cut.
+#[cfg(feature = "snes")]
+pub fn cut_to_fit(text: &str, max_w: f32) -> String {
+    let Some(font) = text::label_font() else {
+        return text.to_string();
+    };
+    let width = |s: &str| text::line_width(font, s, MENU_PX, 0.0);
+    if width(text) <= max_w {
+        return text.to_string();
+    }
+    let mark = match font.lookup_glyph_index('\u{2026}') {
+        0 => "...",
+        _ => "\u{2026}",
+    };
+    let chars: Vec<char> = text.trim_end().chars().collect();
+    for keep in (0..chars.len()).rev() {
+        let head: String = chars[..keep].iter().collect();
+        let cut = format!("{}{mark}", head.trim_end());
+        if width(&cut) <= max_w {
+            return cut;
+        }
+    }
+    mark.to_string()
 }
 
 pub(crate) fn quick_text_face(label: &str, colour: [u8; 3]) -> UndoFace {

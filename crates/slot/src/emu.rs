@@ -88,6 +88,8 @@ enum Cmd {
     EndLink,
     BeginCable(u8, Box<dyn LinkChannel>),
     SetOption(String, String),
+    #[cfg(feature = "snes")]
+    Cheats(Vec<String>),
     Refresh,
     Reset,
     Quiet,
@@ -238,6 +240,8 @@ impl EmuHandle {
             shared: shared.clone(),
             cmds: rx,
             player,
+            #[cfg(feature = "snes")]
+            cheats: Default::default(),
         };
         let worker_link = link.clone();
         let join = std::thread::Builder::new()
@@ -315,6 +319,12 @@ impl EmuHandle {
             &self.shared,
             Cmd::SetOption(key.to_owned(), value.to_owned()),
         );
+    }
+
+    /// Makes these the only cheats the core has on; each is one cheat's lines joined with `+`.
+    #[cfg(feature = "snes")]
+    pub fn set_cheats(&self, codes: Vec<String>) {
+        request(&self.cmds, &self.shared, Cmd::Cheats(codes));
     }
 
     pub fn set_fixed_present(&self, fixed: bool) {
@@ -531,6 +541,11 @@ impl Snapshot for EmuSnapshot {
         request(&self.cmds, &self.shared, Cmd::Reset);
     }
 
+    #[cfg(feature = "snes")]
+    fn set_cheats(&self, codes: Vec<String>) {
+        request(&self.cmds, &self.shared, Cmd::Cheats(codes));
+    }
+
     fn resume_trusted(&self) -> bool {
         !self.shared.resume_refused.load(Ordering::Acquire)
     }
@@ -600,9 +615,26 @@ struct Worker {
     shared: Arc<Shared>,
     cmds: Receiver<Cmd>,
     player: Option<u8>,
+    /// The cheats last asked for, given to the core again after anything that could have undone them.
+    #[cfg(feature = "snes")]
+    cheats: std::cell::RefCell<Vec<String>>,
 }
 
 impl Worker {
+    /// Hands the core the whole set: it forgets what it had, then takes each cheat switched on. A core with
+    /// no cheats on is left alone after a load or a reset, so a game with no cheat file never meets them.
+    #[cfg(feature = "snes")]
+    fn give_cheats(&self, core: &mut dyn RetroCore, asked: bool) {
+        let codes = self.cheats.borrow();
+        if codes.is_empty() && !asked {
+            return;
+        }
+        core.cheat_reset();
+        for (index, code) in codes.iter().enumerate() {
+            core.cheat_set(index, true, code);
+        }
+    }
+
     fn for_core(&self, state: Vec<u8>) -> Vec<u8> {
         match self.player {
             Some(_) if !link_state::is_pair(&state) => link_state::pair(&state),
@@ -1052,7 +1084,14 @@ impl Worker {
                 if let Err(e) = core.unserialize(&self.for_core(state)) {
                     eprintln!("slot: {e}");
                 }
+                #[cfg(feature = "snes")]
+                self.give_cheats(core, false);
                 self.shared.cuts.fetch_add(1, Ordering::Relaxed);
+            }
+            #[cfg(feature = "snes")]
+            Cmd::Cheats(codes) => {
+                *self.cheats.borrow_mut() = codes;
+                self.give_cheats(core, true);
             }
             Cmd::Refresh => match core.serialize() {
                 Ok(state) => {
@@ -1115,6 +1154,8 @@ impl Worker {
             Cmd::Quiet => core.quiet(),
             Cmd::Reset => {
                 core.reset();
+                #[cfg(feature = "snes")]
+                self.give_cheats(core, false);
                 self.shared.cuts.fetch_add(1, Ordering::Relaxed);
             }
             Cmd::EndLink => {

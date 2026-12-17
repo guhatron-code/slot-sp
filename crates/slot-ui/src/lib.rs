@@ -149,8 +149,6 @@ pub use polaroids::{
     draw_album_chrome, photo_face, AlbumChrome, PhotoFace, Polaroids, DOT, LEGEND, PHOTO_H, PHOTO_W,
 };
 pub use power_menu::{heading_face, menu_detail_face, menu_face, PowerChoice, MENU_PAD};
-#[cfg(feature = "snes")]
-pub use quick_menu::quick_snes_label_face;
 pub use quick_menu::{
     add_legend, clock_legend_faces, core_button_legends, delete_legends, draw_menu_ground,
     fetch_choice_legends, fetch_legends, fetch_skip_legend, link_button_legends,
@@ -161,6 +159,8 @@ pub use quick_menu::{
     visible_rows, MenuGround, QuickMenu, QuickMenuFaces, QuickRow, QuickScroll, QuickValue,
     StudioGlyph, PLAIN_GROUND, QUICK_EDGE, QUICK_LABEL_X, QUICK_PITCH, QUICK_VISIBLE,
 };
+#[cfg(feature = "snes")]
+pub use quick_menu::{cut_to_fit, quick_snes_label_face};
 pub use rebuild::{headline_face, rebuild_count_face, rebuild_title_face, RebuildScreen};
 pub use receipt::{receipt_blank, receipt_face, ReceiptText, PLAIN_PAGE_H, PLAIN_PAGE_W};
 pub use refusal::Refusal;
