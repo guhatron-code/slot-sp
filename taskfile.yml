@@ -119,13 +119,13 @@ tasks:
       SLOT_NO_HOME: '1'
     vars:
       NAMED:
-        sh: echo '{{.TESTS}}' | tr ' ' '\n' | sed -E 's#(.+)#binary(\1)#' | paste -sd'|' -
+        sh: echo '{{.TESTS}}' | tr ' ' '\n' | sed -E 's#(.+)#--test \1#' | paste -sd' ' -
     cmds:
       - cargo fmt --all -- --check
       - cargo clippy -p slot -p slot-ui -p slot-store --features slot/romm,slot/snes,slot/music,slot/home,slot/timer -- -D warnings
       - >-
         cargo nextest run --workspace --features slot/romm,slot/snes,slot/music,slot/home,slot/timer --no-fail-fast
-        -E '{{.NAMED}}'
+        {{.NAMED}}
 
   test:one:
     desc: Run tests matching FILTER, eg task test:one FILTER=gesture
