@@ -140,7 +140,8 @@ fn queueing_thumbs_replaces_the_queue_but_keeps_the_generation() {
 #[test]
 fn a_thumb_already_decoding_is_not_queued_again() {
     let d = tempfile::tempdir().unwrap();
-    let paths = shots(d.path(), 4, 720, 480);
+    // Big enough that the first is still being decoded when it is asked for again.
+    let paths = shots(d.path(), 4, 2880, 1920);
     let mut loader = ShotLoader::spawn();
     loader.cancel();
     loader.queue_thumbs(paths.clone(), 218, 145);

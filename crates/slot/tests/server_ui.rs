@@ -709,6 +709,10 @@ mod screen {
             for _ in 0..QuickRow::Server.position(&[]) {
                 r.tap(Btn::Down);
             }
+            // The page has just slid in; the picture kept to compare with is of the menu at rest.
+            if cfg!(feature = "geist") {
+                r.run(400);
+            }
             r.menu = r.shot("menu");
             r.tap(Btn::A);
             Some(r)
@@ -1043,7 +1047,8 @@ mod screen {
             r.run(REST);
             r.tap(Btn::B);
             r.wait_closed();
-            r.step(16);
+            // The menu fades back in; it is compared once it is whole again.
+            r.run(400);
             let back = r.shot("geist-back");
             assert!(matches!(
                 r.f.app().phase(),

@@ -73,16 +73,17 @@ fn romm_row_reads_offline_when_paired_and_not_yet_heard_from() {
 
 #[test]
 fn tools_lists_romm_after_gamebit() {
-    assert_eq!(
-        QuickRow::NETWORK.map(QuickRow::label),
-        [
-            "Gamebit",
-            "RomM",
-            "Fetch Missing Art",
-            #[cfg(feature = "nds")]
-            "Fetch Box Art",
-        ]
-    );
+    let labels: Vec<&str> = QuickRow::NETWORK.iter().map(|r| r.label()).collect();
+    assert_eq!(labels[..3], ["Gamebit", "RomM", "Fetch Missing Art"]);
+    // After those come the DS build's box art row and the personal build's Photos row, where they exist.
+    let mut rest: Vec<&str> = Vec::new();
+    if cfg!(feature = "nds") {
+        rest.push("Fetch Box Art");
+    }
+    if cfg!(feature = "snes") {
+        rest.push("Photos");
+    }
+    assert_eq!(labels[3..], rest[..]);
     let (_d, mut a) = booted();
     open_at(&mut a, QuickRow::Romm);
     press(&mut a, Btn::A);

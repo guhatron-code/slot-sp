@@ -53,7 +53,7 @@ fn the_shelf_on_a_4_by_3_panel_fills_it_from_the_top_row() {
         f.advance(&mut input);
     }
     c.fit((640, 480));
-    f.compose(&mut c);
+    settled(&mut f, &mut c);
     assert_eq!(
         c.frame_size(),
         (640, 480),
@@ -132,7 +132,7 @@ fn a_title_shows_under_the_cart_when_titles_are_on() {
         Some("Pokemon Emerald Version")
     );
     c.fit((640, 480));
-    f.compose(&mut c);
+    settled(&mut f, &mut c);
     let frame = c.read_frame();
     write_png("native-shelf-title", 640, 480, &frame);
     let y = slot_ui::slot_name_y(slot_ui::Canvas::FRAMED) as usize + 8;
@@ -189,8 +189,8 @@ fn a_panel_sized_wallpaper_lands_pixel_for_pixel_on_a_4_by_3_panel() {
         f.advance(&mut input);
     }
     c.fit((640, 480));
-    f.compose(&mut c);
-    f.compose(&mut c);
+    settled(&mut f, &mut c);
+    settled(&mut f, &mut c);
     let frame = c.read_frame();
     write_png("native-wallpaper-edges", 640, 480, &frame);
     let at = |x: usize, y: usize| {
@@ -255,7 +255,7 @@ fn changing_the_tint_peeks_at_the_shelf_then_darkens_the_menu() {
     }
     let mut shot = |f: &mut Frontend, input: &mut Script, name: &str| {
         f.advance(input);
-        f.compose(&mut c);
+        settled(f, &mut c);
         let frame = c.read_frame();
         write_png(&format!("native-menu-tint-{name}"), 640, 480, &frame);
         frame[(60 * w + 20) * 4]
@@ -340,8 +340,8 @@ fn bezel_on_a_4_by_3_panel(
         f.advance(&mut input);
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
-    f.compose(&mut c);
-    f.compose(&mut c);
+    settled(&mut f, &mut c);
+    settled(&mut f, &mut c);
     let panel = c.read_window((640, 480));
     write_png(name, 640, 480, &panel);
     Some(panel)
@@ -455,7 +455,7 @@ fn every_shortcut_row_keeps_its_label_clear_of_its_binding_on_a_4_by_3_panel() {
     tap(&mut f, Btn::A);
     for row in QuickRow::SHORTCUTS {
         assert_eq!(f.app().quick_menu(), Some(row));
-        f.compose(&mut c);
+        settled(&mut f, &mut c);
         let px = c.read_frame();
         let top = quick_row_top(slot_ui::Canvas::FRAMED, row, &[]) as usize;
         let ink: Vec<usize> = (40..640)
@@ -530,7 +530,7 @@ fn link_screen_on(panel: (u32, u32)) -> Option<Vec<u8>> {
         );
     }
     assert!(legends.last().unwrap().1 <= panel.0 as f32 * 480.0 / panel.1 as f32 + 1.0);
-    f.compose(&mut c);
+    settled(&mut f, &mut c);
     let px = c.read_window(panel);
     write_png(&format!("native-link-{}", panel.0), panel.0, panel.1, &px);
     Some(px)
@@ -634,7 +634,7 @@ fn game_boy_page_on(panel: (u32, u32)) -> Option<(Vec<u8>, Vec<QuickRow>)> {
         f.advance(&mut input);
         f.advance(&mut input);
     };
-    f.compose(&mut c);
+    settled(&mut f, &mut c);
     tap(&mut f, Btn::Menu);
     for _ in 0..QuickRow::Screen.position(&f.app().hidden_rows()) {
         tap(&mut f, Btn::Down);
@@ -649,8 +649,8 @@ fn game_boy_page_on(panel: (u32, u32)) -> Option<(Vec<u8>, Vec<QuickRow>)> {
     while f.app().quick_menu() != Some(last) {
         tap(&mut f, Btn::Down);
     }
-    f.compose(&mut c);
-    f.compose(&mut c);
+    settled(&mut f, &mut c);
+    settled(&mut f, &mut c);
     let px = c.read_window(panel);
     write_png(
         &format!("gb_page_{}x{}", panel.0, panel.1),
@@ -804,7 +804,7 @@ fn the_change_legend_clears_the_cart_slot_on_a_4_by_3_panel() {
     }
     tap(&mut f, Btn::A);
     assert_eq!(f.app().quick_menu(), Some(QuickRow::Theme));
-    f.compose(&mut c);
+    settled(&mut f, &mut c);
     let px = c.read_frame();
     write_png("native-general", 640, 480, &px);
     let bay_right = 320 + (slot_ui::MOUTH_W as usize + 18) / 2;
@@ -820,6 +820,17 @@ fn the_change_legend_clears_the_cart_slot_on_a_4_by_3_panel() {
         word >= bay_right + 12,
         "Change starts at {word}, the slot ends at {bay_right}"
     );
+}
+
+/// Composes a frame. A page or a fade that has just begun is still moving in the personal build, whose
+/// menus are looked at once they have come to rest.
+fn settled(f: &mut Frontend, c: &mut Compositor) {
+    if cfg!(feature = "geist") {
+        for _ in 0..6 {
+            f.app_mut().update(0.1);
+        }
+    }
+    f.compose(c);
 }
 
 fn tap(f: &mut Frontend, input: &mut Script, btn: Btn) {
@@ -855,6 +866,11 @@ fn down_to(f: &mut Frontend, input: &mut Script, row: QuickRow) {
 fn check(f: &mut Frontend, c: &mut Compositor, input: &mut Script, row: QuickRow) {
     let hidden = f.app().hidden_rows();
     down_to(f, input, row);
+    if cfg!(feature = "geist") {
+        for _ in 0..6 {
+            f.app_mut().update(0.1);
+        }
+    }
     f.render(c, (640, 480));
     let frame = c.read_frame();
     write_png(&format!("native-{row:?}"), 640, 480, &frame);
@@ -1075,7 +1091,7 @@ fn a_card_overlay_draws_over_the_game_and_under_the_bezel() {
     }
     let mut panel = Vec::new();
     for _ in 0..100 {
-        f.compose(&mut c);
+        settled(&mut f, &mut c);
         panel = c.read_window((640, 480));
         if panel_at(&panel, 101, 200) == [0, 255, 0] {
             break;
