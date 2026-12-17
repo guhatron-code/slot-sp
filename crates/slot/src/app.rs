@@ -15168,6 +15168,11 @@ impl App {
     fn draw_networks(&self, out: &mut Vec<Draw>) {
         if let (Some((kb, _)), Some(tex)) = (&self.keyboard, &self.keyboard_tex) {
             slot_ui::draw_keyboard(self.canvas(), self.menu_ground(), tex, kb, out);
+            if kb.help() && cfg!(feature = "geist") {
+                self.draw_foot(out);
+                slot_ui::draw_keyboard_help_legend(self.canvas(), tex, out);
+                return;
+            }
             if kb.help() {
                 return;
             }

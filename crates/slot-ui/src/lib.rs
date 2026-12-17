@@ -121,9 +121,9 @@ pub use hud::{
 };
 pub use icon::{badge_face, heart_face, icon_box, icon_face, warm_fonts, Badge, Icon};
 pub use keyboard::{
-    draw_keyboard, draw_keyboard_legends, key_rect, keyboard_cap_faces, keyboard_faces,
-    keyboard_help_columns, keyboard_help_face, keyboard_text_face, Cap, KeyTex, Keyboard,
-    KeyboardFaces, KeyboardTex, Layout, Shortcut, Special, Typed, KEYBOARD_HELP_TITLE,
+    draw_keyboard, draw_keyboard_help_legend, draw_keyboard_legends, key_rect, keyboard_cap_faces,
+    keyboard_faces, keyboard_help_columns, keyboard_help_face, keyboard_text_face, Cap, KeyTex,
+    Keyboard, KeyboardFaces, KeyboardTex, Layout, Shortcut, Special, Typed, KEYBOARD_HELP_TITLE,
 };
 pub use link_art::{
     link_art, LinkArt, ADAPTER_BASE_X, ADAPTER_BASE_Y, ADAPTER_H, ADAPTER_W, ARCS, ARROW_H,

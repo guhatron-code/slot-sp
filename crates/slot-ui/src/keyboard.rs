@@ -371,6 +371,7 @@ pub struct KeyboardFaces {
     pub help: UndoFace,
     pub help_title: UndoFace,
     pub help_back: UndoFace,
+    pub back: UndoFace,
     pub legends: [UndoFace; 2],
 }
 
@@ -383,6 +384,7 @@ pub struct KeyboardTex {
     pub help: KeyTex,
     pub help_title: KeyTex,
     pub help_back: KeyTex,
+    pub back: KeyTex,
     pub legends: [KeyTex; 2],
 }
 
@@ -402,6 +404,7 @@ impl KeyboardFaces {
             help: tex(&self.help),
             help_title: tex(&self.help_title),
             help_back: tex(&self.help_back),
+            back: tex(&self.back),
             legends: [tex(&self.legends[0]), tex(&self.legends[1])],
         }
     }
@@ -697,6 +700,139 @@ impl Shortcut {
     }
 }
 
+const PAGE_PANEL: [u8; 3] = [0x1d, 0x1e, 0x25];
+const PAGE_FAINT: [u8; 3] = [0x86, 0x87, 0x92];
+const PAGE_DESIGN_W: u32 = 720;
+/// Left 20 and a 20 px line from 14 on the 720 design, as the list view's heading; the line here is 24 tall.
+const PAGE_HEAD: (u32, u32, f32) = (20, 12, 14.0);
+const PAGE_ROW_PX: f32 = 17.0;
+const PAGE_ROW_H: u32 = 34;
+const PAGE_TEXT_H: u32 = 24;
+const PAGE_PAD: u32 = 24;
+const PAGE_NAME_GAP: u32 = 20;
+const PAGE_COLUMN_GAP: u32 = 48;
+const PAGE_ROUND: f32 = 4.0;
+
+impl Shortcut {
+    fn button_name(self) -> &'static str {
+        match self {
+            Shortcut::Delete => "B",
+            Shortcut::Space => "X",
+            Shortcut::Shift => "Select",
+            Shortcut::Cursor => "L R",
+            Shortcut::Cancel => "Y",
+            Shortcut::Done => "Start",
+        }
+    }
+}
+
+fn page_layout(text: &str, px: f32) -> Option<text::Layout> {
+    let font = text::label_font()?;
+    Some(text::fit(font, text, 4096.0, 1, px, px))
+}
+
+fn page_width(layout: &text::Layout) -> u32 {
+    text::label_font().map_or(0, |font| {
+        text::line_width(font, &layout.lines[0], layout.px, layout.tracking).ceil() as u32
+    })
+}
+
+fn page_put(page: &mut [u8], w: u32, h: u32, layout: &text::Layout, at: (u32, u32), ink: [u8; 3]) {
+    let (tw, th) = (page_width(layout) + 2, PAGE_TEXT_H);
+    let cover = text::coverage_left(tw, th, layout, 0.0);
+    for ry in 0..th {
+        for rx in 0..tw {
+            let a = cover[(ry * tw + rx) as usize] as u32;
+            let (x, y) = (at.0 + rx, at.1 + ry);
+            if a == 0 || x >= w || y >= h {
+                continue;
+            }
+            let d = &mut page[((y * w + x) * 4) as usize..][..4];
+            for c in 0..3 {
+                d[c] = ((ink[c] as u32 * a + d[c] as u32 * (255 - a) + 127) / 255) as u8;
+            }
+            d[3] = d[3].max(a as u8);
+        }
+    }
+}
+
+/// The help page of the plain look: a heading, and the shortcuts as rows in one centred panel. It covers
+/// the room above the status bar and leaves the ground to be drawn under it.
+fn plain_help_page(layout: Layout, canvas: Canvas) -> UndoFace {
+    let bar = crate::slot_chrome::BAR_H;
+    let (w, h) = (canvas.w as u32, (canvas.h - bar).max(0.0) as u32);
+    let mut page = vec![0u8; (w * h * 4) as usize];
+    let columns = keyboard_help_columns(layout);
+    let measured = columns.map(|column| {
+        let rows: Vec<_> = column
+            .iter()
+            .map(|s| {
+                (
+                    page_layout(s.button_name(), PAGE_ROW_PX),
+                    page_layout(s.label(), PAGE_ROW_PX),
+                )
+            })
+            .collect();
+        let names = rows
+            .iter()
+            .flat_map(|r| &r.0)
+            .map(page_width)
+            .max()
+            .unwrap_or(0);
+        let words = rows
+            .iter()
+            .flat_map(|r| &r.1)
+            .map(page_width)
+            .max()
+            .unwrap_or(0);
+        (rows, names, words)
+    });
+    let inner = measured[0].1
+        + PAGE_NAME_GAP
+        + measured[0].2
+        + PAGE_COLUMN_GAP
+        + measured[1].1
+        + PAGE_NAME_GAP
+        + measured[1].2;
+    let count = measured.iter().map(|m| m.0.len()).max().unwrap_or(0) as u32;
+    // Even sizes keep the panel exactly centred on an even room.
+    let pw = (inner + 2 * PAGE_PAD + 1) & !1;
+    let ph = (count * PAGE_ROW_H + 2 * PAGE_PAD) & !1;
+    let (px, py) = ((w - pw) / 2, (h - ph) / 2);
+    for y in 0..ph {
+        for x in 0..pw {
+            let (fx, fy, fw, fh) = (x as f32 + 0.5, y as f32 + 0.5, pw as f32, ph as f32);
+            let qx = (fx - fw / 2.0).abs() - (fw / 2.0 - PAGE_ROUND);
+            let qy = (fy - fh / 2.0).abs() - (fh / 2.0 - PAGE_ROUND);
+            let d = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0)
+                - PAGE_ROUND;
+            let a = ((0.5 - d).clamp(0.0, 1.0) * 255.0).round() as u8;
+            let o = (((py + y) * w + px + x) * 4) as usize;
+            page[o..o + 3].copy_from_slice(&PAGE_PANEL);
+            page[o + 3] = a;
+        }
+    }
+    let mut left = px + (pw - inner) / 2;
+    for (rows, names, words) in &measured {
+        for (i, (name, word)) in rows.iter().enumerate() {
+            let top = py + PAGE_PAD + i as u32 * PAGE_ROW_H + (PAGE_ROW_H - PAGE_TEXT_H) / 2;
+            if let Some(name) = name {
+                page_put(&mut page, w, h, name, (left, top), MENU_INK);
+            }
+            if let Some(word) = word {
+                let at = (left + names + PAGE_NAME_GAP, top);
+                page_put(&mut page, w, h, word, at, DIM_INK);
+            }
+        }
+        left += names + PAGE_NAME_GAP + words + PAGE_COLUMN_GAP;
+    }
+    if let Some(head) = page_layout("Keyboard help", PAGE_HEAD.2) {
+        let at = (PAGE_HEAD.0 * w / PAGE_DESIGN_W, PAGE_HEAD.1);
+        page_put(&mut page, w, h, &head, at, PAGE_FAINT);
+    }
+    UndoFace { rgba: page, w, h }
+}
+
 pub fn keyboard_help_columns(layout: Layout) -> [Vec<Shortcut>; 2] {
     use Shortcut::*;
     match layout {
@@ -725,9 +861,13 @@ pub fn keyboard_faces(kb: &Keyboard, canvas: Canvas) -> KeyboardFaces {
         text,
         stops,
         caps: keyboard_cap_faces(kb, canvas),
-        help: keyboard_help_face(kb.layout()),
+        help: match cfg!(feature = "geist") {
+            true => plain_help_page(kb.layout(), canvas),
+            false => keyboard_help_face(kb.layout()),
+        },
         help_title: title_face(KEYBOARD_HELP_TITLE),
         help_back: hint_face(GUIDE_HELP_HINT.0, GUIDE_HELP_HINT.1),
+        back: legend(button_face(ButtonLegend::B), "Back", true),
         legends: [
             legend(button_face(ButtonLegend::Y), "Cancel", true),
             legend(button_face(ButtonLegend::Menu), "Help", false),
@@ -800,6 +940,19 @@ pub fn draw_keyboard(
     kb: &Keyboard,
     out: &mut Vec<Draw>,
 ) {
+    if kb.help() && cfg!(feature = "geist") {
+        draw_menu_ground(canvas, ground, out);
+        let (tex, w, h) = faces.help;
+        out.push(Draw::Tex {
+            x: 0.0,
+            y: canvas.inset_y(),
+            w: w as f32,
+            h: h as f32,
+            tex,
+            alpha: 1.0,
+        });
+        return;
+    }
     if kb.help() {
         out.push(Draw::Rect {
             x: 0.0,
@@ -834,6 +987,20 @@ pub fn draw_keyboard(
             place(out, pair[chosen as usize], x, y);
         }
     }
+}
+
+/// The one hint on the help page, "B Back", in the middle of the status bar.
+pub fn draw_keyboard_help_legend(canvas: Canvas, faces: &KeyboardTex, out: &mut Vec<Draw>) {
+    let (tex, w, _) = faces.back;
+    let shown = w.saturating_sub(HINT_EDGE) as f32;
+    out.push(Draw::Tex {
+        x: ((canvas.w - shown) / 2.0).round(),
+        y: canvas.h - MOUTH_H,
+        w: w as f32,
+        h: MOUTH_H,
+        tex,
+        alpha: 1.0,
+    });
 }
 
 pub fn draw_keyboard_legends(canvas: Canvas, faces: &KeyboardTex, out: &mut Vec<Draw>) {

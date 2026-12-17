@@ -198,3 +198,69 @@ fn a_long_password_keeps_the_cursor_on_screen() {
     let lit = (100..146).any(|y| luma(&px, OUT_W as usize - 62, y) > 0.9);
     assert!(lit, "nothing is drawn at the right end of the field");
 }
+
+#[cfg(feature = "geist")]
+#[test]
+fn the_number_pad_help_is_a_plain_panel_with_its_four_rows() {
+    const PANEL: [u8; 3] = [0x1d, 0x1e, 0x25];
+    let Some((_g, _s, mut c)) = compositor() else {
+        return;
+    };
+    let mut kb = Keyboard::new(Layout::Numeric, "Port", None, "");
+    kb.press(Btn::Menu);
+    assert!(kb.help());
+    let px = rendered(&mut c, &kb);
+    shot(&px, "keyboard-numeric-help");
+    let (w, room) = (OUT_W as usize, OUT_H as usize - slot_ui::BAR_H as usize);
+    let at = |x: usize, y: usize| {
+        [
+            px[(y * w + x) * 4],
+            px[(y * w + x) * 4 + 1],
+            px[(y * w + x) * 4 + 2],
+        ]
+    };
+    for (x, y) in [(2, 2), (w - 3, 2), (2, room - 3), (w - 3, room - 3)] {
+        assert_eq!(at(x, y), slot_ui::PLAIN_GROUND, "corner {x},{y}");
+    }
+    let found: Vec<(usize, usize)> = (0..room)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .filter(|&(x, y)| at(x, y) == PANEL)
+        .collect();
+    let (left, right) = (
+        found.iter().map(|p| p.0).min().unwrap(),
+        found.iter().map(|p| p.0).max().unwrap(),
+    );
+    let (top, bottom) = (
+        found.iter().map(|p| p.1).min().unwrap(),
+        found.iter().map(|p| p.1).max().unwrap(),
+    );
+    assert!(
+        left.abs_diff(w - 1 - right) <= 1,
+        "off centre {left}..{right}"
+    );
+    assert!(
+        top.abs_diff(room - 1 - bottom) <= 1,
+        "not midway {top}..{bottom}"
+    );
+    let lit = |y: usize| (left + 4..right - 4).any(|x| at(x, y)[0] > 0x80);
+    let mut bands = 0;
+    let mut inside = false;
+    for y in top + 1..bottom {
+        match (lit(y), inside) {
+            (true, false) => {
+                bands += 1;
+                inside = true;
+            }
+            (false, true) => inside = false,
+            _ => {}
+        }
+    }
+    let entries = slot_ui::keyboard_help_columns(Layout::Numeric);
+    assert_eq!(
+        bands,
+        entries[0].len(),
+        "a row of the number pad help is missing"
+    );
+    let heading = (16..176).any(|x| (8..38).any(|y| at(x, y)[0] > 0x80));
+    assert!(heading, "no heading");
+}

@@ -491,6 +491,149 @@ fn menu_on_the_keyboard_shows_a_full_screen_help() {
     }
 }
 
+/// Runs of ink along one row band, as (left, right) columns: a gap of a dozen empty columns ends a run.
+#[cfg(feature = "geist")]
+fn ink_runs(frame: &[u8], rows: (usize, usize), span: (usize, usize)) -> Vec<(usize, usize)> {
+    let lit = |x: usize| (rows.0..=rows.1).any(|y| px(frame, x, y)[0] > 0x80);
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for x in span.0..=span.1 {
+        if !lit(x) {
+            continue;
+        }
+        match runs.last_mut() {
+            Some(last) if x - last.1 <= 12 => last.1 = x,
+            _ => runs.push((x, x)),
+        }
+    }
+    runs
+}
+
+/// The lowest row of ink in the first few columns of a run: the first letter's foot.
+#[cfg(feature = "geist")]
+fn first_letter_foot(frame: &[u8], rows: (usize, usize), run: (usize, usize)) -> usize {
+    (rows.0..=rows.1)
+        .rev()
+        .find(|&y| (run.0..run.0 + 7).any(|x| px(frame, x, y)[0] > 0x80))
+        .unwrap()
+}
+
+#[cfg(feature = "geist")]
+#[test]
+fn the_keyboard_help_is_a_plain_panel_of_rows_above_the_status_bar() {
+    const PANEL: [u8; 3] = [0x1d, 0x1e, 0x25];
+    let room = OUT_H as usize - slot_ui::BAR_H as usize;
+    for panel in [(640, 480), (720, 480)] {
+        let Some((_d, mut f, mut c, _s)) = setup() else {
+            return;
+        };
+        f.app_mut().set_panel(panel);
+        open_home_keyboard(&mut f);
+        f.app_mut().apply(Action::QuickMenu);
+        assert!(f.app().keyboard().unwrap().help());
+        let frame = frame(&mut f, &mut c);
+        dump(&frame, &format!("keyboard-help-{}", panel.0));
+        let at = format!("{panel:?}");
+        // A narrower canvas fills the frame from the left, with black to its right.
+        let w = f.app().canvas().w as usize;
+        let side = 0;
+
+        for (x, y) in [
+            (side + 2, 2),
+            (side + w - 3, 2),
+            (side + 2, room - 3),
+            (side + w - 3, room - 3),
+        ] {
+            assert_eq!(
+                px(&frame, x, y),
+                slot_ui::PLAIN_GROUND,
+                "{at}: corner {x},{y}"
+            );
+        }
+        let panel_px: Vec<(usize, usize)> = (0..room)
+            .flat_map(|y| (side..side + w).map(move |x| (x, y)))
+            .filter(|&(x, y)| px(&frame, x, y) == PANEL)
+            .collect();
+        let left = panel_px.iter().map(|p| p.0).min().unwrap();
+        let right = panel_px.iter().map(|p| p.0).max().unwrap();
+        let top = panel_px.iter().map(|p| p.1).min().unwrap();
+        let bottom = panel_px.iter().map(|p| p.1).max().unwrap();
+        assert!(
+            (left - side).abs_diff(w - 1 - (right - side)) <= 1,
+            "{at}: off centre {left}..{right}"
+        );
+        assert!(
+            top.abs_diff(room - 1 - bottom) <= 1,
+            "{at}: not midway {top}..{bottom}"
+        );
+        assert!(
+            right - left > 300 && right - left < w - 80,
+            "{at}: panel {left}..{right}"
+        );
+
+        let heading = [side as f32 + 16.0, 8.0, 160.0, 30.0];
+        assert!(count_in(&frame, heading, inked) > 30, "{at}: no heading");
+        assert_eq!(
+            count_in(&frame, [side as f32, 0.0, w as f32, 8.0], inked),
+            0,
+            "{at}: ink at the very top"
+        );
+
+        let entries = slot_ui::keyboard_help_columns(Layout::General);
+        let per_column = entries[0].len();
+        let band_rows: Vec<usize> = (top + 1..bottom)
+            .filter(|&y| (left + 4..right - 4).any(|x| px(&frame, x, y)[0] > 0x80))
+            .collect();
+        let mut bands: Vec<(usize, usize)> = Vec::new();
+        for y in band_rows {
+            match bands.last_mut() {
+                Some(b) if y - b.1 <= 1 => b.1 = y,
+                _ => bands.push((y, y)),
+            }
+        }
+        assert_eq!(bands.len(), per_column, "{at}: rows {bands:?}");
+        let mut word_edges = [Vec::new(), Vec::new()];
+        for &band in &bands {
+            let runs = ink_runs(&frame, band, (left + 4, right - 4));
+            assert_eq!(runs.len(), 4, "{at}: a row has {runs:?}");
+            for (name, word, col) in [(runs[0], runs[1], 0), (runs[2], runs[3], 1)] {
+                let (n, v) = (
+                    first_letter_foot(&frame, band, name),
+                    first_letter_foot(&frame, band, word),
+                );
+                assert!(n.abs_diff(v) <= 1, "{at}: name foot {n}, word foot {v}");
+                assert!(name.1 < word.0, "{at}: the name runs into its word");
+                word_edges[col].push((name.0, word.0));
+            }
+        }
+        for edges in &word_edges {
+            let (names, words): (Vec<_>, Vec<_>) = edges.iter().copied().unzip();
+            for column in [names, words] {
+                let (lo, hi) = (column.iter().min().unwrap(), column.iter().max().unwrap());
+                assert!(
+                    hi - lo <= 3,
+                    "{at}: a column's left edge wanders {column:?}"
+                );
+            }
+        }
+
+        let hint = [(side + w / 2) as f32 - 40.0, room as f32, 80.0, 32.0];
+        assert!(
+            count_in(&frame, hint, inked) > 30,
+            "{at}: no B Back in the bar"
+        );
+        let ends = [
+            [0.0, room as f32, 60.0, 32.0],
+            [w as f32 - 60.0, room as f32, 60.0, 32.0],
+        ];
+        assert!(
+            ends.iter().all(|r| count_in(&frame, *r, inked) > 20),
+            "{at}: the bar is bare"
+        );
+        press(&mut f, Btn::B);
+        assert!(!f.app().keyboard().unwrap().help());
+    }
+}
+
 #[test]
 fn an_invalid_password_shows_one_line() {
     for panel in [(640, 480), (720, 480)] {
