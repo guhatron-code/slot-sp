@@ -74,6 +74,8 @@ pub mod network_faces;
 pub mod networks;
 pub mod overlay;
 pub mod pacer;
+#[cfg(feature = "snes")]
+pub mod packed;
 pub mod panel_turn;
 pub mod persist;
 #[cfg(feature = "home")]
@@ -93,7 +95,11 @@ pub mod state_writer;
 pub mod studio;
 pub mod studio_faces;
 pub mod studio_view;
+#[cfg(feature = "home")]
+pub mod synopsis;
 pub mod thumb;
+#[cfg(all(feature = "snes", feature = "home"))]
+pub mod trip;
 pub mod unwrap_scene;
 pub mod update;
 pub mod video_mode;

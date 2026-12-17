@@ -44,6 +44,7 @@ fn data(last: bool, recents: usize, saves: usize, album: bool, games: usize) -> 
         album: album.then(|| (game("Blue"), None)),
         games,
         played_secs: 31 * 3600,
+        packed: None,
     }
 }
 

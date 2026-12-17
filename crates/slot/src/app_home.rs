@@ -278,7 +278,21 @@ impl App {
                 .map(|disc| (game_of(disc), disc.label.clone())),
             games: shown.iter().filter(|c| !is_music(c.platform)).count(),
             played_secs: self.playtime.total_but(music()),
+            packed: self.packed_line(now),
         }
+    }
+
+    /// How long ago the card was packed on the Mac, as the play-time tile says it. `None` without a note.
+    #[cfg(feature = "snes")]
+    fn packed_line(&self, now: i64) -> Option<String> {
+        let packed = crate::packed::Packed::load(self.root.as_ref()?)?;
+        let then = self.state.zone.local(packed.time);
+        Some(packed.line(now.div_euclid(86_400) - then.div_euclid(86_400)))
+    }
+
+    #[cfg(not(feature = "snes"))]
+    fn packed_line(&self, _now: i64) -> Option<String> {
+        None
     }
 
     /// The first shelf of the carousel: one more press of the left shoulder leads Home.

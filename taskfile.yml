@@ -127,6 +127,17 @@ tasks:
         cargo nextest run --workspace --features slot/romm,slot/snes,slot/music,slot/home,slot/timer --no-fail-fast
         {{.NAMED}}
 
+  trip:
+    desc: >-
+      Pack the memory card for a trip: fetch the missing box art, labels and synopses, back up the saves to
+      the Mac and leave a note on the card, eg task trip CARD=/Volumes/BASEOS
+    requires:
+      vars: [ CARD ]
+    cmds:
+      - >-
+        cargo run --release -p slot --features romm,snes,music,home,timer --example pack --
+        {{.CARD}} {{.CLI_ARGS}}
+
   test:one:
     desc: Run tests matching FILTER, eg task test:one FILTER=gesture
     requires:

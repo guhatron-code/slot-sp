@@ -329,9 +329,20 @@ pub fn fetch_one(root: &Path, cart: Cart, index: &ArtIndex, agent: &ureq::Agent)
 pub fn fetch_snes_labels(
     root: &Path,
     kind: Kind,
-    mut said: impl FnMut(&str, bool),
+    said: impl FnMut(&str, bool),
 ) -> Result<(usize, Vec<String>), UpdateFail> {
     let agent = update::agent(std::time::Duration::from_secs(20));
+    fetch_snes_labels_with(root, kind, &|url| fetch_art(&agent, url), said)
+}
+
+/// `fetch_snes_labels` with the download supplied, so that it can be run with no network.
+#[cfg(feature = "snes")]
+pub fn fetch_snes_labels_with(
+    root: &Path,
+    kind: Kind,
+    fetch: &(dyn Fn(&str) -> Result<Vec<u8>, UpdateFail> + Sync),
+    mut said: impl FnMut(&str, bool),
+) -> Result<(usize, Vec<String>), UpdateFail> {
     let index = ArtIndex::parse("{}").ok_or(UpdateFail::Download)?;
     let carts: Vec<Cart> = rom::missing_art(root)
         .into_iter()
@@ -340,7 +351,7 @@ pub fn fetch_snes_labels(
     let (mut landed, mut missed) = (0, Vec::new());
     for cart in carts {
         let stem = cart.stem.clone();
-        match one_cart(root, cart, kind, &index, &|url| fetch_art(&agent, url)) {
+        match one_cart(root, cart, kind, &index, fetch) {
             Outcome::Landed(..) => {
                 landed += 1;
                 said(&stem, true);
@@ -845,7 +856,7 @@ pub fn fetch_label(root: &Path, cart: &Cart) -> Result<bool, UpdateFail> {
     Ok(true)
 }
 
-fn fetch_art(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, UpdateFail> {
+pub fn fetch_art(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, UpdateFail> {
     let response = match agent.get(url).call() {
         Ok(r) => r,
         Err(ureq::Error::StatusCode(_)) => return Err(UpdateFail::Download),

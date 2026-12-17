@@ -38,6 +38,8 @@ pub struct HomeData {
     pub album: Option<(Game, Option<PathBuf>)>,
     pub games: usize,
     pub played_secs: u64,
+    /// The faint line under the play time that says when the card was last packed, when it was.
+    pub packed: Option<String>,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -489,6 +491,15 @@ pub fn render(data: &HomeData, cursor: Option<Tile>, w: u32, h: u32) -> Vec<u8> 
                     Set::Left,
                     ink::BRIGHT,
                 );
+                if let Some(packed) = &data.packed {
+                    p.line(
+                        packed,
+                        (x + 14, low_y + 54, width.saturating_sub(28), 18),
+                        13.0,
+                        Set::Left,
+                        ink::FAINT,
+                    );
+                }
                 let games = match data.games {
                     0 => "No games on the card".to_string(),
                     1 => "1 game".to_string(),
