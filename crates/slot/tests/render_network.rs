@@ -52,6 +52,21 @@ fn px(frame: &[u8], x: usize, y: usize) -> [u8; 3] {
     [frame[o], frame[o + 1], frame[o + 2]]
 }
 
+/// The left, right, top and bottom of the panel a question stands on in the Geist look.
+#[cfg(feature = "geist")]
+fn question_panel(frame: &[u8]) -> (usize, usize, usize, usize) {
+    const PANEL: [u8; 3] = [0x1d, 0x1e, 0x25];
+    let room = OUT_H as usize - slot_ui::BAR_H as usize;
+    let rows: Vec<usize> = (0..room)
+        .filter(|&y| px(frame, OUT_W as usize / 2 - 150, y) == PANEL)
+        .collect();
+    let (top, bottom) = (rows[0], rows[rows.len() - 1]);
+    let cols: Vec<usize> = (0..OUT_W as usize)
+        .filter(|&x| px(frame, x, top + 2) == PANEL)
+        .collect();
+    (cols[0], cols[cols.len() - 1], top, bottom)
+}
+
 fn bright(p: [u8; 3]) -> bool {
     p.iter().all(|c| *c > 0xe0)
 }
@@ -221,6 +236,36 @@ fn a_network_page_renders() {
     assert!(count_in(&px, title, bright) > 100, "no Forget prompt");
     let below = [0.0, 280.0, canvas.w, 100.0];
     assert_eq!(count_in(&px, below, bright), 0, "a line under Forget");
+    #[cfg(feature = "geist")]
+    {
+        let (left, right, top, bottom) = question_panel(&px);
+        let room = OUT_H as usize - slot_ui::BAR_H as usize;
+        assert!(right - left >= 319, "the panel is {left}..{right}");
+        assert!(
+            left.abs_diff(OUT_W as usize - 1 - right) <= 1,
+            "the panel is off centre at {left}..{right}"
+        );
+        assert!(
+            top.abs_diff(room - 1 - bottom) <= 1,
+            "the panel is not midway above the bar at {top}..{bottom}"
+        );
+        let inside = [
+            left as f32,
+            top as f32,
+            (right - left) as f32,
+            (bottom - top) as f32,
+        ];
+        assert!(
+            count_in(&px, inside, bright) > 100,
+            "the question is not on its panel"
+        );
+        assert_eq!(
+            count_in(&px, [0.0, 0.0, canvas.w, top as f32], |p| p
+                != slot_ui::PLAIN_GROUND),
+            0,
+            "something other than the plain ground is above the panel"
+        );
+    }
     press(&mut f, Btn::A);
     assert_eq!(f.app().toast(), Some(slot_ui::Toast::Forgotten));
     let px = frame(&mut f, &mut c);

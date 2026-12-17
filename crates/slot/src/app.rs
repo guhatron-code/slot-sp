@@ -123,6 +123,11 @@ const PLAY_HOLD_MS: Millis = 500;
 const SHUTDOWN_SHOW_MS: Millis = 250;
 
 const REPAIR_GAP: u32 = 12;
+/// The panel behind a question in the Geist look. The lines' own faces carry 18px of clear room on each side.
+const QUESTION_PANEL: [u8; 3] = [0x1d, 0x1e, 0x25];
+const QUESTION_PAD_X: u32 = 6;
+const QUESTION_PAD_Y: u32 = 20;
+const QUESTION_MIN_W: u32 = 320;
 
 const CORE_PICKER_RECEDE: f32 = 0.26;
 
@@ -9380,6 +9385,57 @@ impl App {
         .draw(out);
     }
 
+    /// The lines of a question, one under the other in the middle of the screen. The Geist look sets them from one
+    /// left edge on a panel that sits in the middle of the room above the status bar.
+    fn draw_question_lines(&self, lines: &[(TexId, u32, u32)], out: &mut Vec<Draw>) {
+        let canvas = self.canvas();
+        let gaps = REPAIR_GAP * lines.len().saturating_sub(1) as u32;
+        let total = lines.iter().map(|l| l.2).sum::<u32>() + gaps;
+        if !cfg!(feature = "geist") {
+            let mut y = ((canvas.h as u32).saturating_sub(total) / 2) as f32;
+            for &(tex, w, h) in lines {
+                out.push(Draw::Tex {
+                    x: canvas.centred(w as f32).floor(),
+                    y,
+                    w: w as f32,
+                    h: h as f32,
+                    tex,
+                    alpha: 1.0,
+                });
+                y += (h + REPAIR_GAP) as f32;
+            }
+            return;
+        }
+        if lines.is_empty() {
+            return;
+        }
+        let widest = lines.iter().map(|l| l.1).max().unwrap_or(0);
+        let w = (widest + 2 * QUESTION_PAD_X).max(QUESTION_MIN_W) as f32;
+        let h = (total + 2 * QUESTION_PAD_Y) as f32;
+        let x = canvas.centred(w).floor();
+        let top = ((canvas.h - slot_ui::BAR_H - h) / 2.0).max(0.0).floor();
+        let [r, g, b] = QUESTION_PANEL.map(|c| f32::from(c) / 255.0);
+        out.push(Draw::Rect {
+            x,
+            y: top,
+            w,
+            h,
+            colour: [r, g, b, 1.0],
+        });
+        let mut y = top + QUESTION_PAD_Y as f32;
+        for &(tex, w, h) in lines {
+            out.push(Draw::Tex {
+                x: x + QUESTION_PAD_X as f32,
+                y,
+                w: w as f32,
+                h: h as f32,
+                tex,
+                alpha: 1.0,
+            });
+            y += (h + REPAIR_GAP) as f32;
+        }
+    }
+
     fn draw_prompt(&self, faces: &[(TexId, u32, u32)], out: &mut Vec<Draw>) {
         // A question stands on the plain ground with the status bar under it, in the Geist look.
         let ground = match cfg!(feature = "geist") {
@@ -9399,20 +9455,7 @@ impl App {
         let [lines @ .., no, yes] = faces else {
             return;
         };
-        let gaps = REPAIR_GAP * lines.len().saturating_sub(1) as u32;
-        let total = lines.iter().map(|l| l.2).sum::<u32>() + gaps;
-        let mut y = ((self.canvas().h as u32).saturating_sub(total) / 2) as f32;
-        for &(tex, w, h) in lines {
-            out.push(Draw::Tex {
-                x: self.canvas().centred(w as f32).floor(),
-                y,
-                w: w as f32,
-                h: h as f32,
-                tex,
-                alpha: 1.0,
-            });
-            y += (h + REPAIR_GAP) as f32;
-        }
+        self.draw_question_lines(lines, out);
         self.draw_side_legend((no.0, no.1), false, self.legend_y(), out);
         self.draw_side_legend((yes.0, yes.1), true, self.legend_y(), out);
     }
@@ -15623,28 +15666,22 @@ impl App {
     }
 
     fn draw_update_prompt(&self, out: &mut Vec<Draw>) {
+        // As any other question, it stands on the plain ground over the status bar in the Geist look.
+        let ground = match cfg!(feature = "geist") {
+            true => slot_ui::PLAIN_GROUND.map(|c| f32::from(c) / 255.0),
+            false => [0.0; 3],
+        };
         out.push(Draw::Rect {
             x: 0.0,
             y: 0.0,
             w: self.canvas().w,
             h: self.canvas().h,
-            colour: [0.0, 0.0, 0.0, 1.0],
+            colour: [ground[0], ground[1], ground[2], 1.0],
         });
-        let lines = &self.update_faces;
-        let gaps = REPAIR_GAP * lines.len().saturating_sub(1) as u32;
-        let total = lines.iter().map(|l| l.2).sum::<u32>() + gaps;
-        let mut y = ((self.canvas().h as u32).saturating_sub(total) / 2) as f32;
-        for &(tex, w, h) in lines {
-            out.push(Draw::Tex {
-                x: self.canvas().centred(w as f32).floor(),
-                y,
-                w: w as f32,
-                h: h as f32,
-                tex,
-                alpha: 1.0,
-            });
-            y += (h + REPAIR_GAP) as f32;
+        if cfg!(feature = "geist") {
+            self.draw_foot(out);
         }
+        self.draw_question_lines(&self.update_faces, out);
         let Some([cancel, install, back]) = self.update_legends else {
             return;
         };
