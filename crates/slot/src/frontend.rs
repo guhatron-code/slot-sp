@@ -43,6 +43,11 @@ pub struct Frontend {
     /// The Home page's texture, the redraw it holds and its size.
     #[cfg(feature = "home")]
     home_tex: Option<(TexId, u64, (u32, u32))>,
+    /// The textures of the list view's two long names, and the redraw they hold.
+    #[cfg(feature = "home")]
+    list_strip_tex: [Option<TexId>; 2],
+    #[cfg(feature = "home")]
+    list_strips_held: Option<u64>,
     /// The now-playing strip's texture and the redraw it holds.
     #[cfg(feature = "music")]
     strip_tex: Option<(TexId, u64)>,
@@ -634,6 +639,10 @@ impl Frontend {
             session,
             #[cfg(feature = "home")]
             home_tex: None,
+            #[cfg(feature = "home")]
+            list_strip_tex: [None; 2],
+            #[cfg(feature = "home")]
+            list_strips_held: None,
             #[cfg(feature = "music")]
             strip_tex: None,
             write_gaps: None,
@@ -1309,6 +1318,36 @@ impl Frontend {
         self.session.app_mut().set_home_face(tex);
     }
 
+    /// Uploads the list view's long names when the page they are on has been redrawn. Each of the two keeps
+    /// one texture for good, since every strip of a kind is the same size.
+    #[cfg(feature = "home")]
+    fn sync_list_strips(&mut self, compositor: &mut Compositor) {
+        let Some((version, strips)) = self.session.app().list_strips() else {
+            return;
+        };
+        if self.list_strips_held == Some(version) {
+            return;
+        }
+        let mut faces = [None; 2];
+        for (i, strip) in strips.into_iter().enumerate() {
+            let Some((rgba, h)) = strip else {
+                continue;
+            };
+            let w = crate::list_view::STRIP_W;
+            let tex = match self.list_strip_tex[i] {
+                Some(tex) => {
+                    compositor.update_texture(tex, w, h, rgba);
+                    tex
+                }
+                None => compositor.create_texture(w, h, rgba),
+            };
+            self.list_strip_tex[i] = Some(tex);
+            faces[i] = Some(tex);
+        }
+        self.list_strips_held = Some(version);
+        self.session.app_mut().set_list_strip_faces(faces);
+    }
+
     /// Uploads the now-playing strip when what it says has changed.
     #[cfg(feature = "music")]
     fn sync_music_strip(&mut self, compositor: &mut Compositor) {
@@ -1332,6 +1371,8 @@ impl Frontend {
         self.sync_music_strip(compositor);
         #[cfg(feature = "home")]
         self.sync_home(compositor);
+        #[cfg(feature = "home")]
+        self.sync_list_strips(compositor);
         compositor.set_blue_light(self.session.app().blue_light());
         compositor.set_dim(self.session.app().dim());
         compositor.set_saturation(self.session.app().saturation());

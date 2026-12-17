@@ -1,6 +1,6 @@
 #![cfg(feature = "home")]
 
-use slot::list_view::{render, visible_rows, window, Detail, ListData, FOOT};
+use slot::list_view::{render, strips, visible_rows, window, Detail, ListData, FOOT, STRIP_W};
 
 const GROUND: [u8; 3] = [0x0D, 0x0F, 0x16];
 const PANEL: [u8; 3] = [0x1D, 0x1E, 0x25];
@@ -263,6 +263,92 @@ fn a_very_long_row_name_stays_in_the_panel() {
             }
         }
     }
+}
+
+/// The rows of the page that hold ink brighter than the row's own fill, in a band of the list.
+fn type_rows(px: &[u8], w: u32, (x0, y0, x1, y1): (u32, u32, u32, u32)) -> Vec<u32> {
+    (y0..y1)
+        .filter(|&y| (x0..x1).any(|x| at(px, w, x, y).iter().all(|c| *c > 0x90)))
+        .collect()
+}
+
+#[test]
+fn a_long_name_is_set_as_tall_as_a_short_one() {
+    let short = render(&data(3), 720, 480);
+    let mut d = data(3);
+    d.rows[3] = "The Legend of an Extremely Long Name That Goes On ".repeat(3);
+    d.rows[6] = "Another Name Far Too Long For The Width Of The List It Sits In".into();
+    let long = render(&d, 720, 480);
+    for row in [3u32, 6] {
+        let band = (22, 42 + row * 34, 298, 42 + (row + 1) * 34);
+        let (a, b) = (type_rows(&short, 720, band), type_rows(&long, 720, band));
+        assert!(!a.is_empty() && !b.is_empty(), "row {row} has no type");
+        assert!(
+            (b.len() as i32 - a.len() as i32).abs() <= 3,
+            "row {row}: the long name is {} rows of type tall, a short one {}",
+            b.len(),
+            a.len()
+        );
+    }
+}
+
+#[test]
+fn only_a_name_too_long_for_its_place_gets_a_strip() {
+    let [row, title] = strips(&data(3), 720, 480);
+    assert!(row.is_none() && title.is_none(), "short names got strips");
+    let mut d = data(3);
+    d.rows[3] = "The Legend of an Extremely Long Name That Goes On And On".into();
+    d.rows[5] = "A Long Name That Is Not The One In Hand And So Stays Put".into();
+    d.detail.as_mut().unwrap().title = d.rows[3].clone();
+    let [row, title] = strips(&d, 720, 480);
+    let (row, title) = (
+        row.expect("no strip for the row"),
+        title.expect("no title strip"),
+    );
+    assert_eq!(
+        (row.x, row.y, row.view_w, row.h),
+        (22, 42 + 3 * 34, 276, 34)
+    );
+    assert_eq!(
+        (title.x, title.y, title.view_w, title.h),
+        (340, 236, 360, 26)
+    );
+    for s in [&row, &title] {
+        assert_eq!(s.rgba.len(), (STRIP_W * s.h * 4) as usize);
+        assert!(s.text_w > s.view_w && s.text_w <= STRIP_W);
+        assert!(
+            s.rgba.chunks_exact(4).all(|p| p[3] == 0xFF),
+            "a strip is not opaque"
+        );
+    }
+    // Each stands on the ground of its place, so it hides the cut-short name under it.
+    assert_eq!(&row.rgba[..3], &HAND);
+    assert_eq!(&title.rgba[..3], &GROUND);
+    let past = (row.text_w as usize + 2).min(STRIP_W as usize - 1);
+    let bare = (0..row.h as usize).all(|y| {
+        let i = (y * STRIP_W as usize + past) * 4;
+        row.rgba[i..i + 3] == HAND
+    });
+    assert!(bare, "the row's strip has ink past the end of its name");
+}
+
+#[test]
+fn a_strip_rests_runs_to_its_end_rests_and_starts_over() {
+    let mut d = data(0);
+    d.rows[0] = "The Legend of an Extremely Long Name That Goes On And On".into();
+    let [row, _] = strips(&d, 720, 480);
+    let row = row.unwrap();
+    let over = (row.text_w - row.view_w) as f32;
+    assert_eq!(row.offset(0), 0.0);
+    assert_eq!(row.offset(1199), 0.0);
+    let (a, b) = (row.offset(1700), row.offset(2200));
+    assert!(a > 0.0 && b > a && b < over, "{a} then {b} of {over}");
+    assert_eq!(a, a.floor(), "the name sits between pixels");
+    let run = (over / 40.0 * 1000.0).ceil() as u64;
+    assert_eq!(row.offset(1200 + run), over);
+    assert_eq!(row.offset(1200 + run + 1100), over);
+    assert_eq!(row.offset(2400 + run), 0.0);
+    assert_eq!(row.offset(2400 + run + 1700), a);
 }
 
 /// Set SCRATCH_PNG_DIR to write list-view.png.

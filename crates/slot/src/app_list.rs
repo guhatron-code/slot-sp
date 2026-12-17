@@ -16,7 +16,13 @@ pub(super) struct ListPage {
     size: (u32, u32),
     version: u64,
     key: (usize, usize, usize),
+    /// The names too long for their places, and when the page they are on was drawn.
+    strips: [Option<list_view::Strip>; 2],
+    since: slot_ui::Millis,
 }
+
+/// A long name's picture and its height, when the name is too long for its place.
+pub type StripPicture<'a> = Option<(&'a [u8], u32)>;
 
 fn is_music(platform: Platform) -> bool {
     #[cfg(feature = "music")]
@@ -72,6 +78,20 @@ impl App {
             .as_ref()
             .filter(|_| self.list_shown())
             .map(|p| (p.version, p.page.as_slice(), p.size.0, p.size.1))
+    }
+
+    /// The pictures of the names too long for their places, and the count that changes with them, for the
+    /// frontend to upload: each is `list_view::STRIP_W` wide and as tall as it says.
+    pub fn list_strips(&self) -> Option<(u64, [StripPicture<'_>; 2])> {
+        let page = self.list_page.as_ref().filter(|_| self.list_shown())?;
+        fn of(s: &Option<list_view::Strip>) -> StripPicture<'_> {
+            s.as_ref().map(|s| (s.rgba.as_slice(), s.h))
+        }
+        Some((page.version, [of(&page.strips[0]), of(&page.strips[1])]))
+    }
+
+    pub fn set_list_strip_faces(&mut self, faces: [Option<slot_gfx::TexId>; 2]) {
+        self.list_strip_faces = faces;
     }
 
     fn list_detail(&mut self, cart: &Cart) -> Detail {
@@ -195,6 +215,7 @@ impl App {
         }
         let data = self.list_data(size.1);
         let mut page = list_view::render(&data, size.0, size.1);
+        let strips = list_view::strips(&data, size.0, size.1);
         let hints: &[(&str, &str)] = match data.rows.is_empty() {
             true => &[("L R", "Console")],
             false => &[("A", "Play"), ("L R", "Console")],
@@ -206,6 +227,8 @@ impl App {
             size,
             version: self.home_version,
             key,
+            strips,
+            since: self.now(),
         });
     }
 
@@ -273,6 +296,25 @@ impl App {
                 h: canvas.h,
                 colour: [0.05, 0.06, 0.09, 1.0],
             }),
+        }
+        if let (Some(_), Some(page)) = (self.home_face, &self.list_page) {
+            let elapsed = self.now().saturating_sub(page.since);
+            for (strip, face) in page.strips.iter().zip(self.list_strip_faces) {
+                let (Some(strip), Some(tex)) = (strip, face) else {
+                    continue;
+                };
+                let from = strip.offset(elapsed);
+                let wide = list_view::STRIP_W as f32;
+                out.push(Draw::Part {
+                    x: strip.x as f32,
+                    y: strip.y as f32,
+                    w: strip.view_w as f32,
+                    h: strip.h as f32,
+                    tex,
+                    alpha: 1.0,
+                    uv: [from / wide, 0.0, strip.view_w as f32 / wide, 1.0],
+                });
+            }
         }
         self.draw_status_footer(out);
         if self.wifi_up() {

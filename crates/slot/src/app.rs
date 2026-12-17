@@ -844,6 +844,8 @@ pub struct App {
     list_on: bool,
     #[cfg(feature = "home")]
     list_page: Option<list_wiring::ListPage>,
+    #[cfg(feature = "home")]
+    list_strip_faces: [Option<TexId>; 2],
     /// Each console's synopses, read the first time its list is shown.
     #[cfg(feature = "home")]
     blurbs: HashMap<Platform, HashMap<String, crate::blurb::Blurb>>,
@@ -1426,6 +1428,8 @@ impl App {
             list_on: false,
             #[cfg(feature = "home")]
             list_page: None,
+            #[cfg(feature = "home")]
+            list_strip_faces: [None; 2],
             #[cfg(feature = "home")]
             blurbs: HashMap::new(),
             #[cfg(feature = "music")]

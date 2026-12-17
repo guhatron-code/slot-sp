@@ -31,6 +31,8 @@ fn data(last: bool, recents: usize, saves: usize, album: bool, games: usize) -> 
             .map(|i| (game(&format!("R{i}")), face()))
             .collect(),
         recents_all: Vec::new(),
+        last_art: None,
+        recents_art: Vec::new(),
         saves: (0..saves)
             .map(|i| Save {
                 game: game(&format!("S{i}")),
@@ -49,6 +51,68 @@ fn data(last: bool, recents: usize, saves: usize, album: bool, games: usize) -> 
 fn boot(root: &std::path::Path) -> App {
     std::env::remove_var("SLOT_NO_HOME");
     App::boot(root)
+}
+
+fn picture(dir: &std::path::Path, name: &str, w: u32, h: u32, rgb: [u8; 3]) -> std::path::PathBuf {
+    let path = dir.join(name);
+    let file = std::fs::File::create(&path).unwrap();
+    let mut e = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+    e.set_color(png::ColorType::Rgb);
+    e.set_depth(png::BitDepth::Eight);
+    let body: Vec<u8> = (0..w * h).flat_map(|_| rgb).collect();
+    e.write_header().unwrap().write_image_data(&body).unwrap();
+    path
+}
+
+#[test]
+fn box_art_and_the_album_cover_fill_their_tiles() {
+    let d = tempfile::tempdir().unwrap();
+    // A tall box, a wide label and a square cover: none has its tile's shape.
+    let tall = picture(d.path(), "box.png", 60, 90, [0x30, 0x90, 0x40]);
+    let wide = picture(d.path(), "label.png", 120, 40, [0x90, 0x30, 0x40]);
+    let cover = picture(d.path(), "cover.png", 80, 80, [0x30, 0x40, 0x90]);
+    let px_at = |px: &[u8], x: u32, y: u32| {
+        let i = ((y * 720 + x) * 4) as usize;
+        [px[i], px[i + 1], px[i + 2]]
+    };
+    let mut with = data(true, 2, 0, true, 4);
+    with.last_art = Some(tall.clone());
+    with.recents_art = vec![Some(tall), Some(wide)];
+    with.album = Some((game("Blue"), Some(cover)));
+    let px = render(&with, None, 720, 480);
+    // The four corners of each tile's top band, inside its rounded corners and above the darkening.
+    type Tiled = ((u32, u32, u32, u32), [u8; 3]);
+    let tiles: [Tiled; 4] = [
+        ((16, 16, 427, 274), [0x30, 0x90, 0x40]),
+        ((453, 16, 251, 132), [0x30, 0x90, 0x40]),
+        ((453, 158, 251, 132), [0x90, 0x30, 0x40]),
+        ((16, 300, 222, 140), [0x30, 0x40, 0x90]),
+    ];
+    for ((x, y, w, h), want) in tiles {
+        for (sx, sy) in [
+            (x + 8, y + 8),
+            (x + w - 9, y + 8),
+            (x + 8, y + h / 4),
+            (x + w - 9, y + h / 4),
+        ] {
+            assert_eq!(
+                px_at(&px, sx, sy),
+                want,
+                "the picture does not reach ({sx},{sy})"
+            );
+        }
+    }
+    // With no picture a recent game still shows its cart, set inside the tile.
+    let bare = render(&data(true, 2, 0, true, 4), None, 720, 480);
+    assert_ne!(px_at(&bare, 453 + 8, 16 + 8), [0x30, 0x90, 0x40]);
+    let (corner, middle) = (
+        px_at(&bare, 453 + 8, 16 + 8),
+        px_at(&bare, 453 + 125, 16 + 40),
+    );
+    assert_ne!(
+        middle, corner,
+        "no cart in the middle of a tile with no picture"
+    );
 }
 
 #[test]

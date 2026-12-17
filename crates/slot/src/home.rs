@@ -28,6 +28,11 @@ pub struct HomeData {
     pub recents: Vec<(Game, slot_ui::CartFace)>,
     /// The cart face of the game to continue, for when it has no save picture.
     pub recents_all: Vec<(Game, slot_ui::CartFace)>,
+    /// A picture to fill the Continue tile with when the game has no save picture: its box art, else its
+    /// label.
+    pub last_art: Option<PathBuf>,
+    /// The same for each of `recents`, in step with it. A game with neither shows its cart.
+    pub recents_art: Vec<Option<PathBuf>>,
     pub saves: Vec<Save>,
     /// The disc played last and its cover.
     pub album: Option<(Game, Option<PathBuf>)>,
@@ -326,7 +331,7 @@ pub fn render(data: &HomeData, cursor: Option<Tile>, w: u32, h: u32) -> Vec<u8> 
     p.tile(big, lit(Tile::Continue), ink::PANEL, ink::EDGE);
     match &data.last {
         Some((game, thumb, secs)) => {
-            if !p.face(thumb.as_ref(), big) {
+            if !p.face(thumb.as_ref(), big) && !p.face(data.last_art.as_ref(), big) {
                 if let Some((_, face)) = data.recents_all.first() {
                     p.cart(
                         face,
@@ -382,7 +387,10 @@ pub fn render(data: &HomeData, cursor: Option<Tile>, w: u32, h: u32) -> Vec<u8> 
             }
             Tile::Recent(n) => {
                 let (game, face) = &data.recents[n];
-                p.cart(face, (r.0 + 20, r.1 + 10, r.2 - 40, r.3.saturating_sub(70)));
+                let art = data.recents_art.get(n).and_then(Option::as_ref);
+                if !p.face(art, r) {
+                    p.cart(face, (r.0 + 20, r.1 + 10, r.2 - 40, r.3.saturating_sub(70)));
+                }
                 p.caption(r, &game.title, 17.0, game.platform.name(), plain);
             }
             _ => {}
@@ -404,20 +412,8 @@ pub fn render(data: &HomeData, cursor: Option<Tile>, w: u32, h: u32) -> Vec<u8> 
         match tile {
             Some(Tile::Album) => {
                 p.tile(r, lit(Tile::Album), ink::PANEL, ink::EDGE);
-                let side = low_h.saturating_sub(74).min(width.saturating_sub(28));
-                let cover: Rect = (x + 14, low_y + 14, side, side);
-                let art = data
-                    .album
-                    .as_ref()
-                    .and_then(|(_, c)| c.as_ref())
-                    .and_then(|path| slot_ui::cover(path, side, side));
-                match art {
-                    Some(px) => p.round_with(cover, 2.0, |cx, cy| {
-                        let at = ((cy * side + cx) * 4) as usize;
-                        [px[at], px[at + 1], px[at + 2], 255]
-                    }),
-                    None => p.round_with(cover, 2.0, |_, _| ink::GROUND),
-                }
+                // The cover fills the tile, as a game's picture does.
+                p.face(data.album.as_ref().and_then(|(_, c)| c.as_ref()), r);
                 let name = data.album.as_ref().map_or("", |(d, _)| d.title.as_str());
                 p.caption(r, name, 17.0, "Last album", plain);
             }

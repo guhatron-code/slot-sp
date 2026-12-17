@@ -58,6 +58,94 @@ const ROW_H: u32 = 34;
 const AIR: u32 = 8;
 const PITCH: u32 = 19;
 const SYNOPSIS_LINES: usize = 5;
+const ROW_PX: f32 = 17.0;
+const TITLE_PX: f32 = 22.0;
+const TITLE_Y: u32 = 236;
+const TITLE_H: u32 = 26;
+/// How wide a strip's picture is. A name longer than this ends in an ellipsis even as it runs past.
+pub const STRIP_W: u32 = 1024;
+/// How long a name too long for its place rests at each end, and how fast it runs between them.
+const STRIP_REST_MS: u64 = 1200;
+const STRIP_PX_PER_S: f32 = 40.0;
+
+/// A name too long for its place, as one line on its own ground, to be drawn over the page and run past.
+/// The picture is `STRIP_W` wide whatever the name's length, so one texture serves every name.
+pub struct Strip {
+    pub rgba: Vec<u8>,
+    pub h: u32,
+    /// How much of the picture's width the name takes.
+    pub text_w: u32,
+    /// Where on the page the name's place is, and how wide that place is.
+    pub x: u32,
+    pub y: u32,
+    pub view_w: u32,
+}
+
+impl Strip {
+    /// How far along the name the left edge of its place is, `elapsed` ms after the name came into hand: it
+    /// rests at the start, runs to the end, rests there, and starts over.
+    pub fn offset(&self, elapsed: u64) -> f32 {
+        let over = self.text_w.saturating_sub(self.view_w) as f32;
+        if over <= 0.0 {
+            return 0.0;
+        }
+        let run = (over / STRIP_PX_PER_S * 1000.0).ceil() as u64;
+        let t = elapsed % (2 * STRIP_REST_MS + run);
+        let ran = t.saturating_sub(STRIP_REST_MS) as f32 * STRIP_PX_PER_S / 1000.0;
+        ran.min(over).floor()
+    }
+}
+
+fn strip(text: &str, (x, y, w, h): Rect, px: f32, c: [u8; 3], ground: [u8; 3]) -> Option<Strip> {
+    let font = slot_ui::text::label_font()?;
+    let (lines, px, tracking) = wrapped(text, STRIP_W as f32, px, 1);
+    let line = lines.first()?;
+    let text_w = (slot_ui::text::line_width(font, line, px, tracking).ceil() as u32).min(STRIP_W);
+    if text_w <= w {
+        return None;
+    }
+    let mut rgba = [ground[0], ground[1], ground[2], 0xFF].repeat((STRIP_W * h) as usize);
+    let layout = slot_ui::text::Layout {
+        lines,
+        px,
+        tracking,
+    };
+    slot_ui::text::draw_left(&mut rgba, STRIP_W, h, &layout, 0.0, c);
+    Some(Strip {
+        rgba,
+        h,
+        text_w,
+        x,
+        y,
+        view_w: w,
+    })
+}
+
+/// The strips for the names on this page that are too long for their places: the row in hand, then the
+/// title beside the list. Either is `None` when its name fits.
+pub fn strips(data: &ListData, w: u32, h: u32) -> [Option<Strip>; 2] {
+    let sx = |x: u32| x * w / DESIGN_W;
+    let limit = h.saturating_sub(FOOT);
+    let row_y = ROWS_TOP + data.selected as u32 * ROW_H;
+    let row = data
+        .rows
+        .get(data.selected)
+        .filter(|_| row_y + ROW_H <= limit)
+        .and_then(|name| {
+            let place = (sx(22), row_y, sx(276), ROW_H);
+            strip(name, place, ROW_PX, ink::BRIGHT, ink::HAND)
+        });
+    let (rx, rw) = (sx(340), sx(700) - sx(340));
+    let title = data
+        .detail
+        .as_ref()
+        .filter(|_| TITLE_Y + TITLE_H <= limit)
+        .and_then(|d| {
+            let place = (rx, TITLE_Y, rw, TITLE_H);
+            strip(&d.title, place, TITLE_PX, ink::BRIGHT, ink::GROUND)
+        });
+    [row, title]
+}
 
 /// How many rows fit on a page `h` pixels high.
 pub fn visible_rows(h: u32) -> usize {
@@ -174,6 +262,21 @@ impl Page {
         }
         let layout = slot_ui::text::fit(font, text, r.2 as f32, 1, px, (px * 0.6).max(8.0));
         self.draw(&layout, r, set, c);
+    }
+
+    /// One line of type at one size, cut short with an ellipsis when it does not fit. A name too long for its
+    /// place is run past as a [`Strip`] over this when it is the one in hand.
+    fn line_cut(&mut self, text: &str, r: Rect, px: f32, c: [u8; 3]) {
+        if text.is_empty() || r.2 == 0 {
+            return;
+        }
+        let (lines, px, tracking) = wrapped(text, r.2 as f32, px, 1);
+        let layout = slot_ui::text::Layout {
+            lines,
+            px,
+            tracking,
+        };
+        self.draw(&layout, r, Set::Left, c);
     }
 
     /// Wrapped type on a fixed pitch, ending in an ellipsis when it does not all fit.
@@ -314,7 +417,7 @@ pub fn render(data: &ListData, w: u32, h: u32) -> Vec<u8> {
             p.round((x0, y, x1 - x0, ROW_H), ROUND, ink::HAND);
         }
         let c = if hand { ink::BRIGHT } else { ink::DIM };
-        p.line(name, (p.sx(22), y, p.sx(276), ROW_H), 17.0, Set::Left, c);
+        p.line_cut(name, (p.sx(22), y, p.sx(276), ROW_H), ROW_PX, c);
     }
 
     let (rx, rw) = (p.sx(340), p.sx(700) - p.sx(340));
@@ -341,7 +444,7 @@ pub fn render(data: &ListData, w: u32, h: u32) -> Vec<u8> {
         }
     }
 
-    p.line(&d.title, (rx, 236, rw, 26), 22.0, Set::Left, ink::BRIGHT);
+    p.line_cut(&d.title, (rx, TITLE_Y, rw, TITLE_H), TITLE_PX, ink::BRIGHT);
     p.line(&d.meta, (rx, 264, rw, 20), 13.5, Set::Left, ink::FAINT);
 
     // The synopsis, or an album's tracks.

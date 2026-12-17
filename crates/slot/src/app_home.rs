@@ -195,15 +195,25 @@ impl App {
             .take(home::SAVES_SHOWN)
             .collect();
         let face = |cart: &&Cart| (game_of(cart), slot_ui::cart_face(cart));
+        // A tile is filled with the game's box art when the card has it, and failing that its label.
+        let art = |cart: &Cart| {
+            self.root
+                .as_deref()
+                .and_then(|root| crate::blurb::box_art(root, cart.platform, &cart.stem))
+                .or_else(|| cart.label.clone())
+        };
+        let beside: Vec<&Cart> = games
+            .iter()
+            .skip(1)
+            .filter(|cart| !saves.iter().any(|s| same(&s.game, cart)))
+            .take(home::RECENTS_SHOWN)
+            .copied()
+            .collect();
         HomeData {
             last,
-            recents: games
-                .iter()
-                .skip(1)
-                .filter(|cart| !saves.iter().any(|s| same(&s.game, cart)))
-                .take(home::RECENTS_SHOWN)
-                .map(face)
-                .collect(),
+            last_art: games.first().and_then(|cart| art(cart)),
+            recents_art: beside.iter().map(|cart| art(cart)).collect(),
+            recents: beside.iter().map(face).collect(),
             recents_all: games.iter().take(1).map(face).collect(),
             saves,
             album: recents
