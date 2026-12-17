@@ -1,6 +1,7 @@
 use slot_ui::{
-    ease, Canvas, Draw, Millis, TexId, ADAPTER_BASE_X, ADAPTER_BASE_Y, ARCS, ARROW_LEFT_X,
-    ARROW_RIGHT_X, ARROW_Y, CLICKS_X, CLICKS_Y, OUT_W, PLUG_H, PLUG_TIP_X, PORT_Y,
+    ease, text, Canvas, Draw, Millis, TexId, UndoFace, ADAPTER_BASE_X, ADAPTER_BASE_Y, ARCS,
+    ARROW_LEFT_X, ARROW_RIGHT_X, ARROW_Y, BAR_H, CLICKS_X, CLICKS_Y, OUT_W, PLUG_H, PLUG_TIP_X,
+    PORT_Y,
 };
 
 use crate::app::{GameMenu, LinkRow};
@@ -248,4 +249,202 @@ pub fn draw_link_art(
         tex(out, s.arrow_right, ARROW_RIGHT_X + dx, ARROW_Y, ARROW_ALPHA);
     }
     crate::app::shift_down(&mut out[start..], canvas.h - slot_gfx::OUT_H as f32);
+}
+
+/// The Geist look: the setup screen is one plain panel on the plain ground, above the status bar.
+pub const PLAIN_PANEL_W: u32 = 360;
+pub const PLAIN_PANEL_H: u32 = 180;
+const PLAIN_PAD: u32 = 20;
+const PLAIN_TEXT_W: u32 = PLAIN_PANEL_W - 2 * PLAIN_PAD;
+const PLAIN_RADIUS: f32 = 4.0;
+const PLAIN_PANEL: [u8; 3] = [0x1d, 0x1e, 0x25];
+pub const PLAIN_INK: [u8; 3] = [0xf6, 0xf4, 0xef];
+pub const PLAIN_DIM: [u8; 3] = [0xb2, 0xb2, 0xbc];
+pub const PLAIN_FAINT: [u8; 3] = [0x86, 0x87, 0x92];
+const STATE_PX: f32 = 20.0;
+const SMALL_PX: f32 = 14.0;
+const STATE_H: u32 = 28;
+const SMALL_H: u32 = 20;
+const LABEL_MID: f32 = 30.0;
+const STATE_MID: f32 = 62.0;
+const HARDWARE_MID: f32 = 94.0;
+const HINT_MID: f32 = 116.0;
+const ARROW_W: u32 = 8;
+const ARROW_H: u32 = 12;
+const ARROW_GAP: f32 = 8.0;
+
+/// Faces the plain panel draws itself, in the order of `LinkPlain::from_faces`.
+pub fn plain_faces() -> Vec<UndoFace> {
+    vec![
+        plain_panel_face(),
+        plain_line("Link play", SMALL_PX, PLAIN_FAINT),
+        plain_line("Link cable", SMALL_PX, PLAIN_DIM),
+        plain_line("Wireless adapter", SMALL_PX, PLAIN_DIM),
+        plain_arrow(false),
+        plain_arrow(true),
+    ]
+}
+
+/// One left-aligned line at the panel's padding, `px` high type in `ink`, shrunk to fit the panel.
+pub fn plain_line(label: &str, px: f32, ink: [u8; 3]) -> UndoFace {
+    let Some(font) = text::label_font() else {
+        return UndoFace {
+            rgba: Vec::new(),
+            w: 0,
+            h: 0,
+        };
+    };
+    let fitted = text::fit(font, label, PLAIN_TEXT_W as f32, 1, px, SMALL_PX.min(px));
+    let width = text::line_width(font, label, fitted.px, fitted.tracking);
+    let w = (width.ceil() as u32).clamp(1, PLAIN_TEXT_W);
+    let h = if px > SMALL_PX { STATE_H } else { SMALL_H };
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    text::draw_left(&mut rgba, w, h, &fitted, 0.0, ink);
+    UndoFace { rgba, w, h }
+}
+
+pub fn plain_state_line(label: &str) -> UndoFace {
+    plain_line(label, STATE_PX, PLAIN_INK)
+}
+
+pub fn plain_hint_line(label: &str) -> UndoFace {
+    plain_line(label, SMALL_PX, PLAIN_FAINT)
+}
+
+fn plain_panel_face() -> UndoFace {
+    let (w, h) = (PLAIN_PANEL_W, PLAIN_PANEL_H);
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    let r = PLAIN_RADIUS;
+    for y in 0..h {
+        for x in 0..w {
+            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let qx = (fx - w as f32 / 2.0).abs() - (w as f32 / 2.0 - r);
+            let qy = (fy - h as f32 / 2.0).abs() - (h as f32 / 2.0 - r);
+            let d = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r;
+            let a = ((0.5 - d).clamp(0.0, 1.0) * 255.0).round() as u8;
+            let o = ((y * w + x) * 4) as usize;
+            rgba[o..o + 3].copy_from_slice(&PLAIN_PANEL);
+            rgba[o + 3] = a;
+        }
+    }
+    UndoFace { rgba, w, h }
+}
+
+/// A small ink triangle, anti-aliased by supersampling.
+fn plain_arrow(right: bool) -> UndoFace {
+    let (w, h) = (ARROW_W, ARROW_H);
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    const N: u32 = 4;
+    for y in 0..h {
+        for x in 0..w {
+            let mut hit = 0;
+            for sy in 0..N {
+                for sx in 0..N {
+                    let u = (x as f32 + (sx as f32 + 0.5) / N as f32) / w as f32;
+                    let u = if right { u } else { 1.0 - u };
+                    let v = ((y as f32 + (sy as f32 + 0.5) / N as f32) / h as f32 - 0.5).abs();
+                    // The point is at u = 1; the base is the full height at u = 0.
+                    if v <= 0.5 * (1.0 - u) {
+                        hit += 1;
+                    }
+                }
+            }
+            let a = (hit * 255 / (N * N)) as u8;
+            let o = ((y * w + x) * 4) as usize;
+            rgba[o..o + 3].copy_from_slice(&PLAIN_INK);
+            rgba[o + 3] = a;
+        }
+    }
+    UndoFace { rgba, w, h }
+}
+
+pub type PlainFace = (TexId, u32, u32);
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct LinkPlain {
+    pub panel: PlainFace,
+    pub label: PlainFace,
+    pub cable: PlainFace,
+    pub wireless: PlainFace,
+    pub arrow_left: PlainFace,
+    pub arrow_right: PlainFace,
+}
+
+impl LinkPlain {
+    pub fn from_faces(faces: &[PlainFace]) -> Option<LinkPlain> {
+        let [panel, label, cable, wireless, arrow_left, arrow_right] = *faces else {
+            return None;
+        };
+        Some(LinkPlain {
+            panel,
+            label,
+            cable,
+            wireless,
+            arrow_left,
+            arrow_right,
+        })
+    }
+}
+
+/// How much of the panel shows: the whole of it, until an ended link lets it go.
+pub fn panel_alpha(menu: GameMenu, now: Millis) -> f32 {
+    match menu {
+        GameMenu::Unplug { since, .. } => 1.0 - eased(now, since, UNPLUG_MS),
+        _ => 1.0,
+    }
+}
+
+/// The panel's top-left: centred across, and centred in the room above the status bar.
+pub fn plain_origin(canvas: Canvas) -> (f32, f32) {
+    let x = canvas.centred(PLAIN_PANEL_W as f32).round();
+    let y = ((canvas.h - BAR_H - PLAIN_PANEL_H as f32) / 2.0).floor();
+    (x, y)
+}
+
+/// The panel with its label, state line, hardware and hint; arrows while the role is picked.
+pub fn draw_plain_panel(
+    canvas: Canvas,
+    menu: GameMenu,
+    kind: LinkKind,
+    now: Millis,
+    plain: Option<&LinkPlain>,
+    (line, hint): (Option<PlainFace>, Option<PlainFace>),
+    out: &mut Vec<Draw>,
+) {
+    let alpha = panel_alpha(menu, now);
+    let (px, py) = plain_origin(canvas);
+    let left = px + PLAIN_PAD as f32;
+    let mut put = |(tex, w, h): PlainFace, x: f32, mid: f32| {
+        out.push(Draw::Tex {
+            x,
+            y: (py + mid - h as f32 / 2.0).round(),
+            w: w as f32,
+            h: h as f32,
+            tex,
+            alpha,
+        });
+    };
+    if let Some(art) = plain {
+        put(art.panel, px, PLAIN_PANEL_H as f32 / 2.0);
+        put(art.label, left, LABEL_MID);
+    }
+    if let Some(line) = line {
+        put(line, left, STATE_MID);
+    }
+    if let Some(art) = plain {
+        let hardware = match kind {
+            LinkKind::Cable => art.cable,
+            LinkKind::Wireless => art.wireless,
+        };
+        put(hardware, left, HARDWARE_MID);
+    }
+    if let Some(hint) = hint {
+        put(hint, left, HINT_MID);
+    }
+    if let (Some(art), GameMenu::Pick(_)) = (plain, menu) {
+        let right = px + (PLAIN_PANEL_W - PLAIN_PAD) as f32;
+        put(art.arrow_right, right - ARROW_W as f32, STATE_MID);
+        let x = right - 2.0 * ARROW_W as f32 - ARROW_GAP;
+        put(art.arrow_left, x, STATE_MID);
+    }
 }

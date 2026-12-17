@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex};
 use slot::app::{GameMenu, LinkLegend, LinkRow};
 use slot::link_kind::LinkKind;
 use slot::link_net::Cancel;
+#[cfg(feature = "geist")]
+use slot::link_net::TcpLink;
 use slot::link_radio::{RadioFail, RadioJob, RadioJobs, RadioRole};
 use slot::link_screen::{draw_link_art, LinkSprites, Sprite};
 use slot::link_start::{LinkFail, LinkStarter, LinkStep};
@@ -246,6 +248,13 @@ fn a_failed_plug_leaves_where_it_waited() {
     );
 }
 
+/// The personal build opens on its Home page, where the scripted buttons would go; these screens
+/// are reached from the shelf.
+fn boot(root: &std::path::Path) -> slot::app::App {
+    std::env::set_var("SLOT_NO_HOME", "1");
+    common::boot(root)
+}
+
 const GROUND: [u8; 3] = [0x05, 0x05, 0x08];
 
 #[test]
@@ -331,7 +340,7 @@ fn legend_faces() -> Vec<(TexId, Face)> {
 fn legend_pixels(title: &str, code: &str, name: &str) -> Vec<u8> {
     let d = common::tmp_root_with_carts(&["Zzz"]);
     common::write_retail_header(&d, "Cart", title, code);
-    let mut app = common::boot(d.path());
+    let mut app = boot(d.path());
     app.apply(Action::Insert);
     app.set_core(Core::Gpsp);
     app.on_core_ready();
@@ -356,7 +365,7 @@ fn legend_pixels(title: &str, code: &str, name: &str) -> Vec<u8> {
 fn connected_legend_pixels(name: &str) -> Vec<u8> {
     let d = common::tmp_root_with_carts(&["Zzz"]);
     common::write_retail_header(&d, "Cart", "POKEMON RUBY", "AXVE");
-    let mut app = common::boot(d.path());
+    let mut app = boot(d.path());
     app.apply(Action::Insert);
     app.set_core(Core::Gpsp);
     app.on_core_ready();
@@ -418,7 +427,7 @@ fn toast_faces() -> Vec<(TexId, Face)> {
 fn banner_pixels(core: Core, title: &str, code: &str, name: &str) -> Vec<u8> {
     let d = common::tmp_root_with_carts(&["Zzz"]);
     common::write_retail_header(&d, "Cart", title, code);
-    let mut app = common::boot(d.path());
+    let mut app = boot(d.path());
     app.apply(Action::Insert);
     app.set_core(core);
     app.on_core_ready();
@@ -589,7 +598,7 @@ fn step_faces() -> Vec<(TexId, Face)> {
 fn first_step_pixels(warm: bool, name: &str) -> (Vec<u8>, Vec<RadioJob>, Vec<LinkStep>) {
     let d = common::tmp_root_with_carts(&["Zzz"]);
     common::write_retail_header(&d, "Cart", "POKEMON RUBY", "AXVE");
-    let mut app = common::boot(d.path());
+    let mut app = boot(d.path());
     app.apply(Action::Insert);
     app.set_core(Core::Gpsp);
     app.on_core_ready();
@@ -731,7 +740,7 @@ fn fail_faces() -> FailFaces {
 fn failure_pixels(fail: RadioFail, name: &str) -> Vec<u8> {
     let d = common::tmp_root_with_carts(&["Zzz"]);
     common::write_retail_header(&d, "Cart", "POKEMON RUBY", "AXVE");
-    let mut app = common::boot(d.path());
+    let mut app = boot(d.path());
     app.apply(Action::Insert);
     app.set_core(Core::Gpsp);
     app.on_core_ready();
@@ -823,7 +832,7 @@ fn nobody_joining_has_no_second_line() {
 fn dropped_pixels(title: &str, code: &str, name: &str) -> (Vec<u8>, Vec<u8>, Vec<Draw>) {
     let d = common::tmp_root_with_carts(&["Zzz"]);
     common::write_retail_header(&d, "Cart", title, code);
-    let mut app = common::boot(d.path());
+    let mut app = boot(d.path());
     app.apply(Action::Insert);
     app.set_core(Core::Gpsp);
     app.on_core_ready();
@@ -927,6 +936,7 @@ fn sentence_ink(line: &str) -> usize {
     ink(&composite(&[draw], &[(tex, f)]))
 }
 
+#[cfg(not(feature = "geist"))]
 fn drew(out: &[Draw], s: Sprite) -> bool {
     out.iter()
         .any(|d| matches!(*d, Draw::Tex { tex, .. } | Draw::Turned { tex, .. } if tex == s.tex))
@@ -934,9 +944,14 @@ fn drew(out: &[Draw], s: Sprite) -> bool {
 
 #[test]
 fn a_dropped_wireless_link_says_it_lost_the_connection() {
+    #[cfg_attr(feature = "geist", allow(unused_variables))]
     let (line, _, out) = dropped_pixels("POKEMON EMER", "BPEE", "fail-dropped-wireless");
-    let (sprites, _) = sprites_and_faces();
-    assert!(drew(&out, sprites.adapter), "no adapter over the failure");
+    // Stock slot's look; the Geist look draws this differently.
+    #[cfg(not(feature = "geist"))]
+    {
+        let (sprites, _) = sprites_and_faces();
+        assert!(drew(&out, sprites.adapter), "no adapter over the failure");
+    }
     assert_ne!(
         sentence_ink("Lost the connection"),
         sentence_ink("The cable came loose"),
@@ -956,9 +971,14 @@ fn a_dropped_wireless_link_says_it_lost_the_connection() {
 
 #[test]
 fn a_dropped_cable_link_says_the_cable_came_loose() {
+    #[cfg_attr(feature = "geist", allow(unused_variables))]
     let (line, _, out) = dropped_pixels("POKEMON RUBY", "AXVE", "fail-dropped-cable");
-    let (sprites, _) = sprites_and_faces();
-    assert!(drew(&out, sprites.plug_host), "no plug over the failure");
+    // Stock slot's look; the Geist look draws this differently.
+    #[cfg(not(feature = "geist"))]
+    {
+        let (sprites, _) = sprites_and_faces();
+        assert!(drew(&out, sprites.plug_host), "no plug over the failure");
+    }
     assert_eq!(
         ink(&line),
         sentence_ink("The cable came loose"),
@@ -966,10 +986,12 @@ fn a_dropped_cable_link_says_the_cable_came_loose() {
     );
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 fn unplug_pixels(title: &str, code: &str, role: LinkRow, age: u64, name: &str) -> Vec<u8> {
     let d = common::tmp_root_with_carts(&["Zzz"]);
     common::write_retail_header(&d, "Cart", title, code);
-    let mut app = common::boot(d.path());
+    let mut app = boot(d.path());
     app.apply(Action::Insert);
     app.set_core(Core::Gpsp);
     app.on_core_ready();
@@ -1009,6 +1031,8 @@ fn unplug_pixels(title: &str, code: &str, role: LinkRow, age: u64, name: &str) -
     px
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 fn port_only() -> Vec<u8> {
     let (sprites, faces) = sprites_and_faces();
     let mut out = Vec::new();
@@ -1024,6 +1048,8 @@ fn port_only() -> Vec<u8> {
     composite(&out, &faces)
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_unplug_screen_keeps_the_port_along_the_bottom_until_it_leaves() {
     let port = port_only();
@@ -1048,5 +1074,464 @@ fn the_unplug_screen_keeps_the_port_along_the_bottom_until_it_leaves() {
                 );
             }
         }
+    }
+}
+
+#[cfg(feature = "geist")]
+mod plain {
+    use super::*;
+    use slot::link_screen::{
+        plain_faces, plain_hint_line, plain_state_line, PLAIN_DIM, PLAIN_FAINT, PLAIN_INK,
+    };
+    use slot_ui::{footer_ink, link_button_legends, BAR_H, PLAIN_GROUND};
+
+    const W: usize = 720;
+    const H: usize = 480;
+    const PANEL: [u8; 3] = [0x1d, 0x1e, 0x25];
+    const BAR: [u8; 3] = [0x10, 0x11, 0x16];
+    const PX: usize = (W - 360) / 2;
+    const PY: usize = (H - BAR_H as usize - 180) / 2;
+
+    struct Table(Vec<(TexId, Face)>);
+
+    impl Table {
+        fn put(&mut self, f: UndoFace) -> (TexId, u32, u32) {
+            let tex = TexId::from_raw(3000 + self.0.len());
+            let (w, h) = (f.w, f.h);
+            self.0.push((tex, f.into()));
+            (tex, w, h)
+        }
+    }
+
+    /// An app on the link screen with every face the Geist look draws it with.
+    fn on_screen(title: &str, code: &str) -> (slot::app::App, Table) {
+        let d = common::tmp_root_with_carts(&["Zzz"]);
+        common::write_retail_header(&d, "Cart", title, code);
+        let mut app = boot(d.path());
+        app.apply(Action::Insert);
+        app.set_core(Core::Gpsp);
+        app.on_core_ready();
+        for _ in 0..120 {
+            app.update(1.0 / 60.0);
+        }
+        let mut t = Table(Vec::new());
+        app.set_link_plain_faces(plain_faces().into_iter().map(|f| t.put(f)).collect());
+        app.set_link_menu_faces(
+            LinkRow::ALL
+                .iter()
+                .map(|r| t.put(plain_state_line(r.text())))
+                .collect(),
+        );
+        app.set_link_linked_face(t.put(plain_state_line("Linked")));
+        app.set_link_step_faces(
+            LinkStep::ALL
+                .iter()
+                .map(|s| t.put(plain_state_line(s.line())))
+                .collect(),
+        );
+        app.set_link_fail_faces(
+            LinkFail::SHOWN
+                .iter()
+                .map(|f| t.put(plain_state_line(f.line(LinkKind::Cable))))
+                .collect(),
+            LinkFail::SHOWN
+                .iter()
+                .map(|f| f.hint().map(|h| t.put(plain_hint_line(h))))
+                .collect(),
+        );
+        app.set_link_fail_wireless_faces(
+            LinkFail::SHOWN
+                .iter()
+                .map(|f| {
+                    let line = f.line(LinkKind::Wireless);
+                    (line != f.line(LinkKind::Cable)).then(|| t.put(plain_state_line(line)))
+                })
+                .collect(),
+        );
+        let legend = link_button_legends(footer_ink(false));
+        app.set_link_legend_faces(
+            legend
+                .into_iter()
+                .map(|f| {
+                    let w = f.w;
+                    (t.put(f).0, w)
+                })
+                .collect(),
+        );
+        (app, t)
+    }
+
+    fn frame(app: &slot::app::App, t: &Table, name: &str) -> Vec<u8> {
+        let mut out = Vec::new();
+        app.draw(&mut out);
+        let mut px = vec![0u8; W * H * 4];
+        for i in 0..W * H {
+            px[i * 4 + 3] = 255;
+        }
+        for d in &out {
+            match *d {
+                Draw::Rect { x, y, w, h, colour } => {
+                    for yy in (y.max(0.0) as usize)..((y + h) as usize).min(H) {
+                        for xx in (x.max(0.0) as usize)..((x + w) as usize).min(W) {
+                            for k in 0..3 {
+                                let o = (yy * W + xx) * 4 + k;
+                                let c = colour[k] * 255.0 * colour[3]
+                                    + px[o] as f32 * (1.0 - colour[3]);
+                                px[o] = c.round() as u8;
+                            }
+                        }
+                    }
+                }
+                Draw::Tex {
+                    x,
+                    y,
+                    w,
+                    h,
+                    tex,
+                    alpha,
+                } => {
+                    let Some((_, f)) = t.0.iter().find(|(id, _)| *id == tex) else {
+                        continue;
+                    };
+                    assert_eq!((w as u32, h as u32), (f.w, f.h), "a face drawn stretched");
+                    for fy in 0..f.h as usize {
+                        for fx in 0..f.w as usize {
+                            let (xx, yy) = (x as i32 + fx as i32, y as i32 + fy as i32);
+                            if xx < 0 || yy < 0 || xx >= W as i32 || yy >= H as i32 {
+                                continue;
+                            }
+                            let s = (fy * f.w as usize + fx) * 4;
+                            let a = f.rgba[s + 3] as f32 / 255.0 * alpha;
+                            for k in 0..3 {
+                                let o = (yy as usize * W + xx as usize) * 4 + k;
+                                px[o] = (f.rgba[s + k] as f32 * a + px[o] as f32 * (1.0 - a))
+                                    .round() as u8;
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Ok(dir) = std::env::var("SCRATCH_PNG_DIR") {
+            let path = format!("{dir}/link-{name}.png");
+            let file = std::fs::File::create(&path).unwrap();
+            let mut e = png::Encoder::new(std::io::BufWriter::new(file), W as u32, H as u32);
+            e.set_color(png::ColorType::Rgba);
+            e.set_depth(png::BitDepth::Eight);
+            e.write_header().unwrap().write_image_data(&px).unwrap();
+            println!("wrote {path}");
+        }
+        px
+    }
+
+    fn px_at(px: &[u8], x: usize, y: usize) -> [u8; 3] {
+        let o = (y * W + x) * 4;
+        [px[o], px[o + 1], px[o + 2]]
+    }
+
+    fn near(c: [u8; 3], a: [u8; 3], b: [u8; 3]) -> bool {
+        let d: Vec<f32> = (0..3).map(|k| b[k] as f32 - a[k] as f32).collect();
+        let len2: f32 = d.iter().map(|v| v * v).sum();
+        let t = ((0..3)
+            .map(|k| (c[k] as f32 - a[k] as f32) * d[k])
+            .sum::<f32>()
+            / len2)
+            .clamp(0.0, 1.0);
+        (0..3).all(|k| (a[k] as f32 + d[k] * t - c[k] as f32).abs() <= 4.0)
+    }
+
+    fn count(
+        px: &[u8],
+        rows: std::ops::Range<usize>,
+        cols: std::ops::Range<usize>,
+        ink: [u8; 3],
+    ) -> usize {
+        rows.flat_map(|y| cols.clone().map(move |x| (x, y)))
+            .filter(|&(x, y)| px_at(px, x, y) == ink)
+            .count()
+    }
+
+    fn first_ink(px: &[u8], rows: std::ops::Range<usize>) -> Option<usize> {
+        (PX + 4..PX + 356).find(|&x| {
+            rows.clone().any(|y| {
+                let c = px_at(px, x, y);
+                (0..3).any(|k| c[k].abs_diff(PANEL[k]) > 4)
+            })
+        })
+    }
+
+    /// The things every state of the screen shares.
+    fn check_plain(px: &[u8], name: &str) {
+        let ground = PLAIN_GROUND;
+        let bar_top = H - BAR_H as usize;
+        for (x, y) in [(0, 0), (W - 1, 0), (0, bar_top - 1), (W - 1, bar_top - 1)] {
+            assert_eq!(px_at(px, x, y), ground, "{name}: ground missing at {x},{y}");
+        }
+        assert_eq!(
+            px_at(px, 5, H - 4),
+            BAR,
+            "{name}: no status bar at the foot"
+        );
+        assert_eq!(
+            px_at(px, 5, bar_top + 6),
+            BAR,
+            "{name}: the bar starts above its top"
+        );
+        // The panel: centred across, centred in the room above the bar.
+        let inside = |x: usize, y: usize| px_at(px, x, y) == PANEL;
+        let row: Vec<usize> = (0..W).filter(|&x| inside(x, PY + 150)).collect();
+        assert_eq!(
+            (row.first().copied(), row.last().copied()),
+            (Some(PX), Some(PX + 359)),
+            "{name}: the panel is not 360 wide and centred"
+        );
+        let col: Vec<usize> = (0..bar_top).filter(|&y| inside(PX + 10, y)).collect();
+        assert_eq!(
+            (col.first().copied(), col.last().copied()),
+            (Some(PY), Some(PY + 179)),
+            "{name}: the panel is not 180 high and centred above the bar"
+        );
+        assert_ne!(
+            px_at(px, PX, PY),
+            PANEL,
+            "{name}: the panel corner is square"
+        );
+        // Nothing but the ground, the panel and its three inks above the bar: no art.
+        let inks = [PLAIN_INK, PLAIN_DIM, PLAIN_FAINT];
+        for y in 0..bar_top {
+            for x in 0..W {
+                let c = px_at(px, x, y);
+                let ok = near(c, ground, PANEL) || inks.iter().any(|ink| near(c, PANEL, *ink));
+                assert!(ok, "{name}: stray colour {c:?} at {x},{y}");
+            }
+        }
+        // Left-aligned on the padding.
+        for (what, rows) in [("label", PY + 20..PY + 40), ("state", PY + 48..PY + 76)] {
+            let x = first_ink(px, rows).unwrap_or_else(|| panic!("{name}: no {what} line"));
+            assert!(
+                (PX + 20..PX + 26).contains(&x),
+                "{name}: the {what} line starts at {x}, not the padding"
+            );
+        }
+        assert!(
+            count(px, PY + 20..PY + 40, PX..PX + 360, PLAIN_FAINT) > 20,
+            "{name}: no Link play"
+        );
+        assert!(
+            count(px, PY + 48..PY + 76, PX..PX + 360, PLAIN_INK) > 50,
+            "{name}: no state line in ink"
+        );
+        assert!(
+            count(px, PY + 84..PY + 104, PX..PX + 360, PLAIN_DIM) > 30,
+            "{name}: no hardware line in dim"
+        );
+    }
+
+    fn arrows(px: &[u8]) -> usize {
+        count(px, PY + 48..PY + 76, PX + 300..PX + 340, PLAIN_INK)
+    }
+
+    #[test]
+    fn picking_a_role_is_a_plain_panel_with_arrows_and_the_hints_in_the_bar() {
+        let (mut app, t) = on_screen("POKEMON RUBY", "AXVE");
+        app.apply(Action::GameMenu);
+        assert!(matches!(app.game_menu(), Some(GameMenu::Pick(_))));
+        let px = frame(&app, &t, "plain-pick");
+        check_plain(&px, "pick");
+        assert!(
+            arrows(&px) > 20,
+            "no arrows at the right edge of the state line"
+        );
+        let bar = (H - BAR_H as usize)..H;
+        let lit = |cols: std::ops::Range<usize>| {
+            bar.clone()
+                .flat_map(|y| cols.clone().map(move |x| (x, y)))
+                .filter(|&(x, y)| px_at(&px, x, y) != BAR)
+                .count()
+        };
+        assert!(lit(0..360) > 20, "no Cancel in the left of the bar");
+        assert!(lit(360..W) > 20, "no Link in the right of the bar");
+    }
+
+    #[test]
+    fn the_cable_and_the_adapter_are_named_in_dim() {
+        let hardware = |title: &str, code: &str| {
+            let (mut app, t) = on_screen(title, code);
+            app.apply(Action::GameMenu);
+            if code == "BPEE" {
+                app.apply(Action::GbaDown(slot_input::Btn::Select));
+            }
+            let px = frame(&app, &t, &format!("plain-pick-{code}"));
+            check_plain(&px, code);
+            count(&px, PY + 84..PY + 104, PX..PX + 360, PLAIN_DIM)
+        };
+        let (cable, wireless) = (
+            hardware("POKEMON RUBY", "AXVE"),
+            hardware("POKEMON EMER", "BPEE"),
+        );
+        assert_ne!(cable, wireless, "both read as the same hardware");
+    }
+
+    fn start_failing(app: &mut slot::app::App, fail: RadioFail) {
+        app.start_link(
+            LinkStarter::spawn_with(
+                Box::new(move |_, _| Err(fail.clone())),
+                Box::new(|| {}),
+                RadioRole::Host,
+                0,
+                Box::new(|_, _: &Cancel| {
+                    Err(io::Error::new(io::ErrorKind::TimedOut, "from a test"))
+                }),
+            ),
+            0,
+        );
+    }
+
+    #[test]
+    fn waiting_for_a_friend_is_a_plain_panel_without_arrows() {
+        let (mut app, t) = on_screen("POKEMON RUBY", "AXVE");
+        app.set_radio_jobs(Box::new(FakeRadio::default()));
+        app.apply(Action::GameMenu);
+        let (release, held) = channel::<()>();
+        app.start_link(
+            LinkStarter::spawn_with(
+                Box::new(move |_, _| {
+                    let _ = held.recv();
+                    Ok(None)
+                }),
+                Box::new(|| {}),
+                RadioRole::Host,
+                0,
+                Box::new(|_, _: &Cancel| {
+                    Err(io::Error::new(io::ErrorKind::TimedOut, "from a test"))
+                }),
+            ),
+            0,
+        );
+        assert!(matches!(app.game_menu(), Some(GameMenu::Working { .. })));
+        let px = frame(&app, &t, "plain-working");
+        check_plain(&px, "working");
+        assert_eq!(
+            arrows(&px),
+            0,
+            "arrows on a screen that cannot change the role"
+        );
+        drop(release);
+    }
+
+    #[test]
+    fn linked_is_a_plain_panel() {
+        let (mut app, t) = on_screen("POKEMON RUBY", "AXVE");
+        app.apply(Action::GameMenu);
+        let port = common::free_port();
+        let far = std::thread::spawn(move || TcpLink::host("127.0.0.1", port).expect("host"));
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        app.start_link(
+            LinkStarter::spawn_with(
+                Box::new(|_, _| Ok(None)),
+                Box::new(|| {}),
+                RadioRole::Host,
+                0,
+                Box::new(move |_, _: &Cancel| TcpLink::join("127.0.0.1", port)),
+            ),
+            0,
+        );
+        for _ in 0..400 {
+            if !matches!(app.game_menu(), Some(GameMenu::Working { .. })) {
+                break;
+            }
+            app.update(1.0 / 60.0);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let _far = far.join().expect("host thread");
+        let Some(GameMenu::Linked { .. }) = app.game_menu() else {
+            panic!("never linked: {:?}", app.game_menu());
+        };
+        let px = frame(&app, &t, "plain-linked");
+        check_plain(&px, "linked");
+    }
+
+    fn failed(fail: RadioFail, name: &str) -> Vec<u8> {
+        let (mut app, t) = on_screen("POKEMON RUBY", "AXVE");
+        app.apply(Action::GameMenu);
+        start_failing(&mut app, fail);
+        for _ in 0..200 {
+            if matches!(app.game_menu(), Some(GameMenu::Failed { .. })) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            app.update(1.0 / 60.0);
+        }
+        assert!(matches!(app.game_menu(), Some(GameMenu::Failed { .. })));
+        for _ in 0..60 {
+            app.update(1.0 / 60.0);
+        }
+        let px = frame(&app, &t, name);
+        check_plain(&px, name);
+        px
+    }
+
+    #[test]
+    fn a_failure_with_a_hint_puts_it_in_faint_under_the_hardware() {
+        let px = failed(RadioFail::Radio("from a test".into()), "plain-failed-hint");
+        assert!(
+            count(&px, PY + 106..PY + 126, PX..PX + 360, PLAIN_FAINT) > 20,
+            "no hint under the hardware"
+        );
+        assert_eq!(arrows(&px), 0);
+    }
+
+    #[test]
+    fn a_failure_without_a_hint_has_no_fourth_line() {
+        let px = failed(RadioFail::NoHost, "plain-failed");
+        assert_eq!(
+            count(&px, PY + 106..PY + 126, PX..PX + 360, PLAIN_FAINT),
+            0,
+            "a failure with no hint grew one"
+        );
+    }
+
+    fn unplugged(age: u64, name: &str) -> Vec<u8> {
+        let (mut app, t) = on_screen("POKEMON RUBY", "AXVE");
+        app.apply(Action::GameMenu);
+        app.apply(Action::GbaDown(slot_input::Btn::B));
+        app.begin_link(0);
+        app.apply(Action::GameMenu);
+        app.apply(Action::GbaDown(slot_input::Btn::A));
+        let Some(GameMenu::Unplug { since, .. }) = app.game_menu() else {
+            panic!("{name}: the end did not unplug: {:?}", app.game_menu());
+        };
+        while app.now() < since + age {
+            app.update(1.0 / 60.0);
+        }
+        frame(&app, &t, name)
+    }
+
+    #[test]
+    fn ending_a_link_fades_the_panel_out_to_the_bare_ground() {
+        let start = unplugged(0, "plain-unplug-start");
+        assert_eq!(
+            px_at(&start, PX + 10, PY + 100),
+            PANEL,
+            "no panel as the unplug begins"
+        );
+        let mid = unplugged(130, "plain-unplug-mid");
+        let c = px_at(&mid, PX + 10, PY + 100);
+        assert!(
+            c != PANEL && c != PLAIN_GROUND,
+            "the panel is not part way gone: {c:?}"
+        );
+        let gone = unplugged(400, "plain-unplug-end");
+        for y in 0..H - BAR_H as usize {
+            for x in 0..W {
+                assert_eq!(
+                    px_at(&gone, x, y),
+                    PLAIN_GROUND,
+                    "not bare ground at {x},{y}"
+                );
+            }
+        }
+        assert_eq!(px_at(&gone, 5, H - 4), BAR, "the bar went with the panel");
     }
 }

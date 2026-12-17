@@ -1071,6 +1071,7 @@ impl Frontend {
         };
         let legend = pack_legend(faces.quick_legend);
         let legend_light = pack_legend(faces.quick_legend_light);
+        let plain = faces.link_plain.into_iter().map(&mut up).collect();
         let roles = faces.link_roles.into_iter().map(&mut up).collect();
         let linked = up(faces.linked);
         let mut pack = |faces: Vec<UndoFace>| -> Vec<(TexId, u32)> {
@@ -1125,6 +1126,7 @@ impl Frontend {
         app.set_core_part_faces(sockets, chips, blank, shadow);
         app.set_core_gb_part_faces(gb_sockets, gb_chips, gb_blank);
         app.set_core_legend_faces(core_legend, core_legend_light);
+        app.set_link_plain_faces(plain);
         app.set_link_menu_faces(roles);
         app.set_link_linked_face(linked);
         app.set_link_legend_faces(link_legend);
@@ -1735,6 +1737,21 @@ fn link_legend_faces(ink: [u8; 3]) -> Vec<UndoFace> {
     link_button_legends(ink)
 }
 
+/// The line the link screen states: the Geist look sets it left-aligned in the panel.
+fn link_state_face(line: &str) -> UndoFace {
+    match cfg!(feature = "geist") {
+        true => crate::link_screen::plain_state_line(line),
+        false => menu_face(line),
+    }
+}
+
+fn link_hint_face(line: &str) -> UndoFace {
+    match cfg!(feature = "geist") {
+        true => crate::link_screen::plain_hint_line(line),
+        false => menu_detail_face(line),
+    }
+}
+
 fn legend_faces(compositor: &mut Compositor, legend: &[(&str, &str)]) -> Vec<TexId> {
     legend
         .iter()
@@ -1763,6 +1780,7 @@ struct UiFaces {
     chip_shadow: CartFace,
     core_legend: Vec<UndoFace>,
     core_legend_light: Vec<UndoFace>,
+    link_plain: Vec<UndoFace>,
     link_roles: Vec<UndoFace>,
     linked: UndoFace,
     link_legend: Vec<UndoFace>,
@@ -1854,25 +1872,35 @@ impl UiFaces {
             chip_shadow: chip_shadow_face(),
             core_legend: core_button_legends(footer_ink(false)),
             core_legend_light: core_button_legends(footer_ink(true)),
-            link_roles: LinkRow::ALL.iter().map(|r| menu_face(r.text())).collect(),
-            linked: menu_face("Linked"),
+            link_plain: match cfg!(feature = "geist") {
+                true => crate::link_screen::plain_faces(),
+                false => Vec::new(),
+            },
+            link_roles: LinkRow::ALL
+                .iter()
+                .map(|r| link_state_face(r.text()))
+                .collect(),
+            linked: link_state_face("Linked"),
             link_legend: link_legend_faces(footer_ink(false)),
             link_legend_light: link_legend_faces(footer_ink(true)),
-            link_steps: LinkStep::ALL.iter().map(|s| menu_face(s.line())).collect(),
+            link_steps: LinkStep::ALL
+                .iter()
+                .map(|s| link_state_face(s.line()))
+                .collect(),
             link_fails: LinkFail::SHOWN
                 .iter()
-                .map(|f| menu_face(f.line(LinkKind::Cable)))
+                .map(|f| link_state_face(f.line(LinkKind::Cable)))
                 .collect(),
             link_fails_wireless: LinkFail::SHOWN
                 .iter()
                 .map(|f| {
                     let line = f.line(LinkKind::Wireless);
-                    (line != f.line(LinkKind::Cable)).then(|| menu_face(line))
+                    (line != f.line(LinkKind::Cable)).then(|| link_state_face(line))
                 })
                 .collect(),
             link_fail_hints: LinkFail::SHOWN
                 .iter()
-                .map(|f| f.hint().map(menu_detail_face))
+                .map(|f| f.hint().map(link_hint_face))
                 .collect(),
             toasts: Toast::all().into_iter().map(toast_face).collect(),
             update_legends: update_legends(footer_ink(false)),

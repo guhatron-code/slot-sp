@@ -674,6 +674,7 @@ pub struct App {
     core_legend_faces: [Vec<(TexId, u32)>; 2],
     game_menu: Option<GameMenu>,
     link_sprites: Option<LinkSprites>,
+    link_plain: Option<crate::link_screen::LinkPlain>,
     link_shot: Option<TexId>,
     link_hardware: LinkKind,
     last_role: LinkRow,
@@ -1259,6 +1260,7 @@ impl App {
             core_legend_faces: [Vec::new(), Vec::new()],
             game_menu: None,
             link_sprites: None,
+            link_plain: None,
             link_shot: None,
             link_hardware: LinkKind::Cable,
             last_role: LinkRow::Host,
@@ -10960,6 +10962,11 @@ impl App {
         self.link_legend_faces = faces;
     }
 
+    /// The panel, label, hardware names and arrows the Geist look draws the link screen with.
+    pub fn set_link_plain_faces(&mut self, faces: Vec<(TexId, u32, u32)>) {
+        self.link_plain = crate::link_screen::LinkPlain::from_faces(&faces);
+    }
+
     pub fn set_link_sprites(&mut self, sprites: LinkSprites) {
         self.link_sprites = Some(sprites);
     }
@@ -11171,32 +11178,46 @@ impl App {
 
     fn draw_game_menu(&self, menu: GameMenu, out: &mut Vec<Draw>) {
         let canvas = self.canvas();
-        if let Some(tex) = self.link_shot {
-            out.push(Draw::Tex {
+        let plain = cfg!(feature = "geist");
+        if plain {
+            // A plain panel on the plain ground, with the status bar under it.
+            let ground = slot_ui::PLAIN_GROUND.map(|c| f32::from(c) / 255.0);
+            out.push(Draw::Rect {
+                x: 0.0,
+                y: 0.0,
+                w: canvas.w,
+                h: canvas.h,
+                colour: [ground[0], ground[1], ground[2], 1.0],
+            });
+            self.draw_foot(out);
+        } else {
+            if let Some(tex) = self.link_shot {
+                out.push(Draw::Tex {
+                    x: 0.0,
+                    y: 0.0,
+                    w: canvas.w,
+                    h: self.canvas().h,
+                    tex,
+                    alpha: 1.0,
+                });
+            }
+            out.push(Draw::Rect {
                 x: 0.0,
                 y: 0.0,
                 w: canvas.w,
                 h: self.canvas().h,
-                tex,
-                alpha: 1.0,
+                colour: LINK_SCRIM,
             });
-        }
-        out.push(Draw::Rect {
-            x: 0.0,
-            y: 0.0,
-            w: canvas.w,
-            h: self.canvas().h,
-            colour: LINK_SCRIM,
-        });
-        if let Some(sprites) = &self.link_sprites {
-            crate::link_screen::draw_link_art(
-                self.canvas(),
-                menu,
-                self.link_hardware,
-                self.now(),
-                sprites,
-                out,
-            );
+            if let Some(sprites) = &self.link_sprites {
+                crate::link_screen::draw_link_art(
+                    self.canvas(),
+                    menu,
+                    self.link_hardware,
+                    self.now(),
+                    sprites,
+                    out,
+                );
+            }
         }
         let line = match menu {
             GameMenu::Pick(role) => self.link_menu_faces.get(role.index()).copied(),
@@ -11214,7 +11235,23 @@ impl App {
             }),
             GameMenu::Unplug { .. } => None,
         };
-        if let Some((tex, w, h)) = line {
+        let hint = match menu {
+            GameMenu::Failed { fail, .. } => fail
+                .shown()
+                .and_then(|i| self.link_fail_hint_faces.get(i).copied().flatten()),
+            _ => None,
+        };
+        if plain {
+            crate::link_screen::draw_plain_panel(
+                canvas,
+                menu,
+                self.link_hardware,
+                self.now(),
+                self.link_plain.as_ref(),
+                (line, hint),
+                out,
+            );
+        } else if let Some((tex, w, h)) = line {
             out.push(Draw::Tex {
                 x: canvas.centred(w as f32).round(),
                 y: LINK_TEXT_Y,
@@ -11223,12 +11260,6 @@ impl App {
                 tex,
                 alpha: 1.0,
             });
-            let hint = match menu {
-                GameMenu::Failed { fail, .. } => fail
-                    .shown()
-                    .and_then(|i| self.link_fail_hint_faces.get(i).copied().flatten()),
-                _ => None,
-            };
             if let Some((hint_tex, hw, hh)) = hint {
                 out.push(Draw::Tex {
                     x: canvas.centred(hw as f32).round(),
@@ -11251,6 +11282,16 @@ impl App {
             GameMenu::Unplug { .. } => (&[], &[]),
         };
         let (left, right) = (self.link_faces(left), self.link_faces(right));
+        if plain {
+            // The hints sit in the status bar as a question's do.
+            if let Some(face) = left.first() {
+                self.draw_side_legend(*face, false, self.legend_y(), out);
+            }
+            if let Some(face) = right.first() {
+                self.draw_side_legend(*face, true, self.legend_y(), out);
+            }
+            return;
+        }
         let room = self.canvas().w - 2.0 * LINK_LEGEND_EDGE;
         if link_keys_w(&left) + link_keys_w(&right) + LINK_LEGEND_GAP <= room {
             self.draw_link_keys(&left, false, out);

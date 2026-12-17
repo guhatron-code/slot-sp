@@ -6,6 +6,7 @@ use std::sync::mpsc::channel;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+#[cfg_attr(feature = "geist", allow(unused_imports))]
 use slot::app::{
     App, GameMenu, LinkLegend, LinkRow, Phase, LINKED_HOLD_MS, LINK_LOST_MS, LINK_SCRIM,
     UNPLUG_HOLD_MS,
@@ -21,15 +22,23 @@ use slot::session::Session;
 use slot_input::{Action, Btn, Millis, RawEvent};
 use slot_retro::{ButtonMask, LinkChannel};
 use slot_store::{write_slot_state, Core, Platform, SlotState};
+#[cfg_attr(feature = "geist", allow(unused_imports))]
 use slot_ui::{arrows_hint_face, hint_face, Draw, TexId, Toast, HINT_EDGE, MOUTH_H, OUT_H, OUT_W};
 use tempfile::TempDir;
 
 const BAIL: Duration = Duration::from_secs(5);
 
+/// The personal build opens on its Home page, where the scripted buttons would go; these screens
+/// are reached from the shelf.
+fn boot(root: &std::path::Path) -> App {
+    std::env::set_var("SLOT_NO_HOME", "1");
+    common::boot(root)
+}
+
 fn playing_on(core: Core) -> (App, TempDir) {
     let d = common::tmp_root_with_carts(&["Emerald", "Zzz"]);
     common::write_hack_header(&d, "Emerald", "POKEMON EMER", "BPEE");
-    let mut app = common::boot(d.path());
+    let mut app = boot(d.path());
     app.apply(Action::Insert);
     app.set_core(core);
     app.on_core_ready();
@@ -70,6 +79,7 @@ fn settle(app: &mut App) {
     }
 }
 
+#[cfg_attr(feature = "geist", allow(dead_code))]
 fn fake_roles(app: &mut App) -> Vec<(TexId, u32, u32)> {
     let faces: Vec<(TexId, u32, u32)> = (0..LinkRow::ALL.len())
         .map(|i| (TexId::from_raw(700 + i), 120 + 40 * i as u32, 40))
@@ -141,7 +151,7 @@ fn b_on_pick_hands_the_game_back() {
 #[test]
 fn the_game_menu_does_not_open_on_the_shelf() {
     let d = common::tmp_root_with_carts(&["Emerald", "Zzz"]);
-    let mut app = common::boot(d.path());
+    let mut app = boot(d.path());
     app.apply(Action::GameMenu);
     assert!(!app.game_menu_open(), "the shelf raised the in-game menu");
     assert!(matches!(app.phase(), Phase::Shelf));
@@ -481,6 +491,8 @@ fn a_peer_ending_the_link_unplugs_on_this_device_too() {
     );
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_link_screen_draws_its_role_over_the_game() {
     let (mut app, _d) = playing_on(Core::Gpsp);
@@ -874,7 +886,7 @@ fn seated_on(d: &TempDir, core: Core) -> App {
 }
 
 fn seated_on_platform(d: &TempDir, core: Core, platform: Platform) -> App {
-    let mut app = common::boot(d.path());
+    let mut app = boot(d.path());
     app.apply(Action::Insert);
     app.set_core(core);
     app.set_platform(platform);
@@ -882,9 +894,24 @@ fn seated_on_platform(d: &TempDir, core: Core, platform: Platform) -> App {
     for _ in 0..120 {
         app.update(1.0 / 60.0);
     }
-    app.set_link_sprites(fake_link_sprites());
+    set_fake_art(&mut app);
     app
 }
+
+fn set_fake_art(app: &mut App) {
+    app.set_link_sprites(fake_link_sprites());
+    #[cfg(feature = "geist")]
+    app.set_link_plain_faces(
+        (CABLE - 2..CABLE + 4)
+            .map(|n| (TexId::from_raw(n), 10, 10))
+            .collect(),
+    );
+}
+
+/// The faces that name the hardware: the stock look's plug and adapter sprites, or the Geist
+/// look's two lines on the panel.
+const CABLE: usize = if cfg!(feature = "geist") { 602 } else { 2 };
+const ADAPTER: usize = if cfg!(feature = "geist") { 603 } else { 4 };
 
 fn open_link_screen(d: &TempDir) -> Vec<Draw> {
     let mut app = seated_on_gpsp(d);
@@ -901,12 +928,12 @@ fn a_pokemon_cart_shows_the_adapter() {
     let out = open_link_screen(&d);
     assert!(
         out.iter()
-            .any(|d| matches!(*d, Draw::Tex { tex, .. } if tex == TexId::from_raw(4))),
+            .any(|d| matches!(*d, Draw::Tex { tex, .. } if tex == TexId::from_raw(ADAPTER))),
         "no adapter"
     );
     assert!(
         !out.iter()
-            .any(|d| matches!(*d, Draw::Tex { tex, .. } if tex == TexId::from_raw(2))),
+            .any(|d| matches!(*d, Draw::Tex { tex, .. } if tex == TexId::from_raw(CABLE))),
         "a plug on a wireless cart"
     );
 }
@@ -922,12 +949,12 @@ fn a_pokemon_hack_shows_the_cable() {
     let out = open_link_screen(&d);
     assert!(
         out.iter()
-            .any(|d| matches!(*d, Draw::Tex { tex, .. } if tex == TexId::from_raw(2))),
+            .any(|d| matches!(*d, Draw::Tex { tex, .. } if tex == TexId::from_raw(CABLE))),
         "no plug"
     );
     assert!(
         !out.iter()
-            .any(|d| matches!(*d, Draw::Tex { tex, .. } if tex == TexId::from_raw(4))),
+            .any(|d| matches!(*d, Draw::Tex { tex, .. } if tex == TexId::from_raw(ADAPTER))),
         "the adapter on a Pokémon hack"
     );
 }
@@ -946,7 +973,10 @@ fn drawn_hardware(app: &App) -> LinkKind {
                 if tex == TexId::from_raw(n))
         })
     };
-    match (drew(2) || drew(3), drew(4)) {
+    match (
+        drew(CABLE) || (!cfg!(feature = "geist") && drew(3)),
+        drew(ADAPTER),
+    ) {
         (true, false) => LinkKind::Cable,
         (false, true) => LinkKind::Wireless,
         other => panic!("the screen drew (plug, adapter) = {other:?}"),
@@ -1017,7 +1047,7 @@ fn switched_and_picked() -> (App, TempDir, FakeBleRemote) {
 #[test]
 fn select_on_pick_switches_the_hardware_and_the_cart_keeps_it() {
     let (mut app, _d) = playing_on(Core::Gpsp);
-    app.set_link_sprites(fake_link_sprites());
+    set_fake_art(&mut app);
     app.apply(Action::GameMenu);
     assert_eq!(
         drawn_hardware(&app),
@@ -1159,7 +1189,7 @@ fn b_during_the_reload_hands_the_game_back_once_it_finishes() {
 fn a_reload_that_fails_goes_back_to_the_mode_the_game_came_from() {
     let _link = common::link_port_lock();
     let (mut app, _d, _ble) = switched_and_picked();
-    app.set_link_sprites(fake_link_sprites());
+    set_fake_art(&mut app);
     assert_eq!(app.take_link_reload(), Some(("Emerald".to_string(), "rfu")));
     app.link_reload_failed();
     assert_eq!(
@@ -1352,6 +1382,8 @@ fn a_switch_is_refused_over_a_resume_the_core_would_not_take() {
     settle(&mut app);
 }
 
+// Stock slot's look; the Geist look draws this differently.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn pick_names_cancel_and_mode_across_the_strip() {
     let (mut app, _d) = playing_on(Core::Gpsp);
@@ -1956,7 +1988,7 @@ fn a_dropped_link_names_the_hardware_it_ran_on() {
 fn a_joiner_draws_the_hosts_adapter_and_its_own_cable_afterwards() {
     let _link = common::link_port_lock();
     let (mut app, d) = playing_on(Core::Gpsp);
-    app.set_link_sprites(fake_link_sprites());
+    set_fake_art(&mut app);
     app.set_link_spawn(Box::new(|role, _, held| {
         LinkStarter::spawn_held_with(
             Box::new(|_, _| Ok(None)),
