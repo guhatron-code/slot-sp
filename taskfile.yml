@@ -795,6 +795,7 @@ tasks:
           CMD: ./target-device/device-snes/slot --init-root {{.OUT}}
       - cp target-device/device-snes/slot {{.OUT}}/System/slot
       - cp -R card/System/* {{.OUT}}/System/
+      - cp assets/chronicle/bootlogo.bmp {{.OUT}}/System/bootlogo.bmp
       - cp -R web/dist {{.OUT}}/System/web
       - for d in Bezels Labels Wallpapers; do cp card/$d/README.txt {{.OUT}}/$d/; done
       - file vendor/mgba_libretro.so | grep -q aarch64

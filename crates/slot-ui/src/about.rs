@@ -21,10 +21,14 @@ const SIZES: [(f32, u32); 2] = [(14.0, 24), (12.0, 20)];
 
 pub const MAX_ABOUT_H: u32 = 480 - 32;
 
-const CREDITS: &str = "The exquisite skeuomorphic artwork made by Markus. Emulation powered by \
+/// What this build calls itself. It is the owner's own build of slot, and says so before slot's credits.
+pub const NAME: &str = "Chronicle";
+
+const CREDITS: &str = "Chronicle is built by Tuneer Guha on the slot backbone by Brandon T. Kowalski. \
+     The exquisite skeuomorphic artwork made by Markus. Emulation powered by \
      mGBA, gpSP, Gambatte and Snes9x. The underlying OS is BaseOS by pvaibhav. Type is Geist \
      and Open Sans, with Nerd Fonts symbols by Ryan L McIntyre. The panel mask is derived from Gigahertz's LCD3x. \
-     The cart sounds are my childhood Gameboy.";
+     The cart sounds are Brandon's childhood Gameboy.";
 
 fn rows(f: &StickerFields) -> Vec<(&'static str, String)> {
     let mut out = vec![
@@ -157,7 +161,7 @@ pub fn about_panel_face(f: &StickerFields) -> UndoFace {
     let (px, pitch, credit, small, h) = chosen.expect("a size");
     let mut face = Face::new(ABOUT_W, h);
     let mut y = PAD;
-    let title = text::fit(font, "slot", inner, 1, TITLE_PX, TITLE_PX);
+    let title = text::fit(font, NAME, inner, 1, TITLE_PX, TITLE_PX);
     face.put(&title, INK, PAD as f32, y);
     y += line_h(TITLE_PX) + GAP;
     for (label, value) in &rows {
