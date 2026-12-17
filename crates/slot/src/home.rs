@@ -146,8 +146,8 @@ mod ink {
 }
 
 /// How round a tile's corners are, and how thick the edge of the one in hand is.
-const ROUND: f32 = 14.0;
-const RING: u32 = 3;
+const ROUND: f32 = 4.0;
+const RING: u32 = 2;
 /// The strip along the foot of the page left for the clock and the battery.
 pub const FOOT: u32 = 40;
 
@@ -200,7 +200,7 @@ impl Page {
                     w + 2 * RING,
                     h + 2 * RING,
                 ),
-                ROUND + RING as f32,
+                ROUND,
                 |_, _| edge,
             );
         }
@@ -411,11 +411,11 @@ pub fn render(data: &HomeData, cursor: Option<Tile>, w: u32, h: u32) -> Vec<u8> 
                     .and_then(|(_, c)| c.as_ref())
                     .and_then(|path| slot_ui::cover(path, side, side));
                 match art {
-                    Some(px) => p.round_with(cover, 6.0, |cx, cy| {
+                    Some(px) => p.round_with(cover, 2.0, |cx, cy| {
                         let at = ((cy * side + cx) * 4) as usize;
                         [px[at], px[at + 1], px[at + 2], 255]
                     }),
-                    None => p.round_with(cover, 6.0, |_, _| ink::GROUND),
+                    None => p.round_with(cover, 2.0, |_, _| ink::GROUND),
                 }
                 let name = data.album.as_ref().map_or("", |(d, _)| d.title.as_str());
                 p.caption(r, name, 17.0, "Last album", plain);
