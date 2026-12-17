@@ -51,6 +51,8 @@ pub mod link_radio;
 pub mod link_screen;
 pub mod link_start;
 pub mod link_state;
+#[cfg(feature = "home")]
+pub mod list_view;
 pub mod loading_mark;
 #[cfg(feature = "music")]
 pub mod music_core;

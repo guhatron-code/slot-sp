@@ -1,0 +1,321 @@
+#![cfg(feature = "home")]
+
+use slot::list_view::{render, visible_rows, window, Detail, ListData, FOOT};
+
+const GROUND: [u8; 3] = [0x0D, 0x0F, 0x16];
+const PANEL: [u8; 3] = [0x1D, 0x1E, 0x25];
+const HAND: [u8; 3] = [0x2A, 0x2B, 0x34];
+
+fn at(px: &[u8], w: u32, x: u32, y: u32) -> [u8; 3] {
+    let i = ((y * w + x) * 4) as usize;
+    [px[i], px[i + 1], px[i + 2]]
+}
+
+/// How many pixels in a box are not plain ground.
+fn inked(px: &[u8], w: u32, (x0, y0, x1, y1): (u32, u32, u32, u32)) -> usize {
+    (y0..y1)
+        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+        .filter(|&(x, y)| at(px, w, x, y) != GROUND)
+        .count()
+}
+
+fn rows(n: usize) -> Vec<String> {
+    (0..n).map(|i| format!("Game number {i}")).collect()
+}
+
+fn detail() -> Detail {
+    Detail {
+        title: "Super Metroid".into(),
+        meta: "1994 · Action adventure · Nintendo".into(),
+        synopsis: "Samus lands on Zebes. The pirates took the last Metroid. Nothing here is safe."
+            .into(),
+        foot: vec![
+            ("Played".into(), "4 h 20 m".into()),
+            ("Saved".into(), "2h ago".into()),
+        ],
+        ..Detail::default()
+    }
+}
+
+fn data(selected: usize) -> ListData {
+    ListData {
+        console: "Super Nintendo".into(),
+        count: "115 games".into(),
+        rows: rows(11),
+        selected,
+        detail: Some(detail()),
+        empty: None,
+    }
+}
+
+fn png_file(dir: &std::path::Path, name: &str, w: u32, h: u32, rgb: [u8; 3]) -> std::path::PathBuf {
+    let path = dir.join(name);
+    let file = std::fs::File::create(&path).unwrap();
+    let mut e = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+    e.set_color(png::ColorType::Rgb);
+    e.set_depth(png::BitDepth::Eight);
+    let body: Vec<u8> = (0..w * h).flat_map(|_| rgb).collect();
+    e.write_header().unwrap().write_image_data(&body).unwrap();
+    path
+}
+
+#[test]
+fn the_picture_is_the_size_asked_and_opaque() {
+    for (w, h) in [(720, 480), (640, 480)] {
+        let px = render(&data(2), w, h);
+        assert_eq!(px.len(), (w * h * 4) as usize);
+        assert!(px.chunks_exact(4).all(|p| p[3] == 255));
+    }
+}
+
+#[test]
+fn the_foot_strip_is_plain_ground() {
+    let mut d = data(10);
+    d.rows[10] = "A very long name ".repeat(12);
+    for w in [640, 720] {
+        let px = render(&d, w, 480);
+        for y in 480 - FOOT..480 {
+            for x in 0..w {
+                assert_eq!(at(&px, w, x, y), GROUND, "({x},{y}) at {w} wide");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_row_in_hand_has_its_own_fill_and_only_in_its_band() {
+    let (a, b) = (render(&data(1), 720, 480), render(&data(4), 720, 480));
+    assert_ne!(a, b);
+    for (sel, px) in [(1usize, &a), (4, &b)] {
+        let band = (42 + 34 * sel as u32)..(42 + 34 * (sel as u32 + 1));
+        let mut inside = 0;
+        for y in 0..480 {
+            for x in 0..320 {
+                if at(px, 720, x, y) == HAND {
+                    assert!(band.contains(&y), "fill at ({x},{y}) outside row {sel}");
+                    inside += 1;
+                }
+            }
+        }
+        assert!(inside > 5000, "the row in hand is not filled: {inside}");
+    }
+}
+
+#[test]
+fn a_page_holds_eleven_rows() {
+    assert_eq!(visible_rows(480), 11);
+    assert!(42 + visible_rows(480) as u32 * 34 < 480 - FOOT);
+}
+
+#[test]
+fn the_window_keeps_the_row_in_hand_in_view() {
+    for (total, visible) in [(115usize, 11usize), (5, 11), (11, 11), (12, 11), (0, 11)] {
+        for selected in [0, total / 2, total.saturating_sub(1)] {
+            let (start, len) = window(total, selected, visible);
+            assert!(len <= visible && len <= total);
+            assert!(start + len <= total, "{total} {selected}: {start}+{len}");
+            if total > 0 {
+                assert!(
+                    (start..start + len).contains(&selected),
+                    "{total} {selected}: {start}+{len}"
+                );
+            }
+        }
+    }
+    assert_eq!(window(115, 0, 11), (0, 11));
+    assert_eq!(window(115, 57, 11), (52, 11));
+    assert_eq!(window(115, 114, 11), (104, 11));
+    assert_eq!(window(5, 3, 11), (0, 5));
+}
+
+#[test]
+fn a_missing_picture_falls_back_to_the_title_on_a_panel() {
+    let mut d = data(0);
+    d.detail.as_mut().unwrap().art = Some("/nowhere/box.png".into());
+    d.detail.as_mut().unwrap().title = "Super Metroid".into();
+    let px = render(&d, 720, 480);
+    assert_eq!(at(&px, 720, 360, 40), PANEL);
+    assert_eq!(at(&px, 720, 699, 221), GROUND, "the corner is rounded");
+    let words = (360..700)
+        .flat_map(|x| (80..160).map(move |y| (x, y)))
+        .filter(|&(x, y)| at(&px, 720, x, y)[0] > 0xC0)
+        .count();
+    assert!(words > 100, "no title on the panel: {words}");
+}
+
+#[test]
+fn a_picture_is_fitted_not_cropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = data(0);
+    d.detail.as_mut().unwrap().art = Some(png_file(dir.path(), "wide.png", 200, 50, [200, 30, 30]));
+    let px = render(&d, 720, 480);
+    // Scaled to 360 by 90, so it sits at y 75 to 165 and spans the box.
+    assert_eq!(at(&px, 720, 520, 120), [200, 30, 30]);
+    assert_eq!(at(&px, 720, 341, 120), [200, 30, 30]);
+    assert_eq!(at(&px, 720, 698, 120), [200, 30, 30]);
+    assert_eq!(at(&px, 720, 520, 60), GROUND);
+    assert_eq!(at(&px, 720, 520, 180), GROUND);
+    assert_eq!(inked(&px, 720, (340, 18, 700, 70)), 0);
+    assert_eq!(inked(&px, 720, (340, 170, 700, 222)), 0);
+}
+
+#[test]
+fn a_game_with_no_synopsis_says_so() {
+    let mut d = data(0);
+    d.detail.as_mut().unwrap().synopsis.clear();
+    let px = render(&d, 720, 480);
+    let faint = (340..700)
+        .flat_map(|x| (290..309).map(move |y| (x, y)))
+        .filter(|&(x, y)| at(&px, 720, x, y)[0] > 0x60)
+        .count();
+    assert!(faint > 80, "no fallback line: {faint}");
+    assert_eq!(inked(&px, 720, (340, 310, 700, 400)), 0);
+}
+
+#[test]
+fn a_long_synopsis_stops_at_five_lines() {
+    let mut d = data(0);
+    d.detail.as_mut().unwrap().synopsis = "The long road runs on and on. ".repeat(60);
+    let px = render(&d, 720, 480);
+    assert!(inked(&px, 720, (340, 290 + 4 * 19, 700, 290 + 5 * 19)) > 50);
+    assert_eq!(inked(&px, 720, (340, 290 + 5 * 19, 700, 402)), 0);
+    let short = render(&data(0), 720, 480);
+    assert_eq!(inked(&short, 720, (340, 290 + 3 * 19, 700, 402)), 0);
+}
+
+#[test]
+fn the_last_line_ends_in_an_ellipsis() {
+    let mut d = data(0);
+    d.detail.as_mut().unwrap().synopsis = "word ".repeat(300);
+    let px = render(&d, 720, 480);
+    let mut cut = d.clone();
+    cut.detail.as_mut().unwrap().synopsis = "word ".repeat(30);
+    let full = render(&cut, 720, 480);
+    // Five lines of a hundred words end differently from a text that just fills them.
+    assert_ne!(px, full);
+}
+
+#[test]
+fn tracks_replace_the_synopsis() {
+    let mut a = data(0);
+    a.detail.as_mut().unwrap().tracks = vec!["Opening".into(), "Brinstar".into()];
+    let mut b = a.clone();
+    b.detail.as_mut().unwrap().synopsis.clear();
+    let (pa, pb) = (render(&a, 720, 480), render(&b, 720, 480));
+    assert_eq!(pa, pb, "the synopsis still shows beside the tracks");
+    assert_ne!(pa, render(&data(0), 720, 480));
+    assert!(inked(&pa, 720, (340, 290, 700, 290 + 38)) > 100);
+    assert_eq!(inked(&pa, 720, (340, 290 + 2 * 19, 700, 402)), 0);
+}
+
+#[test]
+fn many_tracks_end_with_a_count_of_the_rest() {
+    let mut d = data(0);
+    d.detail.as_mut().unwrap().tracks = (0..9).map(|i| format!("Track {i}")).collect();
+    let px = render(&d, 720, 480);
+    assert!(inked(&px, 720, (340, 290 + 4 * 19, 700, 290 + 5 * 19)) > 40);
+    assert_eq!(inked(&px, 720, (340, 290 + 5 * 19, 700, 402)), 0);
+}
+
+#[test]
+fn the_empty_page_has_a_headline_and_no_art_box() {
+    let d = ListData {
+        console: "Super Nintendo".into(),
+        count: "0 games".into(),
+        empty: Some((
+            "No games yet".into(),
+            "Put your Super Nintendo games in the SNES folder on the card and they will show here."
+                .into(),
+        )),
+        ..ListData::default()
+    };
+    let px = render(&d, 720, 480);
+    assert!(inked(&px, 720, (340, 150, 700, 176)) > 100);
+    assert!(inked(&px, 720, (340, 184, 700, 241)) > 100);
+    assert_eq!(
+        inked(&px, 720, (340, 0, 700, 140)),
+        0,
+        "an art box is drawn"
+    );
+    assert_eq!(inked(&px, 720, (340, 250, 700, 448)), 0);
+}
+
+#[test]
+fn the_foot_facts_sit_under_a_hairline() {
+    let px = render(&data(0), 720, 480);
+    assert_eq!(at(&px, 720, 500, 402), HAND);
+    assert_eq!(at(&px, 720, 339, 402), GROUND);
+    assert!(inked(&px, 720, (340, 414, 700, 434)) > 100);
+}
+
+#[test]
+fn a_very_long_row_name_stays_in_the_panel() {
+    let mut d = data(3);
+    d.rows[3] = "The Legend of an Extremely Long Name That Goes On ".repeat(5);
+    d.rows[5] = "Unbrokenwordthatisfarlongerthanthepanelcouldeverhold".repeat(3);
+    d.console = "A console with a name far too long for its corner of the page".into();
+    for w in [640, 720] {
+        let px = render(&d, w, 480);
+        let edge = 320 * w / 720;
+        for y in 0..480 - FOOT {
+            for x in edge..edge + 20 * w / 720 {
+                assert_eq!(at(&px, w, x, y), GROUND, "({x},{y}) at {w} wide");
+            }
+        }
+    }
+}
+
+/// Set SCRATCH_PNG_DIR to write list-view.png.
+#[test]
+fn a_sample_page_is_written_for_looking_at() {
+    let names = [
+        "Super Mario World",
+        "Super Metroid",
+        "The Legend of Zelda: A Link to the Past",
+        "Chrono Trigger",
+        "Donkey Kong Country 2: Diddy's Kong Quest",
+        "Final Fantasy VI",
+        "F-Zero",
+        "Super Mario Kart",
+        "Secret of Mana",
+        "EarthBound",
+        "Star Fox",
+        "Yoshi's Island",
+        "Contra III: The Alien Wars",
+        "Street Fighter II Turbo: Hyper Fighting",
+    ];
+    let (start, len) = window(names.len(), 3, visible_rows(480));
+    let d = ListData {
+        console: "Super Nintendo".into(),
+        count: "115 games".into(),
+        rows: names[start..start + len]
+            .iter()
+            .map(|n| n.to_string())
+            .collect(),
+        selected: 3 - start,
+        detail: Some(Detail {
+            title: "Chrono Trigger".into(),
+            meta: "1995 · Role playing · Square".into(),
+            synopsis: "A boy meets a girl at a fair and a machine throws her through time. \
+                       Together with a frog, a robot and a cave girl they chase the thing that \
+                       will end the world. Every ending is yours to find."
+                .into(),
+            art: None,
+            tracks: Vec::new(),
+            foot: vec![
+                ("Played".into(), "4 h 20 m".into()),
+                ("Saved".into(), "2h ago".into()),
+            ],
+        }),
+        empty: None,
+    };
+    let px = render(&d, 720, 480);
+    if let Ok(dir) = std::env::var("SCRATCH_PNG_DIR") {
+        let file = std::fs::File::create(format!("{dir}/list-view.png")).unwrap();
+        let mut e = png::Encoder::new(std::io::BufWriter::new(file), 720, 480);
+        e.set_color(png::ColorType::Rgba);
+        e.set_depth(png::BitDepth::Eight);
+        e.write_header().unwrap().write_image_data(&px).unwrap();
+    }
+    assert_eq!(px.len(), 720 * 480 * 4);
+}
