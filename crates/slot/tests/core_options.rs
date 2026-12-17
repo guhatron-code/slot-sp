@@ -57,6 +57,11 @@ fn every_option_slot_sets_is_one_the_core_declares() {
     let _g = common::core_lock();
     let mut ran = 0;
     for which in Core::ALL {
+        // Snes9x takes its options where it is opened, and tests/snes_core.rs checks those against the core.
+        #[cfg(feature = "snes")]
+        if which == Core::Snes9x {
+            continue;
+        }
         let path = dylib_for(which);
         if !path.exists() {
             eprintln!("no {} dylib on this host, skipping", which.as_str());
@@ -355,6 +360,11 @@ fn mgba_answers_the_game_boy_player_logo_except_for_gba_video() {
 fn the_blending_off_slot_sets_is_one_the_core_declares() {
     let _g = common::core_lock();
     for which in Core::ALL {
+        // Snes9x takes its options where it is opened, and tests/snes_core.rs checks those against the core.
+        #[cfg(feature = "snes")]
+        if which == Core::Snes9x {
+            continue;
+        }
         let path = dylib_for(which);
         if !path.exists() {
             eprintln!("no {} dylib on this host, skipping", which.as_str());

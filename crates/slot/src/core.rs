@@ -363,6 +363,18 @@ fn init_options(core: Core) -> &'static [(&'static str, &'static str)] {
     }
 }
 
+/// Whether the core has a frameskip to put on auto. Gambatte, Snes9x and the music player declare none.
+fn has_frameskip(which: Core) -> bool {
+    match which {
+        Core::Gambatte => false,
+        #[cfg(feature = "snes")]
+        Core::Snes9x => false,
+        #[cfg(feature = "music")]
+        Core::Music => false,
+        _ => true,
+    }
+}
+
 pub fn apply_core_options(
     core: &mut LibretroCore,
     which: Core,
@@ -372,7 +384,7 @@ pub fn apply_core_options(
     colour: bool,
     palette: Option<GbColors>,
 ) {
-    if which != Core::Gambatte {
+    if has_frameskip(which) {
         core.set_option(&format!("{}_frameskip", which.as_str()), "auto");
     }
     if which == Core::Mgba {
