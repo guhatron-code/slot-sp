@@ -107,6 +107,8 @@ pub mod studio_faces;
 pub mod studio_view;
 #[cfg(feature = "home")]
 pub mod synopsis;
+#[cfg(feature = "home")]
+pub mod tabs;
 pub mod thumb;
 #[cfg(all(feature = "snes", feature = "home"))]
 pub mod trip;

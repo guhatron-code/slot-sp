@@ -230,6 +230,7 @@ impl App {
             selected: cursor.saturating_sub(start),
             detail,
             empty,
+            tabs: self.list_tabs(),
         }
     }
 
@@ -242,6 +243,7 @@ impl App {
         match (leaf, self.music_menu.nav.depth() > 1) {
             (true, _) => &[("A", "Play"), ("B", "Back")],
             (false, true) => &[("A", "Open"), ("B", "Back")],
+            (false, false) if cfg!(feature = "snes") => &[("A", "Open"), ("L R", "Tabs")],
             (false, false) => &[("A", "Open"), ("L R", "Console")],
         }
     }

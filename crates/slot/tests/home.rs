@@ -1,4 +1,6 @@
 #![cfg(feature = "home")]
+// The personal build lays Home out anew, so the old layout's tests and their helpers stand down there.
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 
 mod common;
 
@@ -46,6 +48,7 @@ fn data(last: bool, recents: usize, saves: usize, album: bool, games: usize) -> 
         played_secs: 31 * 3600,
         packed: None,
         pick: None,
+        ..HomeData::default()
     }
 }
 
@@ -66,6 +69,8 @@ fn picture(dir: &std::path::Path, name: &str, w: u32, h: u32, rgb: [u8; 3]) -> s
     path
 }
 
+/// The personal build lays Home out anew; `home_plain` covers its tiles and moves.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn box_art_and_the_album_cover_fill_their_tiles() {
     let d = tempfile::tempdir().unwrap();
@@ -134,6 +139,8 @@ fn an_age_reads_in_the_largest_unit_that_fits() {
     assert_eq!(spoken(3 * 3600 + 5 * 60), "3 h 05 m");
 }
 
+/// The personal build lays Home out anew; `home_plain` covers its tiles and moves.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_highlight_walks_the_tiles_and_stops_at_the_edges() {
     // Continue, one save and one recent game beside it, and the album and Random along the foot.
@@ -162,6 +169,8 @@ fn the_highlight_walks_the_tiles_and_stops_at_the_edges() {
     assert_eq!(full.step(Tile::Continue, Dir::Down), Tile::Random);
 }
 
+/// The personal build lays Home out anew; `home_plain` covers its tiles and moves.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn a_fresh_card_has_only_what_it_can_offer() {
     let empty = data(false, 0, 0, false, 0);
@@ -326,6 +335,8 @@ fn a_game_going_straight_back_in_and_a_one_cart_card_skip_home() {
     assert!(!boot(one.path()).home_open());
 }
 
+/// The personal build lays Home out anew; `home_plain` covers its tiles and moves.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn continue_puts_the_last_game_in_and_a_recent_only_shows_it() {
     let d = card(&["Fusion", "Emerald"], None);
@@ -350,6 +361,8 @@ fn continue_puts_the_last_game_in_and_a_recent_only_shows_it() {
     assert_eq!(a.selected_cart().map(|c| c.stem.as_str()), Some("Emerald"));
 }
 
+/// The personal build lays Home out anew; `home_plain` covers its tiles and moves.
+#[cfg(not(feature = "geist"))]
 #[test]
 fn the_latest_saves_are_listed_newest_first_and_random_lands_on_a_game() {
     let d = card(&["Fusion", "Emerald", "Zero"], None);

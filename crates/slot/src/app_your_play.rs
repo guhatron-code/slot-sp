@@ -13,6 +13,8 @@ pub(super) struct YourPlayView {
     page: Vec<u8>,
     size: (u32, u32),
     version: u64,
+    /// Opened from Home's play tile, where B goes back to.
+    from_home: bool,
 }
 
 impl App {
@@ -44,15 +46,27 @@ impl App {
             page,
             size,
             version: self.home_version,
+            from_home: false,
         });
         self.phase = Phase::YourPlay;
     }
 
+    /// Opens the page from Home's play tile; Home stays open under it, to come back to.
+    pub(super) fn open_your_play_from_home(&mut self) {
+        self.open_your_play();
+        if let Some(v) = &mut self.your_play {
+            v.from_home = true;
+        }
+    }
+
     pub(super) fn your_play_input(&mut self, action: Action) {
         if action == Action::GbaDown(Btn::B) || action == Action::QuickMenu {
-            self.your_play = None;
-            self.phase = Phase::QuickMenu {
-                row: QuickRow::YourPlay,
+            let home = self.your_play.take().is_some_and(|v| v.from_home);
+            self.phase = match home && action == Action::GbaDown(Btn::B) {
+                true => Phase::Shelf,
+                false => Phase::QuickMenu {
+                    row: QuickRow::YourPlay,
+                },
             };
         }
     }

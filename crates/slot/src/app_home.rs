@@ -48,6 +48,16 @@ fn music() -> Option<Platform> {
     None
 }
 
+/// The wide picture made for Home's tiles, when the card has one: `Thumbs/<console>/<game>.png`.
+#[cfg(feature = "snes")]
+pub fn home_thumb(root: &std::path::Path, platform: Platform, stem: &str) -> Option<PathBuf> {
+    let path = root
+        .join("Thumbs")
+        .join(platform.dir_name())
+        .join(format!("{stem}.png"));
+    path.is_file().then_some(path)
+}
+
 fn game_of(cart: &Cart) -> Game {
     Game {
         platform: cart.platform,
@@ -67,14 +77,19 @@ impl App {
 
     /// The page's picture and the count that changes whenever it is redrawn, for the frontend to upload.
     pub fn home_page(&self) -> Option<(u64, &[u8], u32, u32)> {
-        let page = self
-            .home
+        // Home stays open under "Your play" and the Settings tab when they were opened from it, so those
+        // come first when they are on screen.
+        #[cfg(feature = "snes")]
+        if let Some(page) = self
+            .your_play_picture()
+            .or_else(|| self.settings_tab_picture())
+        {
+            return Some(page);
+        }
+        self.home
             .as_ref()
             .map(|v| (v.version, v.page.as_slice(), v.size.0, v.size.1))
-            .or_else(|| self.list_picture());
-        #[cfg(all(feature = "snes", feature = "home"))]
-        let page = page.or_else(|| self.your_play_picture());
-        page
+            .or_else(|| self.list_picture())
     }
 
     pub fn set_home_face(&mut self, tex: TexId) {
@@ -150,7 +165,7 @@ impl App {
     }
 
     /// Leaves Home for the shelf, the list sliding in from the right when it is the list that shows.
-    fn leave_home(&mut self) {
+    pub(super) fn leave_home(&mut self) {
         let version = self.home.as_ref().map(|v| v.version);
         if Motion::on() && self.list_on && version == Some(self.motion.latest) {
             let (now, w) = (self.now(), self.home_size().0 as f32);
@@ -280,7 +295,7 @@ impl App {
             .take(home::RECENTS_SHOWN)
             .copied()
             .collect();
-        HomeData {
+        let data = HomeData {
             last,
             last_art: games.first().and_then(|cart| art(cart)),
             recents_art: beside.iter().map(|cart| art(cart)).collect(),
@@ -295,7 +310,89 @@ impl App {
             played_secs: self.playtime.total_but(music()),
             packed: self.packed_line(now),
             pick: self.pick_tile(),
+            ..HomeData::default()
+        };
+        #[cfg(feature = "snes")]
+        let data = {
+            let mut data = data;
+            self.home_plain(&mut data, &games, now);
+            data
+        };
+        data
+    }
+
+    /// What the personal build's Home shows beyond the rest: the pictures and lines of Continue and of the
+    /// games to pick up again, the week's play, and the row of tabs.
+    #[cfg(feature = "snes")]
+    fn home_plain(&self, data: &mut HomeData, games: &[&Cart], now: i64) {
+        let newest = |cart: &Cart| {
+            let entry = self.ring_of(cart)?.list().ok()?.into_iter().next()?;
+            let at = slot_store::parse_stamp(&entry.stamp)?;
+            Some((at, entry.thumb))
+        };
+        let picture = |cart: &Cart, save: Option<&std::path::PathBuf>| {
+            let root = self.root.as_deref();
+            root.and_then(|root| home_thumb(root, cart.platform, &cart.stem))
+                .or_else(|| save.filter(|p| p.is_file()).cloned())
+                .or_else(|| root.and_then(|r| crate::blurb::box_art(r, cart.platform, &cart.stem)))
+                .or_else(|| cart.label.clone())
+        };
+        if let Some(cart) = games.first() {
+            let save = newest(cart);
+            data.last_picture = picture(cart, save.as_ref().map(|(_, p)| p));
+            let secs = self.playtime.of(cart.platform, &cart.stem);
+            let mut note = format!(
+                "{} · {} played",
+                cart.platform.name(),
+                crate::playtime::spoken(secs)
+            );
+            if let Some((at, _)) = &save {
+                note.push_str(&format!(" · saved {}", home::ago(now, *at)));
+            }
+            data.last_note = note;
         }
+        data.again = games
+            .iter()
+            .skip(1)
+            .take(home::AGAIN_SHOWN)
+            .map(|cart| {
+                let save = newest(cart);
+                home::Again {
+                    game: game_of(cart),
+                    picture: picture(cart, save.as_ref().map(|(_, p)| p)),
+                    note: match &save {
+                        Some((at, _)) => format!("Saved {}", home::ago(now, *at)),
+                        None => cart.platform.name().to_string(),
+                    },
+                }
+            })
+            .collect();
+        data.week = self.week_tile(data.played_secs, data.packed.clone());
+        // Home is worked out before it opens, so its own tab, the first, is lit here.
+        data.tabs = self.tab_row().map(|row| crate::tabs::TabRow {
+            lit: Some(0),
+            ..row
+        });
+    }
+
+    /// The play tile's two lines: the hours played this week, and the days in a row, else when the card was
+    /// packed, else the time played in all.
+    #[cfg(feature = "snes")]
+    fn week_tile(&self, played: u64, packed: Option<String>) -> Option<(String, String)> {
+        let log = self
+            .root
+            .as_deref()
+            .map(crate::sessions::read)
+            .unwrap_or_default();
+        let stats = crate::sessions::stats(&log, self.utc_secs(), self.state.zone);
+        let name = format!("{} this week", crate::your_play::figure(stats.week));
+        let note = match stats.streak {
+            0 => packed
+                .unwrap_or_else(|| format!("{} played in all", crate::playtime::spoken(played))),
+            1 => "1 day in a row".to_string(),
+            n => format!("{n} days in a row"),
+        };
+        Some((name, note))
     }
 
     /// The Random tile's question and its small line, for the personal build.
@@ -444,8 +541,13 @@ impl App {
         let Some(view) = &self.home else {
             return;
         };
+        let plain = cfg!(feature = "geist");
         let (game, play, load): (Option<Game>, bool, Option<PathBuf>) = match tile {
             Tile::Continue => (view.data.last.as_ref().map(|l| l.0.clone()), true, None),
+            // The personal build's games beside Continue go straight in, as Continue does.
+            Tile::Recent(i) if plain => {
+                (view.data.again.get(i).map(|a| a.game.clone()), true, None)
+            }
             Tile::Recent(i) => (view.data.recents.get(i).map(|r| r.0.clone()), false, None),
             Tile::Save(i) => match view.data.saves.get(i) {
                 Some(save) => (Some(save.game.clone()), true, Some(save.state.clone())),
@@ -453,6 +555,11 @@ impl App {
             },
             Tile::Album => (view.data.album.as_ref().map(|a| a.0.clone()), true, None),
             Tile::Random => (self.random_game(), false, None),
+            Tile::Play => {
+                #[cfg(feature = "snes")]
+                self.open_your_play_from_home();
+                return;
+            }
         };
         let Some(game) = game else {
             return;
@@ -560,6 +667,9 @@ impl App {
             if let Some(old) = self.motion.back(s.from) {
                 let ground = motion::colour(crate::list_view::geometry(view.size.0).ground);
                 motion::draw_slide(out, (tex, old), (w, h), home::FOOT as f32, &s, now, ground);
+                if view.data.tabs.is_some() {
+                    self.still_tabs(out, tex, (w, h));
+                }
                 return true;
             }
         }

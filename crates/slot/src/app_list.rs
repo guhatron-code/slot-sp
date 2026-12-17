@@ -217,7 +217,16 @@ impl App {
             selected: index.saturating_sub(start),
             detail,
             empty,
+            tabs: self.list_tabs(),
         }
+    }
+
+    /// The row of tabs over a list page, in the personal build.
+    pub(super) fn list_tabs(&self) -> Option<crate::tabs::TabRow> {
+        #[cfg(feature = "snes")]
+        return self.tab_row();
+        #[cfg(not(feature = "snes"))]
+        None
     }
 
     /// Redraws the list when the shelf, the game in hand or the panel has changed.
@@ -272,8 +281,9 @@ impl App {
         let data = self.list_data(size.1);
         let mut page = list_view::render(&data, size.0, size.1);
         let hints: &[(&str, &str)] = match data.rows.is_empty() {
+            true if cfg!(feature = "snes") => &[("L R", "Tabs")],
             true => &[("L R", "Console")],
-            false if cfg!(feature = "snes") => &[("A", "Play"), ("X", "Mark"), ("L R", "Console")],
+            false if cfg!(feature = "snes") => &[("A", "Play"), ("X", "Mark"), ("L R", "Tabs")],
             false => &[("A", "Play"), ("L R", "Console")],
         };
         #[cfg(feature = "music")]
@@ -416,6 +426,7 @@ impl App {
                     now,
                     motion::colour(g.ground),
                 );
+                self.still_tabs(out, tex, (w, h));
                 return true;
             }
         }
@@ -496,6 +507,15 @@ impl App {
             motion::part_in(out, old, (w, h), (0.0, 0.0), above, fade);
         }
         true
+    }
+
+    /// Lays the new page's row of tabs over a page sliding in, so that the row stays where it is and only its
+    /// lit tab changes.
+    pub(super) fn still_tabs(&self, out: &mut Vec<Draw>, tex: slot_gfx::TexId, (w, h): (f32, f32)) {
+        if self.list_tabs().is_some() {
+            let band = (0.0, 0.0, w, crate::tabs::TABS_H as f32);
+            motion::part_in(out, tex, (w, h), (0.0, 0.0), band, 1.0);
+        }
     }
 
     /// Takes a press while the list is up. Returns whether it was the list's to take.

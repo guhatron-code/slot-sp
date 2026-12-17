@@ -8,6 +8,9 @@ mod list_wiring;
 #[path = "app_music_nav.rs"]
 mod music_menu;
 #[cfg(all(feature = "snes", feature = "home"))]
+#[path = "app_tabs.rs"]
+mod tabs_view;
+#[cfg(all(feature = "snes", feature = "home"))]
 #[path = "app_your_play.rs"]
 mod your_play_view;
 
@@ -896,6 +899,9 @@ pub struct App {
     sessions: crate::sessions::SessionLog,
     #[cfg(all(feature = "snes", feature = "home"))]
     your_play: Option<your_play_view::YourPlayView>,
+    /// The settings menu opened as the last of the tabs, with the picture of the row laid over its top.
+    #[cfg(all(feature = "snes", feature = "home"))]
+    settings_tab: Option<tabs_view::SettingsTab>,
     /// Shelves are shown as lists with box art, not as carts.
     #[cfg(feature = "home")]
     list_on: bool,
@@ -1545,6 +1551,8 @@ impl App {
             sessions: crate::sessions::SessionLog::default(),
             #[cfg(all(feature = "snes", feature = "home"))]
             your_play: None,
+            #[cfg(all(feature = "snes", feature = "home"))]
+            settings_tab: None,
             #[cfg(feature = "home")]
             list_on: false,
             #[cfg(feature = "home")]
@@ -6879,6 +6887,8 @@ impl App {
         }
         match self.phase {
             Phase::Shelf => match action {
+                #[cfg(all(feature = "snes", feature = "home"))]
+                _ if self.tabs_input(action) => {}
                 #[cfg(feature = "home")]
                 _ if self.home_input(action) => {}
                 #[cfg(feature = "home")]
@@ -7021,7 +7031,13 @@ impl App {
             }
             #[cfg(all(feature = "snes", feature = "home"))]
             Phase::YourPlay => self.your_play_input(action),
-            Phase::QuickMenu { row } => self.quick_menu_input(row, action),
+            Phase::QuickMenu { row } => {
+                #[cfg(all(feature = "snes", feature = "home"))]
+                if self.tabs_input(action) {
+                    return;
+                }
+                self.quick_menu_input(row, action)
+            }
             Phase::Networks { .. } => self.networks_input(action),
             Phase::NetworkScan { .. } => self.network_scan_input(action),
             Phase::NetworkPage { .. } => self.network_page_input(action),
@@ -8315,6 +8331,8 @@ impl App {
         self.tick_night(dt);
         #[cfg(feature = "home")]
         self.home_tick(dt);
+        #[cfg(all(feature = "snes", feature = "home"))]
+        self.settings_tab_tick();
         #[cfg(feature = "home")]
         self.list_tick();
         // A disc that stops with the screen off lets the device go to sleep after all.
@@ -9556,6 +9574,8 @@ impl App {
                 self.draw_menu_moving(out, |out, hand| menu.draw_with(out, hand));
                 #[cfg(not(feature = "home"))]
                 menu.draw(out);
+                #[cfg(all(feature = "snes", feature = "home"))]
+                self.draw_settings_tab(out);
                 if !self.two_panels {
                     slot_ui::draw_corners(
                         self.canvas(),

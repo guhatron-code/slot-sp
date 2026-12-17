@@ -188,28 +188,29 @@ mod frames {
         let mut f = Frontend::boot(Box::new(SimPlatform::at(d.path().to_path_buf())));
         f.upload_faces(&mut c);
         let before = settle(&mut f, &mut c);
-        assert_eq!(at(&before, 15, 60), HAND, "the first row is not in hand");
+        // The rows start under the row of tabs, at 67, and are 34 tall.
+        assert_eq!(at(&before, 15, 85), HAND, "the first row is not in hand");
         f.app_mut().apply(Action::GbaDown(Btn::Down));
         f.app_mut().apply(Action::GbaUp(Btn::Down));
         let start = frame(&mut f, &mut c, 0.0);
         keep(&start, "row-start");
-        assert_eq!(at(&start, 15, 60), HAND, "the fill left before it moved");
-        assert_eq!(at(&start, 15, 100), SIDE);
+        assert_eq!(at(&start, 15, 85), HAND, "the fill left before it moved");
+        assert_eq!(at(&start, 15, 125), SIDE);
         let mid = frame(&mut f, &mut c, 30.0);
         keep(&mid, "row-mid");
         // A third of the way in time and most of the way there: the fill spans both rows' bands.
         assert_eq!(
-            at(&mid, 15, 50),
+            at(&mid, 15, 75),
             SIDE,
             "the fill did not leave the first row"
         );
-        assert_eq!(at(&mid, 15, 70), HAND, "the fill is not on its way");
-        assert_eq!(at(&mid, 15, 104), SIDE, "the fill got there at once");
+        assert_eq!(at(&mid, 15, 95), HAND, "the fill is not on its way");
+        assert_eq!(at(&mid, 15, 129), SIDE, "the fill got there at once");
         let after = settle(&mut f, &mut c);
         keep(&after, "row-settled");
-        assert_eq!(at(&after, 15, 60), SIDE);
+        assert_eq!(at(&after, 15, 85), SIDE);
         assert_eq!(
-            at(&after, 15, 100),
+            at(&after, 15, 125),
             HAND,
             "the fill did not settle on the second row"
         );
@@ -237,7 +238,8 @@ mod frames {
         let mut f = Frontend::boot(Box::new(SimPlatform::at(d.path().to_path_buf())));
         f.upload_faces(&mut c);
         let before = settle(&mut f, &mut c);
-        assert_eq!(at(&before, 4, 228), SIDE);
+        // Looked at along y 235, under the picture beside the list and over the title.
+        assert_eq!(at(&before, 4, 235), SIDE);
         f.app_mut().apply(Action::NextShelf);
         frame(&mut f, &mut c, 0.0);
         let mid = frame(&mut f, &mut c, 40.0);
@@ -245,11 +247,11 @@ mod frames {
         // A quarter of the time in, the new page's left edge is a little left of the middle; to its left
         // is the right-hand side of the page going out.
         let edge = (0..OUT_W)
-            .find(|x| at(&mid, *x, 228) == SIDE && at(&mid, x.saturating_sub(1), 228) != SIDE)
+            .find(|x| at(&mid, *x, 235) == SIDE && at(&mid, x.saturating_sub(1), 235) != SIDE)
             .expect("no page edge in the frame");
         assert!((200..420).contains(&edge), "the new page is at {edge}");
         assert_eq!(
-            at(&mid, 4, 228),
+            at(&mid, 4, 235),
             GROUND,
             "the old page did not move out to the left"
         );
@@ -261,7 +263,7 @@ mod frames {
         let after = settle(&mut f, &mut c);
         keep(&after, "console-settled");
         assert_eq!(
-            at(&after, 4, 228),
+            at(&after, 4, 235),
             SIDE,
             "the new page did not settle in place"
         );
@@ -306,9 +308,9 @@ mod frames {
         assert!(f.app().home_open(), "slot did not open on Home");
         let white = |p: [u8; 3]| p.iter().all(|c| *c > 0xE8);
         let before = settle(&mut f, &mut c);
-        // Continue is lit; the tile beside it, from (453, 16), 251 by 132, is not.
+        // Continue is lit; the game beside it, from (541, 16), 163 by 95, is not.
         assert!(white(at(&before, 15, 100)), "Continue is not lit");
-        assert!(!white(at(&before, 452, 60)));
+        assert!(!white(at(&before, 540, 60)));
         f.app_mut().apply(Action::GbaDown(Btn::Right));
         // A movement is timed from the frame that first shows it, which is the one after the press.
         frame(&mut f, &mut c, 0.0);
@@ -316,7 +318,7 @@ mod frames {
         let mid = frame(&mut f, &mut c, 30.0);
         keep(&mid, "home-mid");
         assert!(!white(at(&mid, 15, 100)), "Continue's edge stayed");
-        assert!(!white(at(&mid, 452, 60)), "the edge got there at once");
+        assert!(!white(at(&mid, 540, 60)), "the edge got there at once");
         let lit = |px: &[u8]| (100..440).filter(|x| white(at(px, *x, 25))).count();
         assert!(
             lit(&mid) >= lit(&before) + 2,
@@ -325,7 +327,7 @@ mod frames {
         let after = settle(&mut f, &mut c);
         keep(&after, "home-settled");
         assert!(
-            white(at(&after, 452, 60)),
+            white(at(&after, 540, 60)),
             "the edge did not settle on the new tile"
         );
         assert!(!white(at(&after, 15, 100)));

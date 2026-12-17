@@ -20,6 +20,14 @@ pub struct Save {
     pub age: String,
 }
 
+/// A game in the column beside Continue in the personal build: its picture and the line under its name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Again {
+    pub game: Game,
+    pub picture: Option<PathBuf>,
+    pub note: String,
+}
+
 #[derive(Default)]
 pub struct HomeData {
     /// The game played last, its newest save's picture, and how long it has been played.
@@ -43,6 +51,17 @@ pub struct HomeData {
     /// The Random tile's question and small line, when the build asks how long there is. Without it the
     /// tile says "Random game".
     pub pick: Option<(String, String)>,
+    /// The personal build's Continue picture: a wide picture made for it, else the newest save's, else box
+    /// art, else the label.
+    pub last_picture: Option<PathBuf>,
+    /// The line under Continue's name there: the console, the time played and when it was saved.
+    pub last_note: String,
+    /// Pick up again: the games played before the last, newest first, up to three.
+    pub again: Vec<Again>,
+    /// The play tile: the hours played this week, and the line under them.
+    pub week: Option<(String, String)>,
+    /// The row of tabs across the top, when the shelves are lists.
+    pub tabs: Option<crate::tabs::TabRow>,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -52,6 +71,8 @@ pub enum Tile {
     Save(usize),
     Album,
     Random,
+    /// The personal build's play tile, which opens "Your play".
+    Play,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -66,6 +87,8 @@ pub enum Dir {
 pub const BESIDE: usize = 2;
 pub const RECENTS_SHOWN: usize = BESIDE;
 pub const SAVES_SHOWN: usize = BESIDE;
+/// How many games the personal build stacks beside Continue.
+pub const AGAIN_SHOWN: usize = 3;
 
 impl HomeData {
     /// The tiles stacked to the right of Continue.
@@ -92,6 +115,9 @@ impl HomeData {
 
     /// Where the highlight starts: on Continue when there is a game to continue.
     pub fn first(&self) -> Option<Tile> {
+        if cfg!(feature = "geist") {
+            return self.tiles().first().copied();
+        }
         match self.last {
             Some(_) => Some(Tile::Continue),
             None => self.beside().first().or(self.foot().first()).copied(),
@@ -100,6 +126,9 @@ impl HomeData {
 
     /// The tile a press of `dir` moves the highlight to; it stays put at an edge.
     pub fn step(&self, at: Tile, dir: Dir) -> Tile {
+        if cfg!(feature = "geist") {
+            return self.step_by_place(at, dir);
+        }
         let (beside, foot) = (self.beside(), self.foot());
         let or_stay = |t: Option<&Tile>| t.copied().unwrap_or(at);
         if at == Tile::Continue {
@@ -128,6 +157,78 @@ impl HomeData {
             };
         }
         at
+    }
+}
+
+impl HomeData {
+    /// The personal build's tiles that can be picked, in order: Continue, the games beside it top to bottom,
+    /// then the strip along the foot left to right.
+    pub fn tiles(&self) -> Vec<Tile> {
+        let mut tiles = Vec::new();
+        if self.last.is_some() {
+            tiles.push(Tile::Continue);
+            tiles.extend((0..self.again.len().min(AGAIN_SHOWN)).map(Tile::Recent));
+        }
+        if self.games > 0 {
+            tiles.push(Tile::Random);
+        }
+        if self.album.is_some() {
+            tiles.push(Tile::Album);
+        }
+        tiles.push(Tile::Play);
+        tiles
+    }
+
+    /// The tile a press of `dir` moves to, worked out from where the tiles are: the nearest one that way that
+    /// lines up with this one, the one that lines up most when two are as near, and the earlier in `tiles`
+    /// when that is even. It stays put when there is none.
+    fn step_by_place(&self, at: Tile, dir: Dir) -> Tile {
+        let rect = |t: Tile| tile_rect(self, t, 720, 480);
+        let Some((x, y, w, h)) = rect(at) else {
+            return at;
+        };
+        let (x, y, w, h) = (x as i64, y as i64, w as i64, h as i64);
+        let overlap = |a0: i64, a1: i64, b0: i64, b1: i64| a1.min(b1) - a0.max(b0);
+        let mut best: Option<((i64, i64, usize), Tile)> = None;
+        for (n, t) in self.tiles().into_iter().enumerate() {
+            let Some((tx, ty, tw, th)) = rect(t).filter(|_| t != at) else {
+                continue;
+            };
+            let (tx, ty, tw, th) = (tx as i64, ty as i64, tw as i64, th as i64);
+            let (gap, along) = match dir {
+                Dir::Right => (tx - (x + w), overlap(y, y + h, ty, ty + th)),
+                Dir::Left => (x - (tx + tw), overlap(y, y + h, ty, ty + th)),
+                Dir::Down => (ty - (y + h), overlap(x, x + w, tx, tx + tw)),
+                Dir::Up => (y - (ty + th), overlap(x, x + w, tx, tx + tw)),
+            };
+            if gap < 0 || along <= 0 {
+                continue;
+            }
+            let key = (gap, -along, n);
+            if best.is_none_or(|(k, _)| key < k) {
+                best = Some((key, t));
+            }
+        }
+        best.map_or(at, |(_, t)| t)
+    }
+}
+
+/// How long ago `then` was, as the personal build's Home says it: "just now", "5 m ago", "2 h ago",
+/// "yesterday", "3 days ago", "last week", "3 weeks ago", "4 months ago".
+pub fn ago(now: i64, then: i64) -> String {
+    let s = (now - then).max(0);
+    let days = s / 86_400;
+    match s {
+        0..=59 => "just now".into(),
+        60..=3599 => format!("{} m ago", s / 60),
+        3600..=86_399 => format!("{} h ago", s / 3600),
+        _ => match days {
+            1 => "yesterday".into(),
+            2..=6 => format!("{days} days ago"),
+            7..=13 => "last week".into(),
+            14..=59 => format!("{} weeks ago", days / 7),
+            _ => format!("{} months ago", days / 30),
+        },
     }
 }
 
@@ -221,6 +322,11 @@ impl Page {
 
     /// A picture filling a tile to its rounded corners, darkened toward the foot so type reads on it.
     fn face(&mut self, path: Option<&PathBuf>, r: Rect) -> bool {
+        self.face_from(path, r, 0.3)
+    }
+
+    /// The same, the darkening starting `from` of the way down.
+    fn face_from(&mut self, path: Option<&PathBuf>, r: Rect, from: f32) -> bool {
         let (_, _, w, h) = r;
         let Some(px) = path.and_then(|p| tile_picture(p, w, h)) else {
             return false;
@@ -230,7 +336,7 @@ impl Page {
             [px[i], px[i + 1], px[i + 2], 255]
         });
         self.round_with(r, ROUND, |_, y| {
-            let t = ((y as f32 / h as f32 - 0.3) / 0.7).clamp(0.0, 1.0);
+            let t = ((y as f32 / h as f32 - from) / (1.0 - from)).clamp(0.0, 1.0);
             [ink::VEIL[0], ink::VEIL[1], ink::VEIL[2], (t * 235.0) as u8]
         });
         true
@@ -289,6 +395,33 @@ impl Page {
         for yy in 0..h.min(self.h - y) {
             let to = (((y + yy) * self.w + x) * 4) as usize;
             let cols = w.min(self.w - x) as usize * 4;
+            let from = (yy * w * 4) as usize;
+            self.rgba[to..to + cols].copy_from_slice(&tile[from..from + cols]);
+        }
+    }
+
+    /// One line of type at one size in a box, cut short with an ellipsis when it does not fit.
+    fn cut(&mut self, text: &str, (x, y, w, h): Rect, px: f32, c: [u8; 3]) {
+        if text.is_empty() || w == 0 || h == 0 || x >= self.w || y + h > self.h {
+            return;
+        }
+        let w = w.min(self.w - x);
+        let (lines, px, tracking) = crate::list_view::wrapped(text, w as f32, px, 1);
+        let layout = slot_ui::text::Layout {
+            lines,
+            px,
+            tracking,
+        };
+        let mut tile = vec![0u8; (w * h * 4) as usize];
+        let cols = w as usize * 4;
+        for yy in 0..h {
+            let from = (((y + yy) * self.w + x) * 4) as usize;
+            let to = (yy * w * 4) as usize;
+            tile[to..to + cols].copy_from_slice(&self.rgba[from..from + cols]);
+        }
+        slot_ui::text::draw_left(&mut tile, w, h, &layout, 0.0, c);
+        for yy in 0..h {
+            let to = (((y + yy) * self.w + x) * 4) as usize;
             let from = (yy * w * 4) as usize;
             self.rgba[to..to + cols].copy_from_slice(&tile[from..from + cols]);
         }
@@ -379,8 +512,71 @@ fn places(data: &HomeData, w: u32, h: u32) -> Places {
     }
 }
 
+/// Where the personal build's tiles are on a page `w` by `h`: Continue, the games beside it, and the strip
+/// along the foot (the pick, the album, the play tile).
+struct Spots {
+    big: Rect,
+    again: Vec<Rect>,
+    strip: [Rect; 3],
+}
+
+/// Continue's size in the design, which the games beside it keep the shape of.
+const BIG: (u32, u32) = (515, 300);
+
+fn spots(data: &HomeData, w: u32, h: u32) -> Spots {
+    let (m, gap, stack) = (16u32, 10u32, 8u32);
+    let top = match data.tabs {
+        Some(_) => crate::tabs::TABS_H + 12,
+        None => m,
+    };
+    let bottom = h.saturating_sub(FOOT + 12);
+    let inner = w.saturating_sub(2 * m);
+    let big_w = inner * BIG.0 / (720 - 2 * m);
+    let side_w = inner.saturating_sub(big_w + gap);
+    // The strip along the foot keeps at least this much of the page.
+    let top_h = BIG.1.min(bottom.saturating_sub(top + gap + 60));
+    let card_h = top_h.saturating_sub(2 * stack).div_ceil(3);
+    let shown = data.again.len().min(AGAIN_SHOWN);
+    let again = (0..shown)
+        .map(|i| {
+            let y = match i {
+                2 => top + top_h - card_h,
+                i => top + i as u32 * (card_h + stack),
+            };
+            (m + big_w + gap, y, side_w, card_h)
+        })
+        .collect();
+    let low_y = top + top_h + gap;
+    let low_h = bottom.saturating_sub(low_y);
+    let cell_w = inner.saturating_sub(2 * gap) / 3;
+    let cell = |i: u32| {
+        let x = m + i * (cell_w + gap);
+        let width = match i {
+            2 => (m + inner).saturating_sub(x),
+            _ => cell_w,
+        };
+        (x, low_y, width, low_h)
+    };
+    Spots {
+        big: (m, top, big_w, top_h),
+        again,
+        strip: [cell(0), cell(1), cell(2)],
+    }
+}
+
 /// Where `tile` is on a page `w` by `h`, as x, y, width and height; its lit edge is `RING` outside that.
 pub fn tile_rect(data: &HomeData, tile: Tile, w: u32, h: u32) -> Option<(u32, u32, u32, u32)> {
+    if cfg!(feature = "geist") {
+        let at = spots(data, w, h);
+        return match tile {
+            Tile::Continue => Some(at.big),
+            Tile::Recent(i) => at.again.get(i).copied(),
+            Tile::Random => Some(at.strip[0]),
+            Tile::Album => Some(at.strip[1]),
+            Tile::Play => Some(at.strip[2]),
+            Tile::Save(_) => None,
+        };
+    }
     let at = places(data, w, h);
     if tile == Tile::Continue {
         return Some(at.big);
@@ -422,6 +618,9 @@ fn tile_picture(path: &PathBuf, w: u32, h: u32) -> Option<std::sync::Arc<Vec<u8>
 /// The page as an opaque RGBA picture `w` by `h`, with `cursor` lit. The strip `FOOT` high along the
 /// bottom is left bare for the clock and the battery.
 pub fn render(data: &HomeData, cursor: Option<Tile>, w: u32, h: u32) -> Vec<u8> {
+    if cfg!(feature = "geist") {
+        return render_plain(data, cursor, w, h);
+    }
     let mut p = Page {
         w,
         h,
@@ -547,5 +746,165 @@ pub fn render(data: &HomeData, cursor: Option<Tile>, w: u32, h: u32) -> Vec<u8> 
         _ => &[("A", "Open"), ("R", "Shelves")],
     };
     crate::bar::paint(&mut p.rgba, w, h, hints);
+    p.rgba
+}
+
+/// The personal build's Home: Continue large on the left, the games to pick up again stacked beside it as
+/// smaller copies of it, and a strip of three tiles along the foot.
+fn render_plain(data: &HomeData, cursor: Option<Tile>, w: u32, h: u32) -> Vec<u8> {
+    let mut p = Page {
+        w,
+        h,
+        rgba: ink::GROUND.repeat((w * h) as usize),
+    };
+    let lit = |t: Tile| cursor == Some(t);
+    let at = spots(data, w, h);
+
+    let big = at.big;
+    let (x, y, bw, bh) = big;
+    match &data.last {
+        Some((game, ..)) => {
+            p.tile(big, lit(Tile::Continue), ink::PANEL, ink::EDGE);
+            p.face_from(data.last_picture.as_ref(), big, 0.38);
+            let (tx, tw) = (x + 14, bw.saturating_sub(28));
+            let foot = y + bh;
+            p.line(
+                "Continue",
+                (tx, foot.saturating_sub(86), tw, 18),
+                13.0,
+                Set::Left,
+                ink::DIM,
+            );
+            p.cut(
+                &game.title,
+                (tx, foot.saturating_sub(66), tw, 32),
+                28.0,
+                ink::BRIGHT,
+            );
+            p.cut(
+                &data.last_note,
+                (tx, foot.saturating_sub(32), tw, 18),
+                13.0,
+                ink::DIM,
+            );
+        }
+        None => {
+            p.tile(big, false, ink::PANEL, ink::EDGE);
+            p.line(
+                "Nothing played yet",
+                (x + 14, y, bw.saturating_sub(28), bh),
+                18.0,
+                Set::Centre,
+                ink::FAINT,
+            );
+        }
+    }
+
+    for (i, (again, r)) in data.again.iter().zip(&at.again).enumerate() {
+        let (x, y, cw, ch) = *r;
+        p.tile(*r, lit(Tile::Recent(i)), ink::PANEL, ink::EDGE);
+        p.face_from(again.picture.as_ref(), *r, 0.22);
+        let (tx, tw) = (x + 10, cw.saturating_sub(20));
+        let foot = y + ch;
+        p.cut(
+            &again.game.title,
+            (tx, foot.saturating_sub(48), tw, 22),
+            17.0,
+            ink::BRIGHT,
+        );
+        p.cut(
+            &again.note,
+            (tx, foot.saturating_sub(26), tw, 18),
+            13.0,
+            ink::DIM,
+        );
+    }
+
+    // The strip: two lines set in the middle of each tile, the album's beside its cover.
+    let two = |p: &mut Page, (x, y, w, h): Rect, name: &str, note: &str, faint: bool| {
+        let top = y + h.saturating_sub(40) / 2;
+        let ink = if faint { ink::FAINT } else { ink::BRIGHT };
+        p.cut(name, (x, top, w, 22), 17.0, ink);
+        p.cut(note, (x, top + 22, w, 18), 13.0, ink::DIM);
+    };
+    let [pick, album, play] = at.strip;
+    p.tile(pick, lit(Tile::Random), ink::PANEL, ink::EDGE);
+    let inside = |(x, y, w, h): Rect| (x + 14, y, w.saturating_sub(28), h);
+    match (&data.pick, data.games) {
+        (_, 0) => two(
+            &mut p,
+            inside(pick),
+            "No games yet",
+            "Put some on the card",
+            true,
+        ),
+        (Some((ask, line)), _) => two(&mut p, inside(pick), ask, line, false),
+        (None, _) => two(
+            &mut p,
+            inside(pick),
+            "Random game",
+            "Pick something for me",
+            false,
+        ),
+    }
+
+    p.tile(album, lit(Tile::Album), ink::PANEL, ink::EDGE);
+    match &data.album {
+        Some((disc, cover)) => {
+            let (ax, ay, aw, ah) = album;
+            let side = 50u32.min(ah.saturating_sub(8));
+            let cover_at = (ax + 14, ay + ah.saturating_sub(side) / 2, side, side);
+            let drawn = cover
+                .as_ref()
+                .and_then(|c| tile_picture(c, side, side))
+                .map(|px| {
+                    p.round_with(cover_at, 2.0, |x, y| {
+                        let i = ((y * side + x) * 4) as usize;
+                        [px[i], px[i + 1], px[i + 2], 255]
+                    })
+                });
+            if drawn.is_none() {
+                p.round_with(cover_at, 2.0, |_, _| [0x2A, 0x2B, 0x34, 0xFF]);
+            }
+            let tx = ax + 14 + side + 12;
+            let text = (tx, ay, (ax + aw).saturating_sub(tx + 14), ah);
+            two(&mut p, text, &disc.title, "Last album", false);
+        }
+        None => two(
+            &mut p,
+            inside(album),
+            "No albums yet",
+            "Music plays here",
+            true,
+        ),
+    }
+
+    p.tile(play, lit(Tile::Play), ink::PANEL, ink::EDGE);
+    match &data.week {
+        Some((name, note)) => two(&mut p, inside(play), name, note, false),
+        None => {
+            let played = format!("{} played", crate::playtime::spoken(data.played_secs));
+            let note = data.packed.as_deref().unwrap_or("Your play");
+            two(&mut p, inside(play), &played, note, false);
+        }
+    }
+
+    if let Some(tabs) = &data.tabs {
+        crate::tabs::paint(&mut p.rgba, w, tabs);
+    }
+    let verb = match cursor {
+        Some(Tile::Random) => "Pick",
+        Some(Tile::Play) => "Open",
+        _ => "Play",
+    };
+    let mut hints = vec![("A", verb)];
+    if cursor == Some(Tile::Random) && data.pick.is_some() {
+        hints.push(("X", "Length"));
+    }
+    hints.push(match data.tabs {
+        Some(_) => ("L R", "Tabs"),
+        None => ("R", "Shelves"),
+    });
+    crate::bar::paint(&mut p.rgba, w, h, &hints);
     p.rgba
 }

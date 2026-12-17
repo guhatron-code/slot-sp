@@ -35,6 +35,8 @@ pub struct ListData {
     pub detail: Option<Detail>,
     /// Shown on the right when there are no rows: (headline, explanation).
     pub empty: Option<(String, String)>,
+    /// The row of tabs across the top, in the personal build.
+    pub tabs: Option<crate::tabs::TabRow>,
 }
 
 /// The strip along the bottom the app draws its status bar in.
@@ -54,7 +56,52 @@ pub(crate) mod ink {
 /// The width the positions below were drawn for.
 const DESIGN_W: u32 = 720;
 const ROUND: f32 = 4.0;
-const ROWS_TOP: u32 = 42;
+
+/// Where things stand down the page, from the top: the heading, the first row, the picture and how tall it
+/// is, the title, the facts, the synopsis, the hairline over the foot facts and the facts under it, and the
+/// headline of an empty page.
+struct Down {
+    head: u32,
+    rows: u32,
+    art: u32,
+    art_h: u32,
+    title: u32,
+    meta: u32,
+    synopsis: u32,
+    rule: u32,
+    facts: u32,
+    empty: u32,
+}
+
+/// The personal build keeps the top of the page for the row of tabs, so everything sits lower and the
+/// picture is shorter to leave the synopsis its room.
+const DOWN: Down = match cfg!(feature = "snes") {
+    true => Down {
+        head: 42,
+        rows: 67,
+        art: 49,
+        art_h: 180,
+        title: 241,
+        meta: 266,
+        synopsis: 293,
+        rule: 410,
+        facts: 418,
+        empty: 185,
+    },
+    false => Down {
+        head: 14,
+        rows: 42,
+        art: 18,
+        art_h: 204,
+        title: 236,
+        meta: 264,
+        synopsis: 290,
+        rule: 402,
+        facts: 414,
+        empty: 150,
+    },
+};
+const ROWS_TOP: u32 = DOWN.rows;
 const ROW_H: u32 = 34;
 /// Air kept between the last row and the foot strip.
 const AIR: u32 = 8;
@@ -62,9 +109,9 @@ const PITCH: u32 = 19;
 const SYNOPSIS_LINES: usize = 5;
 const ROW_PX: f32 = 17.0;
 const TITLE_PX: f32 = 22.0;
-const TITLE_Y: u32 = 236;
+const TITLE_Y: u32 = DOWN.title;
 const TITLE_H: u32 = 26;
-const SYNOPSIS_Y: u32 = 290;
+const SYNOPSIS_Y: u32 = DOWN.synopsis;
 /// How wide a strip's picture is. A name longer than this ends in an ellipsis even as it runs past.
 pub const STRIP_W: u32 = 1024;
 /// How long a name too long for its place rests at each end, and how fast it runs between them.
@@ -497,7 +544,7 @@ fn space(px: f32) -> u32 {
 
 /// Text broken into at most `max_lines` lines at one size: (lines, size, tracking). When it runs
 /// over, the last line is cut short and ends with an ellipsis.
-fn wrapped(text: &str, w: f32, px: f32, max_lines: usize) -> (Vec<String>, f32, f32) {
+pub(crate) fn wrapped(text: &str, w: f32, px: f32, max_lines: usize) -> (Vec<String>, f32, f32) {
     let Some(font) = slot_ui::text::label_font() else {
         return (Vec::new(), px, 0.0);
     };
@@ -531,7 +578,7 @@ pub fn render(data: &ListData, w: u32, h: u32) -> Vec<u8> {
         rgba: ground.repeat((w * h) as usize),
     };
     let Some(font) = slot_ui::text::label_font() else {
-        return p.rgba;
+        return tabbed(p, data);
     };
 
     let side = p.sx(320);
@@ -551,14 +598,14 @@ pub fn render(data: &ListData, w: u32, h: u32) -> Vec<u8> {
     let name_w = (right - left).saturating_sub(count_w + gap);
     p.line(
         &data.console,
-        (left, 14, name_w, 20),
+        (left, DOWN.head, name_w, 20),
         14.0,
         Set::Left,
         ink::DIM,
     );
     p.line(
         &data.count,
-        (right - count_w, 14, count_w, 20),
+        (right - count_w, DOWN.head, count_w, 20),
         14.0,
         Set::Right,
         ink::FAINT,
@@ -582,29 +629,41 @@ pub fn render(data: &ListData, w: u32, h: u32) -> Vec<u8> {
     let (rx, rw) = (p.sx(340), p.sx(700) - p.sx(340));
     if data.rows.is_empty() {
         if let Some((head, why)) = &data.empty {
-            p.line(head, (rx, 150, rw, 28), 22.0, Set::Left, ink::BRIGHT);
-            p.block(why, (rx, 184, rw, 3 * PITCH), 14.0, 3, ink::DIM);
-            return p.rgba;
+            p.line(head, (rx, DOWN.empty, rw, 28), 22.0, Set::Left, ink::BRIGHT);
+            let why_y = DOWN.empty + 34;
+            p.block(why, (rx, why_y, rw, 3 * PITCH), 14.0, 3, ink::DIM);
+            return tabbed(p, data);
         }
     }
     let Some(d) = &data.detail else {
-        return p.rgba;
+        return tabbed(p, data);
     };
 
     // The box art, or the title on a plain panel.
-    let art: Rect = (rx, 18, rw, 204);
+    let art: Rect = (rx, DOWN.art, rw, DOWN.art_h);
     let drawn = d.art.as_ref().is_some_and(|path| p.art(path, art));
     if !drawn {
         p.round(art, ROUND, ink::PANEL);
         if !d.title.is_empty() {
             let inner = rw.saturating_sub(40);
             let l = slot_ui::text::fit(font, &d.title, inner as f32, 2, 22.0, 13.0);
-            p.draw(&l, (rx + 20, 18, inner, 204), Set::Centre, ink::BRIGHT);
+            p.draw(
+                &l,
+                (rx + 20, DOWN.art, inner, DOWN.art_h),
+                Set::Centre,
+                ink::BRIGHT,
+            );
         }
     }
 
     p.line_cut(&d.title, (rx, TITLE_Y, rw, TITLE_H), TITLE_PX, ink::BRIGHT);
-    p.line(&d.meta, (rx, 264, rw, 20), 13.5, Set::Left, ink::FAINT);
+    p.line(
+        &d.meta,
+        (rx, DOWN.meta, rw, 20),
+        13.5,
+        Set::Left,
+        ink::FAINT,
+    );
 
     // The synopsis, or an album's tracks.
     let body: Rect = (rx, SYNOPSIS_Y, rw, SYNOPSIS_LINES as u32 * PITCH);
@@ -656,7 +715,7 @@ pub fn render(data: &ListData, w: u32, h: u32) -> Vec<u8> {
     }
 
     // The foot: a hairline, then the facts side by side.
-    p.rect((rx, 402, rw, 1), ink::HAIRLINE);
+    p.rect((rx, DOWN.rule, rw, 1), ink::HAIRLINE);
     let end = rx + rw;
     let mut x = rx;
     for (label, value) in &d.foot {
@@ -667,15 +726,29 @@ pub fn render(data: &ListData, w: u32, h: u32) -> Vec<u8> {
         let (lw, vw) = (width(&l) + space(14.0), width(&v));
         p.draw(
             &l,
-            (x, 414, (end - x).min(lw + 2), 20),
+            (x, DOWN.facts, (end - x).min(lw + 2), 20),
             Set::Left,
             ink::FAINT,
         );
         if x + lw < end {
             let room = (end - x - lw).min(vw + 2);
-            p.line(value, (x + lw, 414, room, 20), 14.0, Set::Left, ink::BRIGHT);
+            p.line(
+                value,
+                (x + lw, DOWN.facts, room, 20),
+                14.0,
+                Set::Left,
+                ink::BRIGHT,
+            );
         }
         x += lw + vw + 24;
+    }
+    tabbed(p, data)
+}
+
+/// The finished page, with the row of tabs over its top when it has one.
+fn tabbed(mut p: Page, data: &ListData) -> Vec<u8> {
+    if let Some(tabs) = &data.tabs {
+        crate::tabs::paint(&mut p.rgba, p.w, tabs);
     }
     p.rgba
 }

@@ -78,6 +78,16 @@ pub const DIRS: &[&str] = &[
     #[cfg(feature = "music")]
     "States/Music",
     "System",
+    #[cfg(feature = "snes")]
+    "Thumbs",
+    #[cfg(feature = "snes")]
+    "Thumbs/GBA",
+    #[cfg(feature = "snes")]
+    "Thumbs/GB",
+    #[cfg(feature = "snes")]
+    "Thumbs/GBC",
+    #[cfg(feature = "snes")]
+    "Thumbs/SNES",
     "Wallpapers",
 ];
 

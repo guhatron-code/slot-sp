@@ -3,6 +3,19 @@
 use slot::list_view::{render, strips, visible_rows, window, Detail, ListData, FOOT, STRIP_W};
 
 const GROUND: [u8; 3] = [0x0D, 0x0F, 0x16];
+
+/// Where things stand down the page. The personal build keeps the top of the page for its row of tabs, so
+/// everything sits lower there and the picture is shorter.
+const TABBED: bool = cfg!(feature = "snes");
+const ROWS: u32 = if TABBED { 67 } else { 42 };
+const ROWS_SHOWN: usize = if TABBED { 10 } else { 11 };
+/// The picture's top and height.
+const ART: (u32, u32) = if TABBED { (49, 180) } else { (18, 204) };
+const TITLE: u32 = if TABBED { 241 } else { 236 };
+const SYNOPSIS: u32 = if TABBED { 293 } else { 290 };
+const RULE: u32 = if TABBED { 410 } else { 402 };
+const FACTS: u32 = if TABBED { 418 } else { 414 };
+const EMPTY: u32 = if TABBED { 185 } else { 150 };
 const PANEL: [u8; 3] = [0x1D, 0x1E, 0x25];
 const HAND: [u8; 3] = [0x2A, 0x2B, 0x34];
 
@@ -45,6 +58,7 @@ fn data(selected: usize) -> ListData {
         selected,
         detail: Some(detail()),
         empty: None,
+        tabs: None,
     }
 }
 
@@ -87,7 +101,7 @@ fn the_row_in_hand_has_its_own_fill_and_only_in_its_band() {
     let (a, b) = (render(&data(1), 720, 480), render(&data(4), 720, 480));
     assert_ne!(a, b);
     for (sel, px) in [(1usize, &a), (4, &b)] {
-        let band = (42 + 34 * sel as u32)..(42 + 34 * (sel as u32 + 1));
+        let band = (ROWS + 34 * sel as u32)..(ROWS + 34 * (sel as u32 + 1));
         let mut inside = 0;
         for y in 0..480 {
             for x in 0..320 {
@@ -102,9 +116,10 @@ fn the_row_in_hand_has_its_own_fill_and_only_in_its_band() {
 }
 
 #[test]
-fn a_page_holds_eleven_rows() {
-    assert_eq!(visible_rows(480), 11);
-    assert!(42 + visible_rows(480) as u32 * 34 < 480 - FOOT);
+fn a_page_holds_as_many_rows_as_fit_above_the_foot() {
+    assert_eq!(visible_rows(480), ROWS_SHOWN);
+    assert!(ROWS + visible_rows(480) as u32 * 34 < 480 - FOOT);
+    assert!(ROWS + (visible_rows(480) as u32 + 1) * 34 + 8 > 480 - FOOT);
 }
 
 #[test]
@@ -134,8 +149,9 @@ fn a_missing_picture_falls_back_to_the_title_on_a_panel() {
     d.detail.as_mut().unwrap().art = Some("/nowhere/box.png".into());
     d.detail.as_mut().unwrap().title = "Super Metroid".into();
     let px = render(&d, 720, 480);
-    assert_eq!(at(&px, 720, 360, 40), PANEL);
-    assert_eq!(at(&px, 720, 699, 221), GROUND, "the corner is rounded");
+    assert_eq!(at(&px, 720, 360, ART.0 + 22), PANEL);
+    let corner = ART.0 + ART.1 - 1;
+    assert_eq!(at(&px, 720, 699, corner), GROUND, "the corner is rounded");
     let words = (360..700)
         .flat_map(|x| (80..160).map(move |y| (x, y)))
         .filter(|&(x, y)| at(&px, 720, x, y)[0] > 0xC0)
@@ -149,14 +165,15 @@ fn a_picture_is_fitted_not_cropped() {
     let mut d = data(0);
     d.detail.as_mut().unwrap().art = Some(png_file(dir.path(), "wide.png", 200, 50, [200, 30, 30]));
     let px = render(&d, 720, 480);
-    // Scaled to 360 by 90, so it sits at y 75 to 165 and spans the box.
-    assert_eq!(at(&px, 720, 520, 120), [200, 30, 30]);
-    assert_eq!(at(&px, 720, 341, 120), [200, 30, 30]);
-    assert_eq!(at(&px, 720, 698, 120), [200, 30, 30]);
-    assert_eq!(at(&px, 720, 520, 60), GROUND);
-    assert_eq!(at(&px, 720, 520, 180), GROUND);
-    assert_eq!(inked(&px, 720, (340, 18, 700, 70)), 0);
-    assert_eq!(inked(&px, 720, (340, 170, 700, 222)), 0);
+    // Scaled to 360 by 90, so it sits 45 either side of the box's middle and spans the box.
+    let mid = ART.0 + ART.1 / 2;
+    assert_eq!(at(&px, 720, 520, mid), [200, 30, 30]);
+    assert_eq!(at(&px, 720, 341, mid), [200, 30, 30]);
+    assert_eq!(at(&px, 720, 698, mid), [200, 30, 30]);
+    assert_eq!(at(&px, 720, 520, mid - 60), GROUND);
+    assert_eq!(at(&px, 720, 520, mid + 60), GROUND);
+    assert_eq!(inked(&px, 720, (340, ART.0, 700, mid - 50)), 0);
+    assert_eq!(inked(&px, 720, (340, mid + 50, 700, ART.0 + ART.1)), 0);
 }
 
 #[test]
@@ -165,11 +182,11 @@ fn a_game_with_no_synopsis_says_so() {
     d.detail.as_mut().unwrap().synopsis.clear();
     let px = render(&d, 720, 480);
     let faint = (340..700)
-        .flat_map(|x| (290..309).map(move |y| (x, y)))
+        .flat_map(|x| (SYNOPSIS..SYNOPSIS + 19).map(move |y| (x, y)))
         .filter(|&(x, y)| at(&px, 720, x, y)[0] > 0x60)
         .count();
     assert!(faint > 80, "no fallback line: {faint}");
-    assert_eq!(inked(&px, 720, (340, 310, 700, 400)), 0);
+    assert_eq!(inked(&px, 720, (340, SYNOPSIS + 20, 700, RULE - 2)), 0);
 }
 
 #[test]
@@ -177,10 +194,10 @@ fn a_long_synopsis_stops_at_five_lines() {
     let mut d = data(0);
     d.detail.as_mut().unwrap().synopsis = "The long road runs on and on. ".repeat(60);
     let px = render(&d, 720, 480);
-    assert!(inked(&px, 720, (340, 290 + 4 * 19, 700, 290 + 5 * 19)) > 50);
-    assert_eq!(inked(&px, 720, (340, 290 + 5 * 19, 700, 402)), 0);
+    assert!(inked(&px, 720, (340, SYNOPSIS + 4 * 19, 700, SYNOPSIS + 5 * 19)) > 50);
+    assert_eq!(inked(&px, 720, (340, SYNOPSIS + 5 * 19, 700, RULE)), 0);
     let short = render(&data(0), 720, 480);
-    assert_eq!(inked(&short, 720, (340, 290 + 3 * 19, 700, 402)), 0);
+    assert_eq!(inked(&short, 720, (340, SYNOPSIS + 3 * 19, 700, RULE)), 0);
 }
 
 #[test]
@@ -204,8 +221,8 @@ fn tracks_replace_the_synopsis() {
     let (pa, pb) = (render(&a, 720, 480), render(&b, 720, 480));
     assert_eq!(pa, pb, "the synopsis still shows beside the tracks");
     assert_ne!(pa, render(&data(0), 720, 480));
-    assert!(inked(&pa, 720, (340, 290, 700, 290 + 38)) > 100);
-    assert_eq!(inked(&pa, 720, (340, 290 + 2 * 19, 700, 402)), 0);
+    assert!(inked(&pa, 720, (340, SYNOPSIS, 700, SYNOPSIS + 38)) > 100);
+    assert_eq!(inked(&pa, 720, (340, SYNOPSIS + 2 * 19, 700, RULE)), 0);
 }
 
 #[test]
@@ -213,8 +230,8 @@ fn many_tracks_end_with_a_count_of_the_rest() {
     let mut d = data(0);
     d.detail.as_mut().unwrap().tracks = (0..9).map(|i| format!("Track {i}")).collect();
     let px = render(&d, 720, 480);
-    assert!(inked(&px, 720, (340, 290 + 4 * 19, 700, 290 + 5 * 19)) > 40);
-    assert_eq!(inked(&px, 720, (340, 290 + 5 * 19, 700, 402)), 0);
+    assert!(inked(&px, 720, (340, SYNOPSIS + 4 * 19, 700, SYNOPSIS + 5 * 19)) > 40);
+    assert_eq!(inked(&px, 720, (340, SYNOPSIS + 5 * 19, 700, RULE)), 0);
 }
 
 #[test]
@@ -230,22 +247,22 @@ fn the_empty_page_has_a_headline_and_no_art_box() {
         ..ListData::default()
     };
     let px = render(&d, 720, 480);
-    assert!(inked(&px, 720, (340, 150, 700, 176)) > 100);
-    assert!(inked(&px, 720, (340, 184, 700, 241)) > 100);
+    assert!(inked(&px, 720, (340, EMPTY, 700, EMPTY + 26)) > 100);
+    assert!(inked(&px, 720, (340, EMPTY + 34, 700, EMPTY + 91)) > 100);
     assert_eq!(
-        inked(&px, 720, (340, 0, 700, 140)),
+        inked(&px, 720, (340, 0, 700, EMPTY - 10)),
         0,
         "an art box is drawn"
     );
-    assert_eq!(inked(&px, 720, (340, 250, 700, 448)), 0);
+    assert_eq!(inked(&px, 720, (340, EMPTY + 100, 700, 448)), 0);
 }
 
 #[test]
 fn the_foot_facts_sit_under_a_hairline() {
     let px = render(&data(0), 720, 480);
-    assert_eq!(at(&px, 720, 500, 402), HAND);
-    assert_eq!(at(&px, 720, 339, 402), GROUND);
-    assert!(inked(&px, 720, (340, 414, 700, 434)) > 100);
+    assert_eq!(at(&px, 720, 500, RULE), HAND);
+    assert_eq!(at(&px, 720, 339, RULE), GROUND);
+    assert!(inked(&px, 720, (340, FACTS, 700, FACTS + 20)) > 100);
 }
 
 #[test]
@@ -280,7 +297,7 @@ fn a_long_name_is_set_as_tall_as_a_short_one() {
     d.rows[6] = "Another Name Far Too Long For The Width Of The List It Sits In".into();
     let long = render(&d, 720, 480);
     for row in [3u32, 6] {
-        let band = (22, 42 + row * 34, 298, 42 + (row + 1) * 34);
+        let band = (22, ROWS + row * 34, 298, ROWS + (row + 1) * 34);
         let (a, b) = (type_rows(&short, 720, band), type_rows(&long, 720, band));
         assert!(!a.is_empty() && !b.is_empty(), "row {row} has no type");
         assert!(
@@ -307,11 +324,11 @@ fn only_a_name_too_long_for_its_place_gets_a_strip() {
     );
     assert_eq!(
         (row.x, row.y, row.view_w, row.h),
-        (22, 42 + 3 * 34, 276, 34)
+        (22, ROWS + 3 * 34, 276, 34)
     );
     assert_eq!(
         (title.x, title.y, title.view_w, title.h),
-        (340, 236, 360, 26)
+        (340, TITLE, 360, 26)
     );
     for s in [&row, &title] {
         assert_eq!(s.rgba.len(), (STRIP_W * s.h * 4) as usize);
@@ -364,7 +381,7 @@ fn a_synopsis_longer_than_its_place_climbs_past_and_a_short_one_stays_put() {
     assert!(tall.tall);
     assert_eq!(
         (tall.x, tall.y, tall.view_w, tall.view_h),
-        (340, 290, 360, 5 * 19)
+        (340, SYNOPSIS, 360, 5 * 19)
     );
     assert_eq!(tall.rgba.len(), (tall.w * tall.h * 4) as usize);
     assert!(tall.text_h > tall.view_h && tall.text_h <= tall.h);
@@ -437,6 +454,7 @@ fn a_sample_page_is_written_for_looking_at() {
             no_synopsis_expected: false,
         }),
         empty: None,
+        tabs: None,
     };
     let px = render(&d, 720, 480);
     if let Ok(dir) = std::env::var("SCRATCH_PNG_DIR") {

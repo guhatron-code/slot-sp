@@ -214,10 +214,11 @@ fn home_draws_the_tile_in_each_length_and_tile_movement_is_unchanged() {
     assert_ne!(pages[1], pages[2]);
     assert_ne!(pages[0], pages[2]);
     let d = page(Length::Ten, "x");
-    assert_eq!(d.step(Tile::Album, Dir::Right), Tile::Random);
-    assert_eq!(d.step(Tile::Random, Dir::Left), Tile::Album);
+    // The pick leads the strip along the foot, the album beside it and the play tile last.
+    assert_eq!(d.step(Tile::Random, Dir::Right), Tile::Album);
+    assert_eq!(d.step(Tile::Album, Dir::Left), Tile::Random);
     assert_eq!(d.step(Tile::Random, Dir::Up), Tile::Continue);
-    assert_eq!(d.step(Tile::Random, Dir::Right), Tile::Random);
+    assert_eq!(d.step(Tile::Random, Dir::Left), Tile::Random);
 }
 
 fn card(stems: &[&str]) -> tempfile::TempDir {

@@ -111,6 +111,7 @@ fn the_line_is_drawn_in_the_tile_when_the_data_carries_one() {
         played_secs: 31 * 3600,
         packed,
         pick: None,
+        ..HomeData::default()
     };
     let bare = render(&data(None), None, 720, 480);
     let with = render(
