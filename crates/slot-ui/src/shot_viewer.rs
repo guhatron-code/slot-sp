@@ -16,7 +16,7 @@ use crate::polaroids::{draw_album_chrome, AlbumChrome};
 
 pub const PAN_KEY: &str = "PAN";
 
-pub const SHOT_HINTS: [(&str, &str); 9] = [
+pub const SHOT_HINTS: [(&str, &str); 9 + 2 * cfg!(feature = "snes") as usize] = [
     ("A", "View"),
     ("B", "Back"),
     ("Y", "Delete"),
@@ -33,6 +33,10 @@ pub const SHOT_HINTS: [(&str, &str); 9] = [
     ),
     ("A", "Tick"),
     ("B", "Done"),
+    #[cfg(feature = "snes")]
+    ("L1 R1", "Album"),
+    #[cfg(feature = "snes")]
+    (PAN_KEY, "Browse"),
 ];
 
 const GRID_LEGEND: [usize; 4] = [0, 1, 2, 6];
@@ -40,6 +44,12 @@ const PICK_LEGEND: [usize; 3] = [7, 2, 8];
 const FULL_LEGEND: [usize; 3] = [3, 1, 2];
 const ZOOM_LEGEND: [usize; 3] = [4, 3, 5];
 const ZOOM_MAX_LEGEND: [usize; 2] = [4, 5];
+#[cfg(feature = "snes")]
+const PHOTO_GRID_LEGEND: [usize; 2] = [0, 1];
+#[cfg(feature = "snes")]
+const PHOTO_ALBUMS_LEGEND: [usize; 3] = [0, 1, 9];
+#[cfg(feature = "snes")]
+const PHOTO_FULL_LEGEND: [usize; 3] = [3, 1, 10];
 
 #[cfg(not(feature = "geist"))]
 pub const GRID_COLS: usize = 3;
@@ -151,6 +161,18 @@ pub struct ShotViewer {
     count: Option<(TexId, u32)>,
     title: Option<TexId>,
     hint_faces: Vec<TexId>,
+    /// The owner's own pictures, in albums, in place of screenshots.
+    #[cfg(feature = "snes")]
+    photos: Option<PhotoSet>,
+}
+
+/// The albums of the owner's pictures; the viewer's entries are those of the album at `at`.
+#[cfg(feature = "snes")]
+#[derive(Default)]
+struct PhotoSet {
+    names: Vec<String>,
+    lists: Vec<Vec<ShotEntry>>,
+    at: usize,
 }
 
 impl ShotViewer {
@@ -173,7 +195,80 @@ impl ShotViewer {
             face: None,
             title: None,
             hint_faces: Vec::new(),
+            #[cfg(feature = "snes")]
+            photos: None,
         }
+    }
+
+    /// A viewer of the owner's pictures, one list of entries for each album; it starts at the first album.
+    /// Nothing may be deleted from it.
+    #[cfg(feature = "snes")]
+    pub fn photos(albums: Vec<(String, Vec<ShotEntry>)>) -> Self {
+        let (names, lists): (Vec<_>, Vec<_>) = albums.into_iter().unzip();
+        let first = lists.first().cloned().unwrap_or_default();
+        ShotViewer {
+            photos: Some(PhotoSet {
+                names,
+                lists,
+                at: 0,
+            }),
+            ..ShotViewer::new(first)
+        }
+    }
+
+    /// Puts the albums in once they are known, keeping the faces the viewer was given.
+    #[cfg(feature = "snes")]
+    pub fn fill_photos(&mut self, albums: Vec<(String, Vec<ShotEntry>)>) {
+        *self = ShotViewer {
+            title: self.title,
+            hint_faces: std::mem::take(&mut self.hint_faces),
+            tick_face: self.tick_face,
+            ..ShotViewer::photos(albums)
+        };
+    }
+
+    #[cfg(feature = "snes")]
+    pub fn is_photos(&self) -> bool {
+        self.photos.is_some()
+    }
+
+    #[cfg(not(feature = "snes"))]
+    fn is_photos(&self) -> bool {
+        false
+    }
+
+    /// How many albums there are to step between.
+    #[cfg(feature = "snes")]
+    pub fn album_count(&self) -> usize {
+        self.photos.as_ref().map_or(0, |p| p.lists.len())
+    }
+
+    #[cfg(feature = "snes")]
+    pub fn album_name(&self) -> Option<&str> {
+        let p = self.photos.as_ref()?;
+        p.names.get(p.at).map(String::as_str)
+    }
+
+    /// Goes to the next album, or the one before, and round again past the last; only from the grid.
+    #[cfg(feature = "snes")]
+    pub fn step_album(&mut self, dir: i32, canvas: Canvas) -> bool {
+        let Some(p) = &mut self.photos else {
+            return false;
+        };
+        let n = p.lists.len();
+        if n < 2 || self.full {
+            return false;
+        }
+        p.at = (p.at as i64 + dir as i64).rem_euclid(n as i64) as usize;
+        let entries = p.lists[p.at].clone();
+        self.thumbs = vec![None; entries.len()];
+        self.ticked = vec![false; entries.len()];
+        self.entries = entries;
+        self.index = 0;
+        self.top_row = 0;
+        self.reset_view();
+        self.rows_shown = grid_rows_shown(canvas);
+        true
     }
 
     pub fn fill(&mut self, entries: Vec<ShotEntry>) {
@@ -226,7 +321,7 @@ impl ShotViewer {
     }
 
     pub fn toggle_selecting(&mut self) {
-        if self.full {
+        if self.full || self.is_photos() {
             return;
         }
         self.selecting = !self.selecting;
@@ -423,6 +518,16 @@ impl ShotViewer {
     }
 
     pub fn legend(&self) -> Vec<usize> {
+        #[cfg(feature = "snes")]
+        if self.photos.is_some() {
+            return match self.mode() {
+                ShotMode::Grid if self.album_count() > 1 => PHOTO_ALBUMS_LEGEND.to_vec(),
+                ShotMode::Grid => PHOTO_GRID_LEGEND.to_vec(),
+                ShotMode::Full => PHOTO_FULL_LEGEND.to_vec(),
+                ShotMode::Zoomed if self.zoom >= MAX_ZOOM => ZOOM_MAX_LEGEND.to_vec(),
+                ShotMode::Zoomed => ZOOM_LEGEND.to_vec(),
+            };
+        }
         match self.mode() {
             ShotMode::Grid if self.selecting => PICK_LEGEND.to_vec(),
             ShotMode::Grid => GRID_LEGEND.to_vec(),
@@ -458,7 +563,17 @@ impl ShotViewer {
 
     #[cfg(feature = "geist")]
     pub fn title(&self, _now: &str, _clock_24h: bool) -> String {
-        TITLE_TEXT.to_string()
+        self.heading().to_string()
+    }
+
+    /// The words at the top left: the album's name for pictures, else what the gallery holds.
+    #[cfg(feature = "geist")]
+    fn heading(&self) -> &str {
+        #[cfg(feature = "snes")]
+        if let Some(name) = self.album_name() {
+            return name;
+        }
+        TITLE_TEXT
     }
 
     #[cfg(not(feature = "geist"))]
@@ -611,7 +726,7 @@ impl ShotViewer {
     fn draw_heading(&self, canvas: Canvas, out: &mut Vec<Draw>) {
         if let (Some(tex), Some(font)) = (self.title, crate::text::label_font()) {
             // The face centres its text, so shift it to put the text's left edge at the margin.
-            let layout = crate::text::fit(font, TITLE_TEXT, TITLE_W as f32, 1, 20.0, 12.0);
+            let layout = crate::text::fit(font, self.heading(), TITLE_W as f32, 1, 20.0, 12.0);
             let ink = layout
                 .lines
                 .iter()
@@ -954,4 +1069,18 @@ pub fn thumbnail(rgba: &[u8], w: u32, h: u32, max_w: u32, max_h: u32) -> (Vec<u8
         }
     }
     (out, tw, th)
+}
+
+/// A plain panel with a picture's file name on it, in place of a picture that would not open.
+#[cfg(feature = "snes")]
+pub fn name_panel(name: &str, w: u32, h: u32) -> Vec<u8> {
+    let [r, g, b] = [29, 30, 37];
+    let mut rgba: Vec<u8> = (0..w * h).flat_map(|_| [r, g, b, 255]).collect();
+    if let Some(font) = crate::text::label_font() {
+        let side = (w as f32 - 16.0).max(8.0);
+        let px = (h as f32 / 6.0).clamp(10.0, 20.0);
+        let layout = crate::text::fit_box(font, name, side, h as f32 - 8.0, 3, px, 9.0);
+        crate::text::draw_centred(&mut rgba, w, h, &layout, crate::quick_menu::DIM_INK);
+    }
+    rgba
 }

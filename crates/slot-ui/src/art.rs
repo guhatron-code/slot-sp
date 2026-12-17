@@ -177,6 +177,42 @@ fn exif_orientation(exif: &[u8]) -> Option<u16> {
         .and_then(|e| u16_at(e + 8))
 }
 
+/// Turns a decoded picture upright from its EXIF orientation (1 to 8).
+#[cfg(feature = "snes")]
+pub fn orient_rgba(src: Vec<u8>, w: u32, h: u32, orientation: u16) -> (Vec<u8>, u32, u32) {
+    orient(src, w, h, orientation)
+}
+
+/// The orientation a JPEG's EXIF block gives, read from the start of the file; 1 when it has none.
+#[cfg(feature = "snes")]
+pub fn jpeg_orientation(head: &[u8]) -> u16 {
+    let mut at = 2;
+    if head.get(..2) != Some(&[0xff, 0xd8]) {
+        return 1;
+    }
+    while let Some(&[0xff, marker]) = head.get(at..at + 2) {
+        match marker {
+            0xff => at += 1,
+            0x01 | 0xd0..=0xd8 => at += 2,
+            0xda | 0xd9 => break,
+            _ => {
+                let Some(len) = head
+                    .get(at + 2..at + 4)
+                    .map(|b| usize::from(u16::from_be_bytes([b[0], b[1]])))
+                else {
+                    break;
+                };
+                let body = head.get(at + 4..at + 2 + len).unwrap_or_default();
+                if marker == 0xe1 && body.starts_with(b"Exif\0\0") {
+                    return exif_orientation(&body[6..]).unwrap_or(1);
+                }
+                at += 2 + len;
+            }
+        }
+    }
+    1
+}
+
 fn orient(src: Vec<u8>, w: u32, h: u32, orientation: u16) -> (Vec<u8>, u32, u32) {
     if !(2..=8).contains(&orientation) {
         return (src, w, h);

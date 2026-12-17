@@ -62,7 +62,7 @@ const resourceLabel = computed(() => {
   const labels: Record<string, string> = {
     roms: t('browse.resourceLabel.roms'), art: t('browse.resourceLabel.art'), saves: t('browse.resourceLabel.saves'),
     bios: t('browse.resourceLabel.bios'), wallpapers: t('browse.resourceLabel.wallpapers'),
-    guides: t('browse.resourceLabel.guides'), overlays: t('browse.resourceLabel.overlays'),
+    guides: t('browse.resourceLabel.guides'), photos: t('browse.resourceLabel.photos'), overlays: t('browse.resourceLabel.overlays'),
   }
   return labels[props.resource] ?? props.resource
 })

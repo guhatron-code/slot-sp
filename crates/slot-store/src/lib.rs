@@ -27,6 +27,8 @@ pub mod music;
 #[cfg(feature = "nds")]
 mod nds_header;
 pub mod overlay;
+#[cfg(feature = "snes")]
+mod photos;
 mod platform;
 mod ring;
 mod scan;
@@ -63,6 +65,11 @@ pub use guides::{
 #[cfg(feature = "nds")]
 pub use nds_header::{read_banner, NdsBanner};
 pub use overlay::{overlay_entries, OverlayEntry, OverlayPart};
+#[cfg(feature = "snes")]
+pub use photos::{
+    any_photo, is_picture, photo_albums, photo_entry, photos_dir, PhotoAlbum, PhotoCache,
+    PhotoEntry, PhotoSize, PHOTOS_DIR,
+};
 pub use platform::Platform;
 pub use ring::{is_stamp, StateEntry, StateRing, RING_MAX};
 pub use scan::{

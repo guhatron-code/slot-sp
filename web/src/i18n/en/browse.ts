@@ -7,6 +7,7 @@ export default {
     bios: 'BIOS',
     wallpapers: 'Wallpapers',
     guides: 'Guides',
+    photos: 'Photos',
     overlays: 'Bezels',
   },
   dragFilesHere: 'Drag files here or',

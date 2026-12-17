@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { HOME_TAGS, homeTags, platformIcon, platformName } from '@/api/platforms'
 import { getTags } from '@/api/client'
-import { Wallpaper, Power } from 'lucide-vue-next'
+import { Wallpaper, Power, Image } from 'lucide-vue-next'
 import ToolsTab from '@/components/tools/ToolsTab.vue'
 
 type Tab = 'content' | 'customization' | 'tools'
@@ -72,6 +72,14 @@ const cardClass = 'text-left cursor-pointer rounded-xl border border-border bg-c
                 <Wallpaper class="h-5 w-5 text-accent" />
               </div>
               <span class="font-semibold">{{ $t('dashboard.wallpapers') }}</span>
+            </div>
+          </button>
+          <button type="button" :class="[cardClass, 'p-5']" @click="browseFlat('photos')">
+            <div class="flex items-center gap-3">
+              <div class="flex items-center justify-center h-10 w-10 rounded-lg bg-muted">
+                <Image class="h-5 w-5 text-accent" />
+              </div>
+              <span class="font-semibold">{{ $t('dashboard.photos') }}</span>
             </div>
           </button>
           <button type="button" :class="[cardClass, 'p-5']" @click="router.push({ name: 'boot-logo' })">

@@ -2,6 +2,8 @@ mod art;
 #[cfg(any(feature = "music", feature = "home"))]
 pub use art::cover_from_rgba;
 pub use art::{cover, cover_bytes, decode_png_bytes};
+#[cfg(feature = "snes")]
+pub use art::{jpeg_orientation, orient_rgba};
 mod bitmaps;
 #[cfg(feature = "music")]
 mod cd_case;
@@ -171,6 +173,8 @@ pub use shell::{
     lookup_order_is_exact_then_family_then_default, shell_for, shell_presets, table_keys, Finish,
     Shell, DEFAULT_SHELL, DMG_SHELL, DUAL_MODE_SHELL, GB_CLEAR_SHELL,
 };
+#[cfg(feature = "snes")]
+pub use shot_viewer::name_panel;
 pub use shot_viewer::{
     grid_cell, grid_rows_shown, thumbnail, ShotMode, ShotViewer, GRID_COLS, GRID_GAP, MAX_ZOOM,
     PAN_KEY, PAN_TAP, SHOT_HINTS,

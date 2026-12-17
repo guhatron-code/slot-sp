@@ -45,6 +45,8 @@ pub const DIRS: &[&str] = &[
     "Overlays/GBC",
     #[cfg(feature = "nds")]
     "Overlays/NDS",
+    #[cfg(feature = "snes")]
+    "Photos",
     "Saves",
     "Saves/GBA",
     "Saves/GBAV",

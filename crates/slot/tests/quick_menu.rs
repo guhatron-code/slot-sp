@@ -634,6 +634,8 @@ fn tools_holds_the_online_tools() {
             QuickRow::FetchArt,
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt,
+            #[cfg(feature = "snes")]
+            QuickRow::Photos,
         ]
     );
     assert_eq!(
@@ -644,6 +646,8 @@ fn tools_holds_the_online_tools() {
             "Fetch Missing Art",
             #[cfg(feature = "nds")]
             "Fetch Box Art",
+            #[cfg(feature = "snes")]
+            "Photos",
         ]
     );
     assert_eq!(QuickRow::WIFI.map(QuickRow::label), ["Wi-Fi", "Network"]);
@@ -655,8 +659,9 @@ fn tools_holds_the_online_tools() {
     let (_d, mut a, _) = on_carousel();
     common::connect(&mut a);
     for row in QuickRow::NETWORK {
-        let shown =
-            (row != QuickRow::Romm || cfg!(feature = "romm")) && row.label() != "Fetch Box Art";
+        let shown = (row != QuickRow::Romm || cfg!(feature = "romm"))
+            && row.label() != "Fetch Box Art"
+            && row.label() != "Photos";
         assert_eq!(!a.hidden_rows().contains(&row), shown, "{row:?}");
     }
 }

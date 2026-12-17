@@ -25,6 +25,17 @@ struct Job {
     want: Want,
     generation: u64,
     max: (u32, u32),
+    /// Set when the picture is one of the owner's own photos, which are reduced and kept.
+    #[cfg(feature = "snes")]
+    cache: Option<slot_store::PhotoCache>,
+}
+
+/// Where the owner's photos are kept reduced, and how large the full-screen picture may be.
+#[cfg(feature = "snes")]
+#[derive(Clone)]
+struct Photos {
+    cache: slot_store::PhotoCache,
+    full_box: (u32, u32),
 }
 
 #[derive(Default)]
@@ -42,6 +53,8 @@ pub struct ShotLoader {
     shared: Shared,
     done: Receiver<Loaded>,
     decoded: Arc<AtomicUsize>,
+    #[cfg(feature = "snes")]
+    photos: Option<Photos>,
 }
 
 impl ShotLoader {
@@ -61,7 +74,16 @@ impl ShotLoader {
             shared,
             done,
             decoded,
+            #[cfg(feature = "snes")]
+            photos: None,
         }
+    }
+
+    /// Has the pictures asked for from now on read as the owner's photos, kept in `cache` and reduced to fit
+    /// `full_box` when shown whole; `None` reads them as screenshots again.
+    #[cfg(feature = "snes")]
+    pub fn use_photos(&mut self, photos: Option<(slot_store::PhotoCache, (u32, u32))>) {
+        self.photos = photos.map(|(cache, full_box)| Photos { cache, full_box });
     }
 
     fn queue(&self) -> std::sync::MutexGuard<'_, Queue> {
@@ -80,6 +102,8 @@ impl ShotLoader {
                 want: Want::Thumb,
                 generation,
                 max: (max_w, max_h),
+                #[cfg(feature = "snes")]
+                cache: self.photos.as_ref().map(|p| p.cache.clone()),
             })
             .collect();
         drop(q);
@@ -93,7 +117,14 @@ impl ShotLoader {
             want: Want::Full,
             generation: q.generation,
             max: (0, 0),
+            #[cfg(feature = "snes")]
+            cache: None,
         });
+        #[cfg(feature = "snes")]
+        if let (Some(p), Some(job)) = (&self.photos, q.full.as_mut()) {
+            job.cache = Some(p.cache.clone());
+            job.max = p.full_box;
+        }
         drop(q);
         self.shared.1.notify_all();
     }
@@ -143,6 +174,28 @@ fn work(shared: &Shared, done: &Sender<Loaded>, decoded: &AtomicUsize) {
                 q = wake.wait(q).unwrap_or_else(|e| e.into_inner());
             }
         };
+        #[cfg(feature = "snes")]
+        if let Some(cache) = &job.cache {
+            let size = match job.want {
+                Want::Thumb => slot_store::PhotoSize::Thumb,
+                Want::Full => slot_store::PhotoSize::Full,
+            };
+            let (rgba, w, h) = crate::photo_load::load(cache, &job.path, size, job.max);
+            decoded.fetch_add(1, Ordering::Relaxed);
+            lock.lock().unwrap_or_else(|e| e.into_inner()).working = None;
+            let loaded = Loaded {
+                path: job.path,
+                want: job.want,
+                generation: job.generation,
+                rgba,
+                w,
+                h,
+            };
+            if done.send(loaded).is_err() {
+                return;
+            }
+            continue;
+        }
         let decoded_png = slot_ui::decode_png(&job.path);
         decoded.fetch_add(1, Ordering::Relaxed);
         lock.lock().unwrap_or_else(|e| e.into_inner()).working = None;
@@ -187,6 +240,8 @@ mod tests {
             shared,
             done,
             decoded: Arc::default(),
+            #[cfg(feature = "snes")]
+            photos: None,
         };
         let generation = loader.cancel();
         loader.queue_thumbs(vec![path.clone()], 218, 145);

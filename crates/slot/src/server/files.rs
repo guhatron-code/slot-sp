@@ -7,7 +7,7 @@ use serde_json::json;
 use super::paths::{card_name, is_hidden, resolve, Refused};
 use super::{Body, Reply, Request};
 
-const RESOURCES: [(&str, &str); 7] = [
+const RESOURCES: [(&str, &str); 7 + cfg!(feature = "snes") as usize] = [
     ("roms", "Games"),
     ("art", "Labels"),
     ("overlays", "Bezels"),
@@ -15,12 +15,17 @@ const RESOURCES: [(&str, &str); 7] = [
     ("bios", "BIOS"),
     ("wallpapers", "Wallpapers"),
     ("guides", "Guides"),
+    #[cfg(feature = "snes")]
+    ("photos", "Photos"),
 ];
 
 const VOLUME: &str = "card";
 const MAX_HEADERS: usize = 16 * 1024;
 const MAX_JSON: usize = 64 * 1024;
 const CHUNK: usize = 64 * 1024;
+/// The most one upload into the Photos folder may carry: a phone photo is a few megabytes.
+#[cfg(feature = "snes")]
+const MAX_PHOTO: u64 = 64 * 1024 * 1024;
 
 pub fn folder(resource: &str) -> Option<&'static str> {
     RESOURCES
@@ -392,6 +397,10 @@ fn post(req: &mut Request, root: &Path, dir: &[String]) -> Reply {
     let Some(boundary) = boundary(&ctype) else {
         return Reply::error(400, "multipart upload required");
     };
+    #[cfg(feature = "snes")]
+    if in_photos(dir) && req.body.len() > MAX_PHOTO {
+        return Reply::error(413, "file too large");
+    }
     let result = upload(root, dir, &mut req.body, &boundary);
     match result {
         Ok(names) if names.is_empty() => Reply::error(400, "no file in upload"),
@@ -402,6 +411,13 @@ fn post(req: &mut Request, root: &Path, dir: &[String]) -> Reply {
         }
         Err(Failure::Io) => Reply::error(500, "upload failed"),
     }
+}
+
+/// Whether an upload lands in the Photos folder or one inside it.
+#[cfg(feature = "snes")]
+fn in_photos(dir: &[String]) -> bool {
+    dir.first()
+        .is_some_and(|d| d.eq_ignore_ascii_case(slot_store::PHOTOS_DIR))
 }
 
 fn boundary(ctype: &str) -> Option<String> {
@@ -533,6 +549,13 @@ fn upload(
             continue;
         };
         card_name(&name).map_err(Failure::Refused)?;
+        #[cfg(feature = "snes")]
+        if in_photos(dir) && !slot_store::is_picture(Path::new(&name)) {
+            return Err(Failure::Refused(Refused::new(
+                400,
+                "photos are .jpg, .jpeg or .png",
+            )));
+        }
         let mut segs = dir.to_vec();
         segs.push(name.clone());
         let dest = resolve(root, &segs).map_err(Failure::Refused)?;

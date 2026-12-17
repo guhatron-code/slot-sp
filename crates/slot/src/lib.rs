@@ -82,6 +82,8 @@ pub mod pacer;
 pub mod packed;
 pub mod panel_turn;
 pub mod persist;
+#[cfg(feature = "snes")]
+pub mod photo_load;
 #[cfg(all(feature = "snes", feature = "home"))]
 pub mod pick;
 #[cfg(feature = "home")]

@@ -461,6 +461,9 @@ pub enum Phase {
     Polaroids {
         cart: String,
     },
+    /// The owner's own photos, opened from the Tools page.
+    #[cfg(feature = "snes")]
+    Photos,
     About,
     Doze {
         cart: Option<String>,
@@ -1051,6 +1054,13 @@ pub struct App {
     shot_wanted: bool,
     last_shot: Option<i64>,
     shot_listing: Option<std::sync::mpsc::Receiver<Vec<ShotEntry>>>,
+    #[cfg(feature = "snes")]
+    photo_listing: Option<std::sync::mpsc::Receiver<Vec<PhotoList>>>,
+    /// The Photos folder holds a picture; looked at again every few seconds while the Tools page is up.
+    #[cfg(feature = "snes")]
+    has_photos: bool,
+    #[cfg(feature = "snes")]
+    photos_looked: f64,
     has_states: bool,
     has_shots: bool,
     shot_viewer: Option<ShotViewer>,
@@ -1278,6 +1288,12 @@ impl App {
             shot_wanted: false,
             last_shot: None,
             shot_listing: None,
+            #[cfg(feature = "snes")]
+            photo_listing: None,
+            #[cfg(feature = "snes")]
+            has_photos: false,
+            #[cfg(feature = "snes")]
+            photos_looked: f64::NEG_INFINITY,
             has_states: false,
             has_shots: false,
             shot_viewer: None,
@@ -1846,6 +1862,12 @@ impl App {
             Phase::QuickMenu { .. } => vertical,
             Phase::Shelf => vertical && self.core_picker.is_none(),
             Phase::Polaroids { .. } if self.guide.is_some() => true,
+            #[cfg(feature = "snes")]
+            Phase::Photos => match self.shot_viewer.as_ref().map(ShotViewer::mode) {
+                Some(ShotMode::Grid) => true,
+                Some(ShotMode::Zoomed) => false,
+                _ => !vertical,
+            },
             Phase::Polaroids { .. } => match self.shot_viewer.as_ref().map(ShotViewer::mode) {
                 Some(ShotMode::Grid) => true,
                 Some(ShotMode::Zoomed) => false,
@@ -3354,7 +3376,7 @@ impl App {
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt => None,
             #[cfg(feature = "snes")]
-            QuickRow::ScreenSnes => None,
+            QuickRow::ScreenSnes | QuickRow::Photos => None,
         }
     }
 
@@ -4140,6 +4162,10 @@ impl App {
         }
         if !cfg!(feature = "romm") {
             hidden.push(QuickRow::Romm);
+        }
+        #[cfg(feature = "snes")]
+        if !self.has_photos {
+            hidden.push(QuickRow::Photos);
         }
         match self.romm.paired() {
             true => hidden.extend(QuickRow::ROMM_SETUP),
@@ -6950,6 +6976,8 @@ impl App {
             },
             Phase::Polaroids { .. } if self.guide.is_some() => self.guide_input(action),
             Phase::Polaroids { .. } if self.shot_viewer.is_some() => self.shot_input(action),
+            #[cfg(feature = "snes")]
+            Phase::Photos => self.shot_input(action),
             Phase::Polaroids { .. } => match action {
                 Action::ShelfLeft | Action::GbaDown(Btn::Left) => self.flick(Polaroids::left),
                 Action::ShelfRight | Action::GbaDown(Btn::Right) => self.flick(Polaroids::right),
@@ -7358,6 +7386,8 @@ impl App {
             }
             #[cfg(feature = "snes")]
             QuickRow::SnesScale => {}
+            #[cfg(feature = "snes")]
+            QuickRow::Photos => self.open_photos(),
             #[cfg(feature = "timer")]
             QuickRow::SleepTimer => {}
             #[cfg(feature = "snes")]
@@ -7785,7 +7815,7 @@ impl App {
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt => return,
             #[cfg(feature = "snes")]
-            QuickRow::SnesScale | QuickRow::ScreenSnes => return,
+            QuickRow::SnesScale | QuickRow::ScreenSnes | QuickRow::Photos => return,
             #[cfg(feature = "timer")]
             QuickRow::SleepTimer => return,
             #[cfg(feature = "snes")]
@@ -8631,6 +8661,11 @@ impl App {
         self.play_hold();
         self.repeat_held_dir();
         self.take_shot_list();
+        #[cfg(feature = "snes")]
+        {
+            self.take_photo_list();
+            self.watch_photos();
+        }
         if self.radio_bye.is_some_and(|at| self.now() >= at) {
             self.radio_down();
         }
@@ -9644,6 +9679,18 @@ impl App {
                 }
             }
             Phase::Polaroids { .. } if self.shot_viewer.is_some() => {
+                if let Some(v) = &self.shot_viewer {
+                    v.draw(
+                        self.canvas(),
+                        self.gauge(),
+                        self.hud_bolt,
+                        self.shelf_clock,
+                        out,
+                    );
+                }
+            }
+            #[cfg(feature = "snes")]
+            Phase::Photos => {
                 if let Some(v) = &self.shot_viewer {
                     v.draw(
                         self.canvas(),
@@ -16841,7 +16888,7 @@ impl App {
             return;
         };
         let pressed = match action {
-            Action::Polaroids => return self.close_polaroids(),
+            Action::Polaroids => return self.close_shots(),
             Action::ShelfLeft if mode != ShotMode::Zoomed => Btn::Left,
             Action::ShelfRight if mode != ShotMode::Zoomed => Btn::Right,
             Action::GbaDown(b) => b,
@@ -16856,6 +16903,22 @@ impl App {
         let Some(v) = &mut self.shot_viewer else {
             return;
         };
+        #[cfg(feature = "snes")]
+        if v.is_photos() {
+            // Pictures of the owner's are looked at, never deleted or ticked.
+            match (mode, pressed) {
+                (_, Btn::Y | Btn::Select) => return,
+                (ShotMode::Grid, Btn::L1) => {
+                    v.step_album(-1, canvas);
+                    return;
+                }
+                (ShotMode::Grid, Btn::R1) => {
+                    v.step_album(1, canvas);
+                    return;
+                }
+                _ => {}
+            }
+        }
         if mode == ShotMode::Grid && v.selecting() {
             match (pressed, pan_step(pressed)) {
                 (_, Some((dx, dy))) => v.grid_move(dx, dy, canvas),
@@ -16871,7 +16934,7 @@ impl App {
             (ShotMode::Grid, Btn::Select, _) => v.toggle_selecting(),
             (ShotMode::Grid, _, Some((dx, dy))) => v.grid_move(dx, dy, canvas),
             (ShotMode::Grid, Btn::A, _) => v.open(),
-            (ShotMode::Grid, Btn::B, _) => self.close_polaroids(),
+            (ShotMode::Grid, Btn::B, _) => self.close_shots(),
             (ShotMode::Grid | ShotMode::Full, Btn::Y, _) => {
                 self.delete_prompt = v.selected().is_some()
             }
@@ -16889,6 +16952,132 @@ impl App {
         if self.shot_viewer.as_ref().map(ShotViewer::mode) != Some(mode) {
             self.held_dir = None;
         }
+    }
+
+    /// Leaves the screenshots or the photos, whichever is open.
+    fn close_shots(&mut self) {
+        #[cfg(feature = "snes")]
+        if matches!(self.phase, Phase::Photos) {
+            return self.close_photos();
+        }
+        self.close_polaroids();
+    }
+
+    #[cfg(feature = "snes")]
+    fn refresh_photos(&mut self) {
+        self.has_photos = self.root.as_deref().is_some_and(slot_store::any_photo);
+        self.photos_looked = self.clock;
+    }
+
+    /// Looks again for photos now and then while the Tools page is up, so ones sent over Wi-Fi turn up.
+    #[cfg(feature = "snes")]
+    fn watch_photos(&mut self) {
+        let Phase::QuickMenu { row } = self.phase else {
+            return;
+        };
+        if !QuickRow::NETWORK.contains(&row) || self.clock < self.photos_looked + PHOTO_LOOK_MS {
+            return;
+        }
+        self.refresh_photos();
+        if row == QuickRow::Photos && !self.has_photos {
+            let first = QuickRow::NETWORK[0].shown(&self.hidden_rows())[0];
+            self.phase = Phase::QuickMenu { row: first };
+        }
+    }
+
+    #[cfg(feature = "snes")]
+    fn open_photos(&mut self) {
+        let Some(root) = self.root.clone() else {
+            return self.refuse();
+        };
+        if !slot_store::any_photo(&root) {
+            self.has_photos = false;
+            return self.refuse();
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("slot-photo-list".into())
+            .spawn(move || {
+                let albums = slot_store::photo_albums(&root);
+                slot_store::PhotoCache::new(&root).prune(&albums);
+                let albums = albums
+                    .into_iter()
+                    .map(|a| {
+                        let shots = a
+                            .photos
+                            .into_iter()
+                            .map(|p| ShotEntry {
+                                stamp: p.name,
+                                path: p.path,
+                            })
+                            .collect();
+                        (a.name, shots)
+                    })
+                    .collect();
+                let _ = tx.send(albums);
+            });
+        if let Err(e) = spawned {
+            eprintln!("slot: photos: no list thread: {e}");
+            return self.refuse();
+        }
+        self.photo_listing = Some(rx);
+        self.shot_opens += 1;
+        self.shot_viewer = Some(ShotViewer::photos(Vec::new()));
+        self.phase = Phase::Photos;
+        self.push_hint_faces();
+    }
+
+    #[cfg(feature = "snes")]
+    fn take_photo_list(&mut self) {
+        let Some(rx) = &self.photo_listing else {
+            return;
+        };
+        let albums = match rx.try_recv() {
+            Ok(albums) => albums,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Vec::new(),
+        };
+        self.photo_listing = None;
+        let Some(v) = &mut self.shot_viewer else {
+            return;
+        };
+        if albums.is_empty() {
+            self.has_photos = false;
+            return self.close_photos();
+        }
+        v.fill_photos(albums);
+        self.push_hint_faces();
+    }
+
+    #[cfg(feature = "snes")]
+    fn close_photos(&mut self) {
+        if !matches!(self.phase, Phase::Photos) {
+            return;
+        }
+        self.photo_listing = None;
+        self.shot_viewer = None;
+        self.held_dir = None;
+        let row = match self.has_photos {
+            true => QuickRow::Photos,
+            false => QuickRow::NETWORK[0].shown(&self.hidden_rows())[0],
+        };
+        self.phase = Phase::QuickMenu { row };
+    }
+
+    /// Where the photos are kept reduced, and the size the whole picture is reduced to.
+    #[cfg(feature = "snes")]
+    pub fn photo_cache(&self) -> Option<(slot_store::PhotoCache, (u32, u32))> {
+        if !matches!(self.phase, Phase::Photos) {
+            return None;
+        }
+        let canvas = self.canvas();
+        Some((
+            slot_store::PhotoCache::new(self.root.as_deref()?),
+            (
+                canvas.w.ceil() as u32,
+                (canvas.h - slot_ui::BAR_H).ceil() as u32,
+            ),
+        ))
     }
 
     fn guide_file(&self) -> Option<PathBuf> {
@@ -17467,6 +17656,10 @@ impl App {
 
     pub fn polaroid_stamp(&self) -> Option<&str> {
         if let Some(v) = &self.shot_viewer {
+            #[cfg(feature = "snes")]
+            if v.is_photos() {
+                return v.album_name();
+            }
             return v.selected().map(|e| e.stamp.as_str());
         }
         self.polaroids
@@ -17648,6 +17841,14 @@ fn free_stamp(taken: &[String], now: i64) -> String {
 
 #[cfg(feature = "snes")]
 const SNES_SHOWN: (u32, u32) = (640, 480);
+
+/// An album of the owner's photos with its name.
+#[cfg(feature = "snes")]
+type PhotoList = (String, Vec<ShotEntry>);
+
+/// How often the Tools page looks again for photos, in milliseconds.
+#[cfg(feature = "snes")]
+const PHOTO_LOOK_MS: f64 = 2000.0;
 
 /// What the sleep timer may be set to, in minutes: the values of `QuickValue::SLEEP`.
 #[cfg(feature = "timer")]

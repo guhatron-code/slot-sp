@@ -8,6 +8,7 @@ export default {
   bootLogoReplace: 'Replace',
   bootLogoRestore: 'Use slot logo',
   wallpapers: 'Wallpapers',
+  photos: 'Photos',
   footerIconsPrefix: 'Platform icons courtesy of ',
   footerIconsSuffix: ' (CC BY 4.0).',
   footerTrademarks: 'All trademarks are property of their respective owners.',

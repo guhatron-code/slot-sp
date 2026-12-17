@@ -888,6 +888,9 @@ fn tools_labels() -> Vec<&'static str> {
     if cfg!(feature = "nds") {
         labels.push("Fetch Box Art");
     }
+    if cfg!(feature = "snes") {
+        labels.push("Photos");
+    }
     labels
 }
 

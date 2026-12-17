@@ -172,6 +172,9 @@ pub enum QuickRow {
     /// The page of hours and streaks worked out from the log of sessions.
     #[cfg(all(feature = "snes", feature = "home"))]
     YourPlay,
+    /// The owner's own pictures, opened from the Tools page.
+    #[cfg(feature = "snes")]
+    Photos,
 }
 
 impl QuickRow {
@@ -181,7 +184,7 @@ impl QuickRow {
             + cfg!(feature = "timer") as usize
             + cfg!(feature = "music") as usize
             + cfg!(feature = "home") as usize
-            + 4 * cfg!(feature = "snes") as usize
+            + 5 * cfg!(feature = "snes") as usize
             + cfg!(all(feature = "snes", feature = "home")) as usize] = [
         QuickRow::FastForward,
         QuickRow::FastForwardSound,
@@ -340,6 +343,8 @@ impl QuickRow {
         QuickRow::LevelVolume,
         #[cfg(all(feature = "snes", feature = "home"))]
         QuickRow::YourPlay,
+        #[cfg(feature = "snes")]
+        QuickRow::Photos,
     ];
 
     pub const MAIN: [QuickRow; 6] = [
@@ -392,12 +397,15 @@ impl QuickRow {
 
     pub const WIFI: [QuickRow; 2] = [QuickRow::WifiPower, QuickRow::Networks];
 
-    pub const NETWORK: [QuickRow; 3 + cfg!(feature = "nds") as usize] = [
+    pub const NETWORK: [QuickRow;
+        3 + cfg!(feature = "nds") as usize + cfg!(feature = "snes") as usize] = [
         QuickRow::Server,
         QuickRow::Romm,
         QuickRow::FetchArt,
         #[cfg(feature = "nds")]
         QuickRow::FetchBoxArt,
+        #[cfg(feature = "snes")]
+        QuickRow::Photos,
     ];
 
     pub const ROMM: [QuickRow; 8] = [
@@ -661,6 +669,8 @@ impl QuickRow {
             #[cfg(feature = "snes")]
             QuickRow::SnesScale => &QuickRow::SCREEN_SNES,
             QuickRow::FetchArt | QuickRow::Romm | QuickRow::Server => &QuickRow::NETWORK,
+            #[cfg(feature = "snes")]
+            QuickRow::Photos => &QuickRow::NETWORK,
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt => &QuickRow::NETWORK,
             QuickRow::RommProtocol
@@ -846,6 +856,8 @@ impl QuickRow {
             QuickRow::KidMode => "Kid Mode",
             QuickRow::KidShelf => "Kid Shelf",
             QuickRow::FetchArt => "Fetch Missing Art",
+            #[cfg(feature = "snes")]
+            QuickRow::Photos => "Photos",
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt => "Fetch Box Art",
             QuickRow::Network => "Tools",
@@ -952,7 +964,7 @@ impl QuickRow {
             return true;
         }
         #[cfg(feature = "snes")]
-        if self == QuickRow::ScreenSnes {
+        if matches!(self, QuickRow::ScreenSnes | QuickRow::Photos) {
             return true;
         }
         #[cfg(all(feature = "snes", feature = "home"))]

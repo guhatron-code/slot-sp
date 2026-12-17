@@ -2078,7 +2078,11 @@ struct Faces<'a> {
 }
 
 fn sync_switcher(app: &mut App, compositor: &mut Compositor, texes: Faces, state: &mut Switcher) {
-    if !matches!(app.phase(), Phase::Polaroids { .. }) {
+    #[cfg(feature = "snes")]
+    let gallery = matches!(app.phase(), Phase::Polaroids { .. } | Phase::Photos);
+    #[cfg(not(feature = "snes"))]
+    let gallery = matches!(app.phase(), Phase::Polaroids { .. });
+    if !gallery {
         if state.open {
             close_gallery(app, state);
         }
@@ -2169,7 +2173,10 @@ fn sync_gallery(app: &mut App, compositor: &mut Compositor, state: &mut Switcher
     if app.shot_opens() != state.opened {
         close_gallery(app, state);
         state.opened = app.shot_opens();
-        state.loader.get_or_insert_with(ShotLoader::spawn).cancel();
+        let loader = state.loader.get_or_insert_with(ShotLoader::spawn);
+        loader.cancel();
+        #[cfg(feature = "snes")]
+        loader.use_photos(app.photo_cache());
         state.first_window = Some(std::time::Instant::now());
     }
     let Some(loader) = &mut state.loader else {
