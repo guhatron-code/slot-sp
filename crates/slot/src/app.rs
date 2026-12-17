@@ -871,6 +871,9 @@ pub struct App {
     /// A disc is playing on behind the shelf.
     #[cfg(feature = "music")]
     music_background: bool,
+    /// A disc paused with the lid shut keeps the device awake, dark, until this time.
+    #[cfg(all(feature = "snes", feature = "music"))]
+    lid_awake_until: Millis,
     /// The sleep timer ran out: whatever disc is sounding is to stop.
     #[cfg(feature = "music")]
     music_hush: bool,
@@ -1459,6 +1462,8 @@ impl App {
             music_dark: false,
             #[cfg(feature = "music")]
             music_background: false,
+            #[cfg(all(feature = "snes", feature = "music"))]
+            lid_awake_until: 0,
             #[cfg(feature = "music")]
             music_hush: false,
             #[cfg(feature = "music")]
@@ -11636,7 +11641,18 @@ impl App {
     fn music_sounding(&self) -> bool {
         let in_slot =
             matches!(self.phase, Phase::Playing { .. }) && self.music_playing() && !self.music_idle;
+        #[cfg(all(feature = "snes", feature = "music"))]
+        if self.music_dark && self.lid_awake_until > self.now() {
+            return true;
+        }
         in_slot || (self.music_background && !matches!(self.phase, Phase::Doze { .. }))
+    }
+
+    /// Keeps the device awake behind a dark screen until `until`, so a hold of the shoulder buttons can
+    /// play a disc that was paused with the lid shut.
+    #[cfg(all(feature = "snes", feature = "music"))]
+    pub fn keep_awake_dark(&mut self, until: Millis) {
+        self.lid_awake_until = until;
     }
 
     /// The screen is off and a disc is playing on behind it.

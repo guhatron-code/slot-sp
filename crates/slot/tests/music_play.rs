@@ -291,8 +291,14 @@ fn shutting_the_lid_on_a_playing_disc_darkens_the_screen_and_plays_on() {
         "the disc stopped: {:?}",
         p.session.app().phase()
     );
-    // The player's keys still work blind: the next track comes on.
-    p.tap(Btn::R1);
+    // A hold of R1 still works blind: the next track comes on.
+    p.event(RawEvent::Down(Btn::R1));
+    for _ in 0..40 {
+        p.step();
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    p.event(RawEvent::Up(Btn::R1));
+    settle(&mut p, 10);
     p.event(RawEvent::Up(Btn::Lid));
     settle(&mut p, 5);
     assert!(

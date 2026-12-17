@@ -48,6 +48,38 @@ pub struct Session {
     /// A disc that was taken out while it played, and plays on behind the shelf.
     #[cfg(feature = "music")]
     background: Option<Background>,
+    /// The shoulder buttons held with the lid shut.
+    #[cfg(all(feature = "snes", feature = "music"))]
+    lid: LidKeys,
+}
+
+/// How long a shoulder button is held, lid shut, before it acts.
+#[cfg(all(feature = "snes", feature = "music"))]
+const LID_HOLD_MS: Millis = 500;
+/// How long the player is shown a key held, so its core sees the press.
+#[cfg(all(feature = "snes", feature = "music"))]
+const LID_PULSE_MS: Millis = 100;
+/// How long the motor runs to say a hold took.
+#[cfg(all(feature = "snes", feature = "music"))]
+const LID_TICK_MS: Millis = 80;
+#[cfg(all(feature = "snes", feature = "music"))]
+const LID_TICK_STRENGTH: u16 = 30_000;
+/// How long a disc paused with the lid shut keeps the device awake to hear the hold that plays it again.
+#[cfg(all(feature = "snes", feature = "music"))]
+const LID_AWAKE_MS: Millis = 300_000;
+
+/// What the shoulder buttons are doing while the lid is shut over a disc.
+#[derive(Default)]
+#[cfg(all(feature = "snes", feature = "music"))]
+struct LidKeys {
+    shut: bool,
+    l: Option<Millis>,
+    r: Option<Millis>,
+    /// The hold being made has acted, so it must not act again until every button is let go.
+    fired: bool,
+    /// A key shown to the player, when it stops, and whether the disc is in the slot.
+    pulse: Option<(u16, Millis, bool)>,
+    tick_until: Option<Millis>,
 }
 
 /// A disc playing on behind the shelf.
@@ -59,6 +91,9 @@ struct Background {
     keys: u16,
     /// Updates since its place on the disc was last written to the card.
     unsaved: u32,
+    /// When a hold with the lid shut last paused or played it, so a paused disc is not stopped for a while.
+    #[cfg(all(feature = "snes", feature = "music"))]
+    lid_paused: Option<Millis>,
 }
 
 /// How many updates pass between writes of a background disc's place: about ten seconds.
@@ -97,6 +132,8 @@ impl Session {
             fixed_present: false,
             sunlight_sent: None,
             buzz_ends: None,
+            #[cfg(all(feature = "snes", feature = "music"))]
+            lid: LidKeys::default(),
         };
         // A game left running comes straight back. Its core loads on its own thread, so start it
         // now and let the card read overlap the rest of the boot. Waiting for the first update
@@ -321,7 +358,12 @@ impl Session {
             self.pad.apply(Action::GbaUp(btn));
         }
         if let Some(emu) = &self.emu {
-            let mask = self.app.pad_mask(&self.pad);
+            #[allow(unused_mut)]
+            let mut mask = self.app.pad_mask(&self.pad);
+            #[cfg(all(feature = "snes", feature = "music"))]
+            if let Some((bits, _, true)) = self.lid.pulse {
+                mask.0 |= bits;
+            }
             if trace() && mask.0 != self.sent {
                 eprintln!("slot: pad {:#06x}", mask.0);
             }
@@ -399,6 +441,8 @@ impl Session {
             emu,
             keys: 0,
             unsaved: 0,
+            #[cfg(all(feature = "snes", feature = "music"))]
+            lid_paused: None,
         });
         true
     }
@@ -433,6 +477,114 @@ impl Session {
         bg.emu.set_input(slot_retro::ButtonMask(bg.keys));
     }
 
+    /// The disc the shoulder buttons steer with the lid shut: the one in the slot, else the one behind the shelf.
+    /// Returns whether it is in the slot.
+    #[cfg(all(feature = "snes", feature = "music"))]
+    fn lid_target(&self) -> Option<bool> {
+        match &self.emu_cart {
+            Some((_, Platform::Music)) if self.emu.is_some() => Some(true),
+            None if self.background.is_some() => Some(false),
+            _ => None,
+        }
+    }
+
+    /// Takes L1 and R1 for the holds that steer a disc with the lid shut. Returns whether the press was used up.
+    #[cfg(all(feature = "snes", feature = "music"))]
+    fn lid_keys(&mut self, action: Action) -> bool {
+        match action {
+            Action::LidClose => {
+                self.lid.shut = true;
+                return false;
+            }
+            Action::LidOpen => {
+                self.lid = LidKeys::default();
+                if let Some(bg) = &mut self.background {
+                    bg.lid_paused = None;
+                }
+                return false;
+            }
+            _ => {}
+        }
+        let (btn, down) = match action {
+            Action::GbaDown(b @ (Btn::L1 | Btn::R1)) => (b, true),
+            Action::GbaUp(b @ (Btn::L1 | Btn::R1)) => (b, false),
+            _ => return false,
+        };
+        if down {
+            if !self.lid.shut || self.lid_target().is_none() {
+                return false;
+            }
+            let at = Some(self.app.now());
+            if btn == Btn::L1 {
+                self.lid.l = at;
+            } else {
+                self.lid.r = at;
+            }
+            return true;
+        }
+        let held = if btn == Btn::L1 {
+            &mut self.lid.l
+        } else {
+            &mut self.lid.r
+        };
+        let used = held.take().is_some();
+        if self.lid.l.is_none() && self.lid.r.is_none() {
+            self.lid.fired = false;
+        }
+        used
+    }
+
+    /// Acts on a hold of the shoulder buttons, and lets go of the key it showed the player.
+    #[cfg(all(feature = "snes", feature = "music"))]
+    fn tend_lid_keys(&mut self) {
+        let now = self.app.now();
+        if self.lid.tick_until.is_some_and(|at| now >= at) {
+            self.lid.tick_until = None;
+        }
+        if let Some((_, until, in_slot)) = self.lid.pulse {
+            if now >= until {
+                self.lid.pulse = None;
+                if !in_slot {
+                    self.lid_show_background(0);
+                }
+            }
+        }
+        if !self.lid.shut || self.lid.fired {
+            return;
+        }
+        let long = |at: Millis| now.saturating_sub(at) >= LID_HOLD_MS;
+        let key = match (self.lid.l, self.lid.r) {
+            (Some(l), Some(r)) if long(l.max(r)) => slot_retro::ButtonMask::START,
+            (Some(l), None) if long(l) => slot_retro::ButtonMask::L,
+            (None, Some(r)) if long(r) => slot_retro::ButtonMask::R,
+            _ => return,
+        };
+        let Some(in_slot) = self.lid_target() else {
+            return;
+        };
+        self.lid.fired = true;
+        if self.app.rumble_enabled() {
+            self.lid.tick_until = Some(now + LID_TICK_MS);
+        }
+        self.lid.pulse = Some((key, now + LID_PULSE_MS, in_slot));
+        if key == slot_retro::ButtonMask::START {
+            self.app.keep_awake_dark(now + LID_AWAKE_MS);
+            if let Some(bg) = &mut self.background {
+                bg.lid_paused = Some(now);
+            }
+        }
+        if !in_slot {
+            self.lid_show_background(key);
+        }
+    }
+
+    #[cfg(all(feature = "snes", feature = "music"))]
+    fn lid_show_background(&mut self, bits: u16) {
+        if let Some(bg) = &mut self.background {
+            bg.emu.set_input(slot_retro::ButtonMask(bg.keys | bits));
+        }
+    }
+
     /// Looks after the disc behind the shelf: its volume, its sleep, its place on the card, and its end.
     #[cfg(feature = "music")]
     fn tend_background(&mut self) {
@@ -456,6 +608,11 @@ impl Session {
             .set_speed(if dozing { Speed::Paused } else { Speed::Normal });
         bg.unsaved += 1;
         let (idle, due) = (bg.emu.idle(), bg.unsaved >= BACKGROUND_SAVE_EVERY);
+        #[cfg(all(feature = "snes", feature = "music"))]
+        let idle = idle
+            && bg
+                .lid_paused
+                .is_none_or(|at| self.app.now().saturating_sub(at) >= LID_AWAKE_MS);
         if idle {
             self.stop_background();
         } else if due {
@@ -467,6 +624,10 @@ impl Session {
     }
 
     fn act(&mut self, action: Action) {
+        #[cfg(all(feature = "snes", feature = "music"))]
+        if self.lid_keys(action) {
+            return;
+        }
         #[cfg(feature = "music")]
         self.background_keys(action);
         if trace() {
@@ -505,6 +666,8 @@ impl Session {
     pub fn update(&mut self, dt: f32) {
         #[cfg(feature = "music")]
         self.tend_background();
+        #[cfg(all(feature = "snes", feature = "music"))]
+        self.tend_lid_keys();
         #[cfg(all(feature = "music", feature = "home"))]
         {
             let now = self.background.as_ref().map(|b| b.stem.clone());
@@ -606,6 +769,10 @@ impl Session {
     }
 
     fn sync_rumble(&mut self) {
+        #[cfg(all(feature = "snes", feature = "music"))]
+        if self.app.rumble_enabled() && self.lid.tick_until.is_some_and(|at| self.app.now() < at) {
+            return self.rumble(LID_TICK_STRENGTH);
+        }
         let asked = match &self.emu {
             Some(emu) if self.playing() && self.app.rumble_enabled() => emu.rumble().strength(),
             _ => {
