@@ -22,8 +22,8 @@ const SIZES: [(f32, u32); 2] = [(14.0, 24), (12.0, 20)];
 pub const MAX_ABOUT_H: u32 = 480 - 32;
 
 const CREDITS: &str = "The exquisite skeuomorphic artwork made by Markus. Emulation powered by \
-     mGBA, gpSP and Gambatte. The underlying OS is BaseOS by pvaibhav. Type is Open Sans and \
-     Nerd Fonts symbols by Ryan L McIntyre. The panel mask is derived from Gigahertz's LCD3x. \
+     mGBA, gpSP, Gambatte and Snes9x. The underlying OS is BaseOS by pvaibhav. Type is Geist \
+     and Open Sans, with Nerd Fonts symbols by Ryan L McIntyre. The panel mask is derived from Gigahertz's LCD3x. \
      The cart sounds are my childhood Gameboy.";
 
 fn rows(f: &StickerFields) -> Vec<(&'static str, String)> {
