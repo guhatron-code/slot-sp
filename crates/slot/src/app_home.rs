@@ -9,6 +9,7 @@ use slot_ui::TexId;
 
 use super::{App, Phase};
 use crate::home::{self, Dir, Game, HomeData, Save, Tile};
+use crate::motion::{self, Glide, Motion, Ring};
 
 /// How many recent games are looked through for the latest saves.
 const SAVE_SEARCH: usize = 8;
@@ -66,6 +67,12 @@ impl App {
         self.home_face = Some(tex);
     }
 
+    /// The texture that holds the page shown before the present one, Home's or the list's, and which redraw
+    /// it is: what a movement moves away from.
+    pub fn set_home_back(&mut self, back: Option<(TexId, u64)>) {
+        self.motion.page_back = back;
+    }
+
     pub fn played_secs(&self, platform: Platform, stem: &str) -> u64 {
         self.playtime.of(platform, stem)
     }
@@ -102,10 +109,19 @@ impl App {
             return;
         }
         self.playtime.flush();
+        // Home sits before the first shelf, so a list on screen makes way to the right.
+        let shown = self.list_picture().map(|(version, ..)| version);
+        if Motion::on() && shown == Some(self.motion.latest) {
+            let (now, w) = (self.now(), self.home_size().0 as f32);
+            self.motion
+                .slide(self.motion.latest, -1.0, w, now, motion::HOME_MS);
+        }
+        self.motion.cue = None;
         let data = self.home_data();
         let cursor = data.first();
         let size = self.home_size();
         self.home_version += 1;
+        self.motion.latest = self.home_version;
         self.home = Some(HomeView {
             page: home::render(&data, cursor, size.0, size.1),
             data,
@@ -119,9 +135,49 @@ impl App {
         self.home = None;
     }
 
+    /// Leaves Home for the shelf, the list sliding in from the right when it is the list that shows.
+    fn leave_home(&mut self) {
+        let version = self.home.as_ref().map(|v| v.version);
+        if Motion::on() && self.list_on && version == Some(self.motion.latest) {
+            let (now, w) = (self.now(), self.home_size().0 as f32);
+            self.motion
+                .slide(self.motion.latest, 1.0, w, now, motion::HOME_MS);
+        }
+        self.motion.cue = None;
+        self.close_home();
+    }
+
+    /// Sets Home's lit edge moving from the tile `from` to the tile `to`, from wherever it is now.
+    fn ring_moves(&mut self, from: Tile, to: Tile) {
+        let Some(view) = self.home.as_ref().filter(|_| Motion::on()) else {
+            return;
+        };
+        if view.version != self.motion.latest {
+            return;
+        }
+        let rect = |t: Tile| {
+            home::tile_rect(&view.data, t, view.size.0, view.size.1)
+                .map(|(x, y, w, h)| [x as f32, y as f32, w as f32, h as f32])
+        };
+        let (Some(a), Some(b)) = (rect(from), rect(to)) else {
+            return;
+        };
+        let now = self.now();
+        let start = match self.motion.ring {
+            Some(r) if !r.glide.done(now) => r.glide.at(now),
+            _ => a,
+        };
+        self.motion.ring = Some(Ring {
+            from: view.version,
+            glide: Glide::new(start, b, now, motion::TILE_MS),
+        });
+        self.motion.slide = None;
+    }
+
     fn redraw_home(&mut self) {
         let size = self.home_size();
         self.home_version += 1;
+        self.motion.latest = self.home_version;
         let version = self.home_version;
         if let Some(view) = &mut self.home {
             view.size = size;
@@ -248,6 +304,7 @@ impl App {
         if let (Some(dir), Some(at)) = (dir, view.cursor) {
             let to = view.data.step(at, dir);
             if to != at {
+                self.ring_moves(at, to);
                 if let Some(view) = &mut self.home {
                     view.cursor = Some(to);
                 }
@@ -262,10 +319,10 @@ impl App {
                     self.home_act(tile);
                 }
             }
-            Action::GbaDown(Btn::B) | Action::PreviousShelf => self.close_home(),
+            Action::GbaDown(Btn::B) | Action::PreviousShelf => self.leave_home(),
             // The right shoulder goes on to the first shelf of the carousel.
             Action::NextShelf => {
-                self.close_home();
+                self.leave_home();
                 if let Some(first) = (0..self.shelves.len()).find_map(|at| self.row_target(at)) {
                     if first != self.shelf_at {
                         self.land_on(first);
@@ -357,16 +414,62 @@ impl App {
             && !self.home_gives_way()
     }
 
+    /// Draws Home while it slides in or its lit edge moves. Returns false when nothing moves, or when the
+    /// page before is no longer held, and the page is to be drawn still.
+    fn draw_home_moving(&self, tex: TexId, view: &HomeView, out: &mut Vec<Draw>) -> bool {
+        let now = self.now();
+        let (w, h) = (view.size.0 as f32, view.size.1 as f32);
+        if let Some(s) = self.motion.slide.filter(|s| !s.glide.done(now)) {
+            if let Some(old) = self.motion.back(s.from) {
+                let ground = motion::colour(crate::list_view::geometry(view.size.0).ground);
+                motion::draw_slide(out, (tex, old), (w, h), home::FOOT as f32, &s, now, ground);
+                return true;
+            }
+        }
+        let Some(r) = self.motion.ring.filter(|r| !r.glide.done(now)) else {
+            return false;
+        };
+        let (Some(old), Some(at)) = (self.motion.back(r.from), view.cursor) else {
+            return false;
+        };
+        let Some((x, y, tw, th)) = home::tile_rect(&view.data, at, view.size.0, view.size.1) else {
+            return false;
+        };
+        out.push(Draw::Tex {
+            x: 0.0,
+            y: 0.0,
+            w,
+            h,
+            tex,
+            alpha: 1.0,
+        });
+        // The tile now in hand as it was before it was lit, under the edge that is still on its way.
+        let pad = (home::RING + 1) as f32;
+        let around = (
+            x as f32 - pad,
+            y as f32 - pad,
+            tw as f32 + 2.0 * pad,
+            th as f32 + 2.0 * pad,
+        );
+        motion::part_in(out, old, (w, h), (0.0, 0.0), around, 1.0);
+        let [rx, ry, rw, rh] = r.glide.at(now);
+        let ink = motion::colour(home::RING_INK);
+        motion::ring(out, (rx, ry, rw, rh), home::RING as f32, ink);
+        true
+    }
+
     pub(super) fn draw_home(&self, out: &mut Vec<Draw>) {
         if let (Some(tex), Some(view)) = (self.home_face, &self.home) {
-            out.push(Draw::Tex {
-                x: 0.0,
-                y: 0.0,
-                w: view.size.0 as f32,
-                h: view.size.1 as f32,
-                tex,
-                alpha: 1.0,
-            });
+            if !self.draw_home_moving(tex, view, out) {
+                out.push(Draw::Tex {
+                    x: 0.0,
+                    y: 0.0,
+                    w: view.size.0 as f32,
+                    h: view.size.1 as f32,
+                    tex,
+                    alpha: 1.0,
+                });
+            }
         }
         // The page is its own ground; only the clock and the battery are laid over its foot.
         self.draw_status_footer(out);

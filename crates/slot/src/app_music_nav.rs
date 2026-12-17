@@ -174,6 +174,13 @@ impl App {
         }
     }
 
+    /// How deep the menu is and which row of the level is in hand, for the page to know a new level from
+    /// a new row.
+    pub(super) fn music_menu_place(&self) -> (usize, usize) {
+        let nav = &self.music_menu.nav;
+        (nav.depth(), nav.cursor())
+    }
+
     /// The menu as the list page draws it: the level's rows on the left, the row in hand on the right.
     pub(super) fn music_list_data(&mut self, h: u32) -> ListData {
         let rows = self.music_rows();

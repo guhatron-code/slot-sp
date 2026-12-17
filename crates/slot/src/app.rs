@@ -849,6 +849,9 @@ pub struct App {
     list_page: Option<list_wiring::ListPage>,
     #[cfg(feature = "home")]
     list_strip_faces: [Option<TexId>; 3],
+    /// What is moving in the list view and on Home.
+    #[cfg(feature = "home")]
+    motion: crate::motion::Motion,
     #[cfg(all(feature = "home", feature = "music"))]
     music_menu: music_menu::MusicMenu,
     /// Each console's synopses, read the first time its list is shown.
@@ -1435,6 +1438,8 @@ impl App {
             list_page: None,
             #[cfg(feature = "home")]
             list_strip_faces: [None; 3],
+            #[cfg(feature = "home")]
+            motion: crate::motion::Motion::default(),
             #[cfg(all(feature = "home", feature = "music"))]
             music_menu: music_menu::MusicMenu::default(),
             #[cfg(feature = "home")]

@@ -7,6 +7,7 @@ use slot_store::{ini, Cart, Platform};
 
 use super::{App, Phase, INSERT_S};
 use crate::list_view::{self, Detail, ListData};
+use crate::motion::{self, Glide, Motion, RowMove};
 
 const LOOK_FILE: &str = "Config/look.txt";
 const LOOK_KEY: &str = "shelf";
@@ -23,6 +24,13 @@ pub(super) struct ListPage {
     /// What the page says, kept until its strips are made: a row passed over quickly never needs them.
     pending: Option<ListData>,
     since: slot_ui::Millis,
+    /// Which shelf this is, and how deep in the Music menu when it is that: a change of either slides.
+    place: (usize, Option<usize>),
+    /// The first row shown, counted from the top of the whole list, and which of the shown rows is in hand.
+    start: usize,
+    selected: usize,
+    /// The rows' names as type alone, for moving them (`list_view::rows_layer`).
+    layer: Option<(Vec<u8>, u32, u32)>,
 }
 
 /// A strip's picture with its width and height, when what it says is too long for its place.
@@ -232,6 +240,9 @@ impl App {
         {
             // The page is as it should be: its strips are made once the row has stayed in hand a moment.
             let now = self.now();
+            if let Some(page) = &self.list_page {
+                self.motion.latest = page.version;
+            }
             let due = self.list_page.as_ref().is_some_and(|p| {
                 p.pending.is_some() && now.saturating_sub(p.since) >= STRIPS_AFTER_MS
             });
@@ -265,7 +276,24 @@ impl App {
             false => hints,
         };
         crate::bar::paint(&mut page, size.0, size.1, hints);
+        #[cfg(feature = "music")]
+        let (depth, at) = match menu.0 {
+            true => {
+                let (depth, cursor) = self.music_menu_place();
+                (Some(depth), cursor)
+            }
+            false => (None, self.shelf().index),
+        };
+        #[cfg(not(feature = "music"))]
+        let (depth, at) = (None, self.shelf().index);
+        let place = (self.shelf_at, depth);
+        let start = at.saturating_sub(data.selected);
+        let layer = Motion::on().then(|| list_view::rows_layer(&data, size.0, size.1));
+        if Motion::on() {
+            self.list_moved(&data, place, start, size);
+        }
         self.home_version += 1;
+        self.motion.latest = self.home_version;
         self.list_page = Some(ListPage {
             page,
             size,
@@ -273,15 +301,206 @@ impl App {
             key,
             strips: [None, None, None],
             strips_version: self.home_version,
+            selected: data.selected,
             pending: Some(data),
             since: self.now(),
+            place,
+            start,
+            layer,
         });
+    }
+
+    /// Sets what moves as the list goes from the page on screen to the one about to be drawn: a new console
+    /// or menu level slides in, and within one list the fill and the rows glide.
+    fn list_moved(
+        &mut self,
+        data: &ListData,
+        place: (usize, Option<usize>),
+        start: usize,
+        size: (u32, u32),
+    ) {
+        let now = self.now();
+        let cue = self.motion.cue.take();
+        self.motion.settle(now);
+        let latest = self.motion.latest;
+        let Some(old) = self
+            .list_page
+            .as_ref()
+            .filter(|p| p.version == latest && p.size == size)
+        else {
+            return;
+        };
+        let (from, w) = (old.version, size.0 as f32);
+        if old.place.0 != place.0 || old.place.1.is_some() != place.1.is_some() {
+            let dir = cue.unwrap_or(if place.0 > old.place.0 { 1.0 } else { -1.0 });
+            self.motion.slide(from, dir, w, now, motion::CONSOLE_MS);
+            return;
+        }
+        if old.place.1 != place.1 {
+            let dir = if place.1 > old.place.1 { 1.0 } else { -1.0 };
+            self.motion.slide(from, dir, w, now, motion::LEVEL_MS);
+            return;
+        }
+        if old.start == start && old.selected == data.selected {
+            return;
+        }
+        let g = list_view::geometry(size.0);
+        let row_y = |i: usize| (g.rows_top + i as u32 * g.row_h) as f32;
+        let shift = start as i32 - old.start as i32;
+        // A row move already under way goes on from where the fill and the rows have got to.
+        let (y, off) = match self.motion.rows {
+            Some(r) if !r.glide.done(now) => {
+                let at = r.glide.at(now);
+                (at[0], at[1])
+            }
+            _ => (row_y(old.selected), 0.0),
+        };
+        let off = off + (shift * g.row_h as i32) as f32;
+        let old_rows = old
+            .layer
+            .as_ref()
+            .map_or(0, |(_, _, h)| (h / g.row_h) as usize);
+        self.motion.rows = Some(RowMove {
+            from,
+            shift,
+            glide: Glide::new(
+                [y, off, 0.0, 0.0],
+                [row_y(data.selected), 0.0, 0.0, 0.0],
+                now,
+                motion::ROW_MS,
+            ),
+            old_rows,
+            fade: Glide::new([1.0; 4], [0.0; 4], now, motion::DETAIL_MS),
+        });
+        self.motion.slide = None;
+    }
+
+    /// The list's rows as type alone, with the redraw they belong to, for the frontend to upload.
+    pub fn list_rows_layer(&self) -> Option<(u64, &[u8], u32, u32)> {
+        let page = self.list_page.as_ref().filter(|_| self.list_shown())?;
+        let (rgba, w, h) = page.layer.as_ref()?;
+        Some((page.version, rgba.as_slice(), *w, *h))
+    }
+
+    pub fn set_list_rows_faces(
+        &mut self,
+        face: Option<(slot_gfx::TexId, u64)>,
+        back: Option<(slot_gfx::TexId, u64)>,
+    ) {
+        self.motion.rows_face = face;
+        self.motion.rows_back = back;
+    }
+
+    /// Draws the list while something on it moves. Returns false when nothing does, or when the textures a
+    /// movement needs are not held, and the page is to be drawn still.
+    fn draw_list_moving(&self, tex: slot_gfx::TexId, page: &ListPage, out: &mut Vec<Draw>) -> bool {
+        let now = self.now();
+        let (w, h) = (page.size.0 as f32, page.size.1 as f32);
+        let g = list_view::geometry(page.size.0);
+        if let Some(s) = self.motion.slide.filter(|s| !s.glide.done(now)) {
+            if let Some(old) = self.motion.back(s.from) {
+                let foot = list_view::FOOT as f32;
+                motion::draw_slide(
+                    out,
+                    (tex, old),
+                    (w, h),
+                    foot,
+                    &s,
+                    now,
+                    motion::colour(g.ground),
+                );
+                return true;
+            }
+        }
+        let Some(r) = self
+            .motion
+            .rows
+            .filter(|r| !(r.glide.done(now) && r.fade.done(now)))
+        else {
+            return false;
+        };
+        let Some(old) = self.motion.back(r.from) else {
+            return false;
+        };
+        out.push(Draw::Tex {
+            x: 0.0,
+            y: 0.0,
+            w,
+            h,
+            tex,
+            alpha: 1.0,
+        });
+        let faces = (self.motion.rows_face, self.motion.rows_back);
+        if let (false, Some((new_rows, nv)), Some((old_rows, ov)), Some((_, lw, lh))) =
+            (r.glide.done(now), faces.0, faces.1, page.layer.as_ref())
+        {
+            if nv == page.version && ov == r.from {
+                let [y, off, ..] = r.glide.at(now);
+                let rh = g.row_h as f32;
+                let top = g.rows_top as f32;
+                let bottom = top + (list_view::visible_rows(page.size.1) as f32 * rh);
+                let side = g.side_w as f32;
+                out.push(Draw::Rect {
+                    x: 0.0,
+                    y: top,
+                    w: side,
+                    h: bottom - top,
+                    colour: motion::colour(g.side),
+                });
+                let fill = (g.fill_x as f32, y, g.fill_w as f32, rh);
+                motion::notched(
+                    out,
+                    fill,
+                    g.fill_round,
+                    (top, bottom),
+                    motion::colour(g.hand),
+                );
+                let (tx, lw, lh) = (g.text_x as f32, *lw as f32, *lh as f32);
+                let new_top = top + off;
+                motion::part_in(
+                    out,
+                    new_rows,
+                    (lw, lh),
+                    (tx, new_top),
+                    (0.0, top, side, bottom - top),
+                    1.0,
+                );
+                // The rows that leave come from the page before, beyond the new rows' ends.
+                let old_h = r.old_rows as f32 * rh;
+                let old_top = new_top - r.shift as f32 * rh;
+                for (a, b) in [(top, new_top.min(bottom)), (new_top + lh, bottom)] {
+                    if b > a {
+                        motion::part_in(
+                            out,
+                            old_rows,
+                            (lw, old_h),
+                            (tx, old_top),
+                            (0.0, a, side, b - a),
+                            1.0,
+                        );
+                    }
+                }
+            }
+        }
+        let fade = 1.0 - r.fade.progress(now);
+        if fade > 0.0 {
+            let side = g.side_w as f32;
+            let above = (side, 0.0, w - side, h - list_view::FOOT as f32);
+            motion::part_in(out, old, (w, h), (0.0, 0.0), above, fade);
+        }
+        true
     }
 
     /// Takes a press while the list is up. Returns whether it was the list's to take.
     pub(super) fn list_input(&mut self, action: Action) -> bool {
         if !self.list_shown() || !matches!(self.phase, Phase::Shelf) || self.home_gives_way() {
             return false;
+        }
+        // The shoulders change console, which the app does; the list only notes which way, to slide that way.
+        match action {
+            Action::NextShelf => self.motion.cue = Some(1.0),
+            Action::PreviousShelf => self.motion.cue = Some(-1.0),
+            _ => {}
         }
         #[cfg(feature = "music")]
         if self.music_menu_shown() {
@@ -331,6 +550,7 @@ impl App {
     pub(super) fn draw_list(&self, out: &mut Vec<Draw>) {
         let canvas = self.canvas();
         match (self.home_face, &self.list_page) {
+            (Some(tex), Some(page)) if self.draw_list_moving(tex, page, out) => {}
             (Some(tex), Some(page)) => out.push(Draw::Tex {
                 x: 0.0,
                 y: 0.0,

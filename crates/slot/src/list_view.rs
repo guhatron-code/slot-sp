@@ -232,6 +232,78 @@ pub fn strips(data: &ListData, w: u32, h: u32) -> [Option<Strip>; 3] {
     [row, title, synopsis]
 }
 
+/// Where the rows are on a page `w` wide, for moving them without drawing the page again.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Geometry {
+    /// The column the rows are in, from the left edge.
+    pub side_w: u32,
+    pub rows_top: u32,
+    pub row_h: u32,
+    /// The fill of the row in hand, across.
+    pub fill_x: u32,
+    pub fill_w: u32,
+    pub fill_round: f32,
+    /// A row's name, across.
+    pub text_x: u32,
+    pub text_w: u32,
+    pub side: [u8; 3],
+    pub hand: [u8; 3],
+    pub ground: [u8; 3],
+}
+
+pub fn geometry(w: u32) -> Geometry {
+    let sx = |x: u32| x * w / DESIGN_W;
+    Geometry {
+        side_w: sx(320),
+        rows_top: ROWS_TOP,
+        row_h: ROW_H,
+        fill_x: sx(10),
+        fill_w: sx(310) - sx(10),
+        fill_round: ROUND,
+        text_x: sx(22),
+        text_w: sx(276),
+        side: ink::SIDE,
+        hand: ink::HAND,
+        ground: ink::GROUND,
+    }
+}
+
+/// The names of the rows `render` draws, as type alone on a see-through picture: one row's height for each,
+/// as wide as a name's place. Laid over the rows' fill while it moves. Returns the picture, its width and
+/// its height.
+pub fn rows_layer(data: &ListData, w: u32, h: u32) -> (Vec<u8>, u32, u32) {
+    let g = geometry(w);
+    let limit = h.saturating_sub(FOOT);
+    let shown = data
+        .rows
+        .iter()
+        .enumerate()
+        .take_while(|(i, _)| ROWS_TOP + *i as u32 * ROW_H + ROW_H <= limit)
+        .count();
+    let (lw, lh) = (g.text_w.max(1), (shown as u32 * ROW_H).max(1));
+    let mut rgba = vec![0u8; (lw * lh * 4) as usize];
+    for (i, name) in data.rows.iter().take(shown).enumerate() {
+        if name.is_empty() {
+            continue;
+        }
+        let c = if i == data.selected {
+            ink::BRIGHT
+        } else {
+            ink::DIM
+        };
+        let (lines, px, tracking) = wrapped(name, lw as f32, ROW_PX, 1);
+        let layout = slot_ui::text::Layout {
+            lines,
+            px,
+            tracking,
+        };
+        let at = (i as u32 * ROW_H * lw * 4) as usize;
+        let tile = &mut rgba[at..at + (lw * ROW_H * 4) as usize];
+        slot_ui::text::draw_left(tile, lw, ROW_H, &layout, 0.0, c);
+    }
+    (rgba, lw, lh)
+}
+
 /// How many rows fit on a page `h` pixels high.
 pub fn visible_rows(h: u32) -> usize {
     (h.saturating_sub(FOOT + ROWS_TOP + AIR) / ROW_H) as usize

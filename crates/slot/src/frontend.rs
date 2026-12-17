@@ -43,6 +43,12 @@ pub struct Frontend {
     /// The Home page's texture, the redraw it holds and its size.
     #[cfg(feature = "home")]
     home_tex: Option<(TexId, u64, (u32, u32))>,
+    /// The texture of the page shown before, kept so that a change can move from it to the new one.
+    #[cfg(feature = "home")]
+    home_back_tex: Option<(TexId, u64)>,
+    /// The list's rows as type alone, now and before, with the redraw each holds.
+    #[cfg(feature = "home")]
+    list_rows_tex: [Option<(TexId, u64)>; 2],
     /// The textures of the list view's two long names, and the redraw they hold.
     #[cfg(feature = "home")]
     list_strip_tex: [Option<TexId>; 3],
@@ -639,6 +645,10 @@ impl Frontend {
             session,
             #[cfg(feature = "home")]
             home_tex: None,
+            #[cfg(feature = "home")]
+            home_back_tex: None,
+            #[cfg(feature = "home")]
+            list_rows_tex: [None; 2],
             #[cfg(feature = "home")]
             list_strip_tex: [None; 3],
             #[cfg(feature = "home")]
@@ -1308,6 +1318,21 @@ impl Frontend {
             Some((tex, held, _)) if held == version => {
                 return self.session.app_mut().set_home_face(tex)
             }
+            // The personal build moves from one page to the next, so the page before is kept: the new one
+            // goes into the other texture, and the two change places.
+            _ if crate::motion::Motion::on() => {
+                let before = self.home_tex.map(|(tex, held, _)| (tex, held));
+                let tex = match self.home_back_tex {
+                    Some((tex, _)) => {
+                        compositor.update_texture(tex, w, h, page);
+                        tex
+                    }
+                    None => compositor.create_texture(w, h, page),
+                };
+                self.home_back_tex = before;
+                self.session.app_mut().set_home_back(before);
+                tex
+            }
             Some((tex, _, size)) if size == (w, h) => {
                 compositor.update_texture(tex, w, h, page);
                 tex
@@ -1347,6 +1372,30 @@ impl Frontend {
         self.session.app_mut().set_list_strip_faces(faces);
     }
 
+    /// Uploads the list's rows as type alone when the list has been redrawn, into whichever of two textures
+    /// does not hold the rows before, so that both can be shown while the rows move.
+    #[cfg(feature = "home")]
+    fn sync_list_rows(&mut self, compositor: &mut Compositor) {
+        let Some((version, rgba, w, h)) = self.session.app().list_rows_layer() else {
+            return;
+        };
+        let [now, before] = self.list_rows_tex;
+        if now.is_some_and(|(_, held)| held == version) {
+            return;
+        }
+        let tex = match before {
+            Some((tex, _)) => {
+                compositor.update_texture(tex, w, h, rgba);
+                tex
+            }
+            None => compositor.create_texture(w, h, rgba),
+        };
+        self.list_rows_tex = [Some((tex, version)), now];
+        self.session
+            .app_mut()
+            .set_list_rows_faces(Some((tex, version)), now);
+    }
+
     /// Uploads the now-playing strip when what it says has changed.
     #[cfg(feature = "music")]
     fn sync_music_strip(&mut self, compositor: &mut Compositor) {
@@ -1372,6 +1421,8 @@ impl Frontend {
         self.sync_home(compositor);
         #[cfg(feature = "home")]
         self.sync_list_strips(compositor);
+        #[cfg(feature = "home")]
+        self.sync_list_rows(compositor);
         compositor.set_blue_light(self.session.app().blue_light());
         compositor.set_dim(self.session.app().dim());
         compositor.set_saturation(self.session.app().saturation());

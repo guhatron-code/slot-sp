@@ -58,6 +58,8 @@ pub mod link_state;
 #[cfg(feature = "home")]
 pub mod list_view;
 pub mod loading_mark;
+#[cfg(feature = "home")]
+pub mod motion;
 #[cfg(feature = "music")]
 pub mod music_core;
 #[cfg(feature = "music")]

@@ -152,7 +152,9 @@ mod ink {
 
 /// How round a tile's corners are, and how thick the edge of the one in hand is.
 const ROUND: f32 = 4.0;
-const RING: u32 = 2;
+pub const RING: u32 = 2;
+/// The colour of that edge.
+pub const RING_INK: [u8; 3] = [ink::ACCENT[0], ink::ACCENT[1], ink::ACCENT[2]];
 /// The strip along the foot of the page left for the clock and the battery.
 pub const FOOT: u32 = crate::bar::BAR_H;
 
@@ -308,6 +310,83 @@ impl Page {
     }
 }
 
+/// Where the tiles are on a page `w` by `h`.
+struct Places {
+    m: u32,
+    big_w: u32,
+    top_h: u32,
+    low_y: u32,
+    big: Rect,
+    beside: Vec<(Tile, Rect)>,
+    /// The tiles along the foot, the last of them the totals, which cannot be picked.
+    foot: Vec<(Option<Tile>, Rect)>,
+}
+
+fn places(data: &HomeData, w: u32, h: u32) -> Places {
+    let (m, gap) = (16u32, 10u32);
+    let inner = w.saturating_sub(2 * m);
+    // A little air between the lowest tiles and the status bar.
+    let tall = h.saturating_sub(m + FOOT + 8);
+    let low_h = (tall.saturating_sub(gap)) * 34 / 100;
+    let top_h = tall.saturating_sub(gap + low_h);
+    let big_w = (inner.saturating_sub(gap)) * 63 / 100;
+    let side_w = inner.saturating_sub(gap + big_w);
+    let side_h = (top_h.saturating_sub(gap)) / 2;
+    let beside = data
+        .beside()
+        .into_iter()
+        .enumerate()
+        .map(|(i, tile)| {
+            let r: Rect = (
+                m + big_w + gap,
+                m + i as u32 * (side_h + gap),
+                side_w,
+                side_h,
+            );
+            (tile, r)
+        })
+        .collect();
+    let low_y = m + top_h + gap;
+    let mut cells: Vec<Option<Tile>> = data.foot().into_iter().map(Some).collect();
+    cells.push(None);
+    let n = cells.len() as u32;
+    let cell_w = (inner.saturating_sub(gap * (n - 1))) / n;
+    let foot = cells
+        .into_iter()
+        .enumerate()
+        .map(|(i, tile)| {
+            let x = m + i as u32 * (cell_w + gap);
+            let width = match i as u32 + 1 == n {
+                true => (m + inner).saturating_sub(x),
+                false => cell_w,
+            };
+            (tile, (x, low_y, width, low_h))
+        })
+        .collect();
+    Places {
+        m,
+        big_w,
+        top_h,
+        low_y,
+        big: (m, m, big_w, top_h),
+        beside,
+        foot,
+    }
+}
+
+/// Where `tile` is on a page `w` by `h`, as x, y, width and height; its lit edge is `RING` outside that.
+pub fn tile_rect(data: &HomeData, tile: Tile, w: u32, h: u32) -> Option<(u32, u32, u32, u32)> {
+    let at = places(data, w, h);
+    if tile == Tile::Continue {
+        return Some(at.big);
+    }
+    let beside = at.beside.into_iter().map(|(t, r)| (Some(t), r));
+    beside
+        .chain(at.foot)
+        .find(|(t, _)| *t == Some(tile))
+        .map(|(_, r)| r)
+}
+
 /// The page as an opaque RGBA picture `w` by `h`, with `cursor` lit. The strip `FOOT` high along the
 /// bottom is left bare for the clock and the battery.
 pub fn render(data: &HomeData, cursor: Option<Tile>, w: u32, h: u32) -> Vec<u8> {
@@ -317,17 +396,11 @@ pub fn render(data: &HomeData, cursor: Option<Tile>, w: u32, h: u32) -> Vec<u8> 
         rgba: ink::GROUND.repeat((w * h) as usize),
     };
     let lit = |t: Tile| cursor == Some(t);
-    let (m, gap) = (16u32, 10u32);
-    let inner = w.saturating_sub(2 * m);
-    // A little air between the lowest tiles and the status bar.
-    let tall = h.saturating_sub(m + FOOT + 8);
-    let low_h = (tall.saturating_sub(gap)) * 34 / 100;
-    let top_h = tall.saturating_sub(gap + low_h);
-    let big_w = (inner.saturating_sub(gap)) * 63 / 100;
-    let side_w = inner.saturating_sub(gap + big_w);
+    let at = places(data, w, h);
+    let (m, big_w, top_h) = (at.m, at.big_w, at.top_h);
     let plain = [ink::BRIGHT, ink::DIM];
 
-    let big: Rect = (m, m, big_w, top_h);
+    let big: Rect = at.big;
     p.tile(big, lit(Tile::Continue), ink::PANEL, ink::EDGE);
     match &data.last {
         Some((game, thumb, secs)) => {
@@ -363,15 +436,8 @@ pub fn render(data: &HomeData, cursor: Option<Tile>, w: u32, h: u32) -> Vec<u8> 
         ),
     }
 
-    let beside = data.beside();
-    let side_h = (top_h.saturating_sub(gap)) / 2;
-    for (i, tile) in beside.iter().enumerate() {
-        let r: Rect = (
-            m + big_w + gap,
-            m + i as u32 * (side_h + gap),
-            side_w,
-            side_h,
-        );
+    for (tile, r) in &at.beside {
+        let r = *r;
         p.tile(r, lit(*tile), ink::PANEL, ink::EDGE);
         match *tile {
             Tile::Save(n) => {
@@ -397,18 +463,10 @@ pub fn render(data: &HomeData, cursor: Option<Tile>, w: u32, h: u32) -> Vec<u8> 
         }
     }
 
-    let low_y = m + top_h + gap;
-    let mut foot: Vec<Option<Tile>> = data.foot().into_iter().map(Some).collect();
-    foot.push(None);
-    let cells = foot.len() as u32;
-    let cell_w = (inner.saturating_sub(gap * (cells - 1))) / cells;
-    for (i, tile) in foot.iter().enumerate() {
-        let x = m + i as u32 * (cell_w + gap);
-        let width = match i as u32 + 1 == cells {
-            true => (m + inner).saturating_sub(x),
-            false => cell_w,
-        };
-        let r: Rect = (x, low_y, width, low_h);
+    let low_y = at.low_y;
+    for (tile, r) in &at.foot {
+        let r = *r;
+        let (x, width) = (r.0, r.2);
         match tile {
             Some(Tile::Album) => {
                 p.tile(r, lit(Tile::Album), ink::PANEL, ink::EDGE);
