@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use crate::core::{AvInfo, ButtonMask, CoreError, RetroCore, GBA_H, GBA_W};
+use crate::sensors::Sensors;
 
 const FPS: f64 = 59.7275;
 const SAMPLE_RATE: f64 = 32768.0;
@@ -19,6 +20,7 @@ pub struct MockCore {
     sram: Option<Vec<u8>>,
     skip_next: bool,
     size: (u32, u32),
+    sensors: Sensors,
 }
 
 impl Default for MockCore {
@@ -40,6 +42,7 @@ impl MockCore {
             sram: None,
             skip_next: false,
             size: (w, h),
+            sensors: Sensors::default(),
         };
         c.render();
         c
@@ -69,6 +72,14 @@ impl MockCore {
 }
 
 impl RetroCore for MockCore {
+    fn offer_sensors(&mut self) {
+        self.sensors.set_wanted(true);
+    }
+
+    fn sensors(&self) -> Sensors {
+        self.sensors.clone()
+    }
+
     fn load(&mut self, _rom: &Path) -> Result<(), CoreError> {
         self.frame = 0;
         self.audio.clear();

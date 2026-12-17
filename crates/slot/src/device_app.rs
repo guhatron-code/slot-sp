@@ -141,7 +141,12 @@ pub fn run() {
     loop {
         pacer.wait();
         let began = Instant::now();
-        input.steer_with_stick(frontend.app().left_stick_dpad());
+        let steers = frontend.app().left_stick_dpad();
+        #[cfg(feature = "snes")]
+        let steers = steers && !frontend.stick_tilts();
+        input.steer_with_stick(steers);
+        #[cfg(feature = "snes")]
+        frontend.set_stick(frontend.app().left_stick_dpad().then(|| input.stick()));
         frontend.advance(&mut input);
         frontend.set_ds_touch(input.touch());
         if frontend.restarting() {

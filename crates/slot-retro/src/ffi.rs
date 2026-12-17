@@ -13,11 +13,17 @@ pub const GET_VARIABLE: c_uint = 15;
 pub const SET_VARIABLES: c_uint = 16;
 pub const GET_VARIABLE_UPDATE: c_uint = 17;
 pub const GET_RUMBLE_INTERFACE: c_uint = 23;
+pub const GET_SENSOR_INTERFACE: c_uint = 25 | 0x10000;
 pub const GET_LOG_INTERFACE: c_uint = 27;
 pub const GET_SAVE_DIRECTORY: c_uint = 31;
 pub const SET_AUDIO_BUFFER_STATUS_CALLBACK: c_uint = 62;
 pub const GET_AUDIO_VIDEO_ENABLE: c_uint = 47 | 0x10000;
 pub const SET_NETPACKET_INTERFACE: c_uint = 78;
+
+pub const SENSOR_ENABLE: c_uint = 0;
+pub const SENSOR_ACCELEROMETER_X: c_uint = 0;
+pub const SENSOR_ACCELEROMETER_Y: c_uint = 1;
+pub const SENSOR_GYROSCOPE_Z: c_uint = 5;
 
 pub const RUMBLE_STRONG: c_uint = 0;
 pub const RUMBLE_WEAK: c_uint = 1;
@@ -83,6 +89,15 @@ pub type SetRumbleStateFn = unsafe extern "C" fn(c_uint, c_uint, u16) -> bool;
 #[repr(C)]
 pub struct RumbleInterface {
     pub set_rumble_state: SetRumbleStateFn,
+}
+
+pub type SetSensorStateFn = unsafe extern "C" fn(c_uint, c_uint, c_uint) -> bool;
+pub type GetSensorInputFn = unsafe extern "C" fn(c_uint, c_uint) -> f32;
+
+#[repr(C)]
+pub struct SensorInterface {
+    pub set_sensor_state: SetSensorStateFn,
+    pub get_sensor_input: GetSensorInputFn,
 }
 
 pub type AudioBufferStatusFn =

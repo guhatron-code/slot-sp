@@ -3,6 +3,7 @@ use std::path::Path;
 
 use crate::link::Link;
 use crate::rumble::Rumble;
+use crate::sensors::Sensors;
 
 pub const GBA_W: u32 = 240;
 pub const GBA_H: u32 = 160;
@@ -123,6 +124,12 @@ pub trait RetroCore: Send {
     }
     fn net(&self) -> Link {
         Link::default()
+    }
+    /// Lets the core ask for tilt and turn sensors, which it is otherwise told it has none of. Call
+    /// before the game is loaded.
+    fn offer_sensors(&mut self) {}
+    fn sensors(&self) -> Sensors {
+        Sensors::default()
     }
     fn start_link(&mut self, _client_id: u16) {}
     fn pump_link(&mut self) {}

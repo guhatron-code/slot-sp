@@ -6,7 +6,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::cable::{self, Cable};
-use slot_retro::{mask_for, ButtonMask, Link, LinkChannel, RetroCore, Rumble, NETPACKET_RELIABLE};
+use slot_retro::{
+    mask_for, ButtonMask, Link, LinkChannel, RetroCore, Rumble, Sensors, NETPACKET_RELIABLE,
+};
 
 use crate::audio::Ring;
 use crate::drc::{drc_ratio, drc_target};
@@ -72,6 +74,7 @@ pub struct EmuHandle {
     cmds: Sender<Cmd>,
     join: Option<JoinHandle<()>>,
     rumble: Rumble,
+    sensors: Sensors,
     link: Link,
     size: (u32, u32),
 }
@@ -193,6 +196,7 @@ impl EmuHandle {
         player: Option<u8>,
     ) -> Self {
         let rumble = core.rumble();
+        let sensors = core.sensors();
         let link = core.net();
         let (w, h) = core.video_size();
         let frames = Frames::new((w * h * 4) as usize);
@@ -251,9 +255,14 @@ impl EmuHandle {
             cmds: tx,
             join,
             rumble,
+            sensors,
             link,
             size: (w, h),
         }
+    }
+
+    pub fn sensors(&self) -> &Sensors {
+        &self.sensors
     }
 
     pub fn rumble(&self) -> &Rumble {

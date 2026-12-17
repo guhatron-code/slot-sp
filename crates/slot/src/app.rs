@@ -5555,7 +5555,10 @@ impl App {
         }
         Some(
             self.sunlight_manual
-                .unwrap_or_else(|| crate::core::sunlight_at(self.wall_secs())),
+                .unwrap_or_else(|| match cfg!(feature = "snes") {
+                    true => crate::core::sunlight_on(self.wall_secs()),
+                    false => crate::core::sunlight_at(self.wall_secs()),
+                }),
         )
     }
 

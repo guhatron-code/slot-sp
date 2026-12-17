@@ -41,6 +41,8 @@ pub struct Session {
     driven: bool,
     fixed_present: bool,
     sunlight_sent: Option<u8>,
+    #[cfg(feature = "snes")]
+    stick: Option<(f32, f32)>,
     buzz_ends: Option<Instant>,
     /// The cart the running core holds.
     #[cfg(feature = "music")]
@@ -131,6 +133,8 @@ impl Session {
             driven: false,
             fixed_present: false,
             sunlight_sent: None,
+            #[cfg(feature = "snes")]
+            stick: None,
             buzz_ends: None,
             #[cfg(all(feature = "snes", feature = "music"))]
             lid: LidKeys::default(),
@@ -197,6 +201,37 @@ impl Session {
 
     pub fn prefetching(&self) -> Option<&std::path::Path> {
         self.prefetch.reading()
+    }
+
+    pub fn core_sensors(&self) -> Option<&slot_retro::Sensors> {
+        self.emu.as_ref().map(EmuHandle::sensors)
+    }
+
+    /// Where the stick sits, each way from -1 to 1 with down as positive, or none on a device without
+    /// one. A game with a tilt sensor reads it as the tilt of the handheld.
+    #[cfg(feature = "snes")]
+    pub fn set_stick(&mut self, at: Option<(f32, f32)>) {
+        self.stick = at;
+    }
+
+    /// The stick is tilting the game, so it must not also press the D-pad.
+    #[cfg(feature = "snes")]
+    pub fn stick_tilts(&self) -> bool {
+        self.app.left_stick_dpad()
+            && self.playing()
+            && self.core_sensors().is_some_and(slot_retro::Sensors::wanted)
+    }
+
+    #[cfg(feature = "snes")]
+    fn sync_tilt(&mut self) {
+        let Some(sensors) = self.core_sensors() else {
+            return;
+        };
+        let (x, y) = match (self.stick_tilts(), self.stick) {
+            (true, Some((x, y))) => crate::core::tilt_from_stick(x, y),
+            _ => (0.0, 0.0),
+        };
+        sensors.set_tilt(x, y);
     }
 
     pub fn core_rumble(&self) -> Option<&Rumble> {
@@ -763,6 +798,8 @@ impl Session {
         self.sync_rewind_hud();
         self.sync_ff_hud();
         self.sync_rumble();
+        #[cfg(feature = "snes")]
+        self.sync_tilt();
         self.sync_pad();
         let now = self.app.now();
         self.prefetch.browse(self.app.browsed_rom(), now);
@@ -1074,6 +1111,8 @@ impl Session {
                 let palette = crate::core::palette_for(chosen, platform, &rom, player);
                 let mut opened = open_core(&root, core, platform, serial, colour, palette, player);
                 crate::core::apply_game_boy_player(&mut *opened.core, core, platform, &rom);
+                #[cfg(feature = "snes")]
+                crate::core::offer_tilt_sensors(&mut *opened.core, core, platform, &rom);
                 launch("core opened");
                 let sav = persist::read_sav(&root, platform, &stem);
                 launch("save read");

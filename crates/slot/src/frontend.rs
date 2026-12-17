@@ -1733,6 +1733,16 @@ impl Frontend {
         self.session.frames_published()
     }
 
+    #[cfg(feature = "snes")]
+    pub fn set_stick(&mut self, at: Option<(f32, f32)>) {
+        self.session.set_stick(at);
+    }
+
+    #[cfg(feature = "snes")]
+    pub fn stick_tilts(&self) -> bool {
+        self.session.stick_tilts()
+    }
+
     pub fn set_ds_touch(&self, at: Option<(u8, u8)>) {
         crate::ds_view::set_touch(&self.session, at);
     }

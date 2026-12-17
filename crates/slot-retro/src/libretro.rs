@@ -11,6 +11,7 @@ use crate::core::{AvInfo, ButtonMask, CoreError, RetroCore, GBA_H, GBA_W};
 use crate::ffi::*;
 use crate::link::Link;
 use crate::rumble::Rumble;
+use crate::sensors::Sensors;
 
 const VIDEO_BYTES: usize = (GBA_W * GBA_H * 4) as usize;
 
@@ -32,6 +33,8 @@ struct Host {
     save_dir: CString,
     rumble: Rumble,
     asked_for_rumble: bool,
+    sensors: Sensors,
+    sensors_offered: bool,
     netpacket: Option<NetpacketCallback>,
     net: Link,
     net_peer: Option<u16>,
@@ -73,6 +76,20 @@ unsafe extern "C" fn log_noop(_level: c_uint, _fmt: *const c_char) {}
 
 unsafe extern "C" fn set_rumble_state(port: c_uint, effect: c_uint, strength: u16) -> bool {
     with_host(|h| h.rumble.set(port, effect, strength)).unwrap_or(false)
+}
+
+unsafe extern "C" fn set_sensor_state(port: c_uint, action: c_uint, _rate: c_uint) -> bool {
+    if port != 0 {
+        return false;
+    }
+    with_host(|h| h.sensors.set_wanted(action == SENSOR_ENABLE)).is_some()
+}
+
+unsafe extern "C" fn get_sensor_input(port: c_uint, id: c_uint) -> f32 {
+    match port {
+        0 => with_host(|h| h.sensors.read(id)).unwrap_or(0.0),
+        _ => 0.0,
+    }
 }
 
 unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
@@ -188,6 +205,15 @@ unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
                 (*(data as *mut RumbleInterface)).set_rumble_state = set_rumble_state;
             })
             .is_some()
+        }
+        GET_SENSOR_INTERFACE => {
+            if data.is_null() || !with_host(|h| h.sensors_offered).unwrap_or(false) {
+                return false;
+            }
+            let face = &mut *(data as *mut SensorInterface);
+            face.set_sensor_state = set_sensor_state;
+            face.get_sensor_input = get_sensor_input;
+            true
         }
         GET_LOG_INTERFACE => {
             if data.is_null() {
@@ -545,6 +571,8 @@ impl LibretroCore {
             save_dir: cdir(save_dir)?,
             rumble: Rumble::default(),
             asked_for_rumble: false,
+            sensors: Sensors::default(),
+            sensors_offered: false,
             netpacket: None,
             net: Link::default(),
             net_peer: None,
@@ -785,6 +813,14 @@ impl RetroCore for LibretroCore {
         self.host.rumble.clone()
     }
 
+    fn offer_sensors(&mut self) {
+        self.host.sensors_offered = true;
+    }
+
+    fn sensors(&self) -> Sensors {
+        self.host.sensors.clone()
+    }
+
     fn net(&self) -> Link {
         self.host.net.clone()
     }
@@ -823,6 +859,8 @@ mod tests {
             save_dir: CString::new(".").unwrap(),
             rumble: Rumble::default(),
             asked_for_rumble: false,
+            sensors: Sensors::default(),
+            sensors_offered: false,
             netpacket: None,
             net: Link::default(),
             net_peer: None,

@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -20,6 +20,8 @@ pub struct DeviceInput {
     held: Vec<Btn>,
     pending: Arc<Mutex<Vec<RawEvent>>>,
     stick: Arc<AtomicBool>,
+    analog: Arc<[AtomicI32; 2]>,
+    keymap: Keymap,
     hall: Option<PathBuf>,
     lid_shut: Option<bool>,
     next_lid_poll: Millis,
@@ -47,6 +49,7 @@ impl DeviceInput {
     fn open_traced(keymap: Keymap, dev: &Path, sys: &Path, trace: Option<Arc<Trace>>) -> Self {
         let pending: Arc<Mutex<Vec<RawEvent>>> = Arc::new(Mutex::new(Vec::new()));
         let stick = Arc::new(AtomicBool::new(false));
+        let analog = Arc::new([AtomicI32::new(0), AtomicI32::new(0)]);
         let mut held = Vec::new();
         for node in keymap.pick_devices(dev, sys) {
             for b in keymap.held_keys(&node) {
@@ -62,11 +65,14 @@ impl DeviceInput {
             quicken_poll(sys, &node);
             let queue = pending.clone();
             let steers = stick.clone();
+            let sticks = analog.clone();
             let name = node.display().to_string();
             let trace = trace.clone();
             let spawned = std::thread::Builder::new()
                 .name(format!("slot-input-{name}"))
-                .spawn(move || read_node(keymap, &node, &queue, &steers, trace.as_deref()));
+                .spawn(move || {
+                    read_node(keymap, &node, &queue, &steers, &sticks, trace.as_deref())
+                });
             if let Err(e) = spawned {
                 eprintln!("slot: input {name}: {e}");
             }
@@ -75,6 +81,8 @@ impl DeviceInput {
             held,
             pending,
             stick,
+            analog,
+            keymap,
             hall: find_hall(Path::new(PSY)),
             lid_shut: None,
             next_lid_poll: 0,
@@ -86,6 +94,15 @@ impl DeviceInput {
 
     pub fn held_at_open(&self) -> &[Btn] {
         &self.held
+    }
+
+    /// Where the stick sits, each way from -1 to 1 with down as positive.
+    pub fn stick(&self) -> (f32, f32) {
+        let full = self.keymap.stick_full() as f32;
+        let at = |axis: usize| {
+            (self.analog[axis].load(Ordering::Relaxed) as f32 / full).clamp(-1.0, 1.0)
+        };
+        (at(0), at(1))
     }
 
     pub fn touch(&self) -> Option<(u8, u8)> {
@@ -122,6 +139,7 @@ fn read_node(
     node: &Path,
     queue: &Mutex<Vec<RawEvent>>,
     steers: &AtomicBool,
+    analog: &[AtomicI32; 2],
     trace: Option<&Trace>,
 ) {
     let label = node
@@ -154,6 +172,13 @@ fn read_node(
             }
             if (ev.kind == EV_KEY && ev.value == 1) || (ev.kind == EV_ABS && ev.value != 0) {
                 crate::latency::read();
+            }
+            if ev.kind == EV_ABS {
+                for (axis, code) in keymap.stick_axes().into_iter().enumerate() {
+                    if ev.code == code {
+                        analog[axis].store(ev.value, Ordering::Relaxed);
+                    }
+                }
             }
             match hat.takes(ev) {
                 true => {

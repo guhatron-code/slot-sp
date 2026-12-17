@@ -298,9 +298,71 @@ pub fn apply_game_boy_player(
     }
 }
 
+/// Whether the cartridge has a tilt or turn sensor in it: WarioWare: Twisted and Yoshi's Universal
+/// Gravitation on the Game Boy Advance, and a Game Boy Color mapper with an accelerometer.
+#[cfg(feature = "snes")]
+pub fn has_tilt_sensor(platform: Platform, rom: &Path) -> bool {
+    const TWISTED_AND_YOSHI: [&str; 2] = ["RZW", "KYG"];
+    const GB_ACCELEROMETER_MAPPER: u8 = 0x22;
+    match platform {
+        Platform::Gba => slot_store::header_code(rom)
+            .is_some_and(|code| TWISTED_AND_YOSHI.iter().any(|p| code.starts_with(p))),
+        Platform::Gb | Platform::Gbc => std::fs::read(rom)
+            .ok()
+            .and_then(|bytes| bytes.get(0x147).copied())
+            .is_some_and(|kind| kind == GB_ACCELEROMETER_MAPPER),
+        _ => false,
+    }
+}
+
+/// Tells mGBA it may ask for tilt and turn sensors, only for a cartridge that has them, so no other
+/// game finds the stick taken from its D-pad.
+#[cfg(feature = "snes")]
+pub fn offer_tilt_sensors(core: &mut dyn RetroCore, which: Core, platform: Platform, rom: &Path) {
+    if which == Core::Mgba && has_tilt_sensor(platform, rom) {
+        core.offer_sensors();
+    }
+}
+
+/// What the stick gives a game as tilt: nothing inside the dead zone, then a ramp up to full tilt at
+/// the stick's edge. Stick right is tilted right and stick up is tilted away, which a game reads as a
+/// negative y, as a tilt towards the player is positive.
+#[cfg(feature = "snes")]
+pub fn tilt_from_stick(x: f32, y: f32) -> (f32, f32) {
+    const DEAD_ZONE: f32 = 0.15;
+    let ramp = |v: f32| match v.abs() {
+        a if a <= DEAD_ZONE => 0.0,
+        a => v.signum() * ((a - DEAD_ZONE) / (1.0 - DEAD_ZONE)).min(1.0),
+    };
+    (ramp(x), ramp(y))
+}
+
 pub fn sunlight_at(local_secs: i64) -> u8 {
+    sunlight_for(local_secs, 360)
+}
+
+/// The sun's strength for the local time and date, with a day that is longer in summer than in
+/// winter. Every zone is taken to sit at a mid latitude of the north, as the zone list has no
+/// positions.
+pub fn sunlight_on(local_secs: i64) -> u8 {
+    sunlight_for(local_secs, half_day_minutes(local_secs.div_euclid(86_400)))
+}
+
+fn sunlight_for(local_secs: i64, half_day: i64) -> u8 {
     let from_noon = (local_secs.rem_euclid(86_400) / 60 - 720).abs();
-    (SUNLIGHT_NOON * (360 - from_noon) / 360).max(0) as u8
+    (SUNLIGHT_NOON * (half_day - from_noon) / half_day).max(0) as u8
+}
+
+fn half_day_minutes(days: i64) -> i64 {
+    const LATITUDE: f64 = 40.0;
+    let (year, ..) = slot_store::civil_from_days(days);
+    let day_of_year = (days - slot_store::days_from_civil(year, 1, 1)) as f64;
+    let tilt =
+        23.44f64.to_radians() * (std::f64::consts::TAU * (day_of_year - 79.0) / 365.25).sin();
+    let arc = (-LATITUDE.to_radians().tan() * tilt.tan())
+        .clamp(-1.0, 1.0)
+        .acos();
+    (arc.to_degrees() * 4.0).round() as i64
 }
 
 pub fn blending_off(which: Core) -> (&'static str, &'static str) {

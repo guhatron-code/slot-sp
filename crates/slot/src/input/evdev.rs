@@ -19,6 +19,8 @@ pub const ABS_Y: u16 = 0x01;
 
 pub const STICK_DEADZONE: i32 = 2048;
 pub const DSOS_STICK_DEADZONE: i32 = 900;
+pub const STICK_FULL: i32 = 32767;
+pub const DSOS_STICK_FULL: i32 = 4096;
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 pub enum Keymap {
@@ -131,6 +133,14 @@ impl Keymap {
         match self {
             Keymap::BaseOs => [ABS_LSX, ABS_LSY],
             Keymap::DsOs => [ABS_X, ABS_Y],
+        }
+    }
+
+    /// The reading when the stick is pushed all the way over.
+    pub fn stick_full(self) -> i32 {
+        match self {
+            Keymap::BaseOs => STICK_FULL,
+            Keymap::DsOs => DSOS_STICK_FULL,
         }
     }
 

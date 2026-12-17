@@ -13,6 +13,7 @@ mod link;
 mod mock;
 pub mod rtc;
 mod rumble;
+mod sensors;
 
 pub use core::{mask_for, AvInfo, ButtonMask, CoreError, RetroCore, GBA_H, GBA_W};
 pub use dsperate::{ds_buttons, DsperateCore, DS_H, DS_W};
@@ -24,3 +25,4 @@ pub use libretro::LibretroCore;
 pub use link::{Link, LinkChannel, LoopbackLink};
 pub use mock::MockCore;
 pub use rumble::Rumble;
+pub use sensors::Sensors;
