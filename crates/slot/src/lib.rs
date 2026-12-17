@@ -74,6 +74,8 @@ pub mod music_lyrics;
 pub mod music_nav;
 pub mod network_faces;
 pub mod networks;
+#[cfg(feature = "snes")]
+pub mod night;
 pub mod overlay;
 pub mod pacer;
 #[cfg(feature = "snes")]

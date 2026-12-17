@@ -102,6 +102,9 @@ pub enum QuickRow {
     ScreenGeneral,
     Brightness,
     BlueLight,
+    /// The warm filter and a dimmer coming on by themselves in the evening.
+    #[cfg(feature = "snes")]
+    NightLook,
     Saturation,
     Contrast,
     PlayBrightness,
@@ -151,6 +154,9 @@ pub enum QuickRow {
     BatteryDisplay,
     #[cfg(feature = "snes")]
     BatteryShows,
+    /// One switch for a trip: Wi-Fi off, brightness capped, the night filter on.
+    #[cfg(feature = "snes")]
+    Travel,
     System,
     /// Shelves as lists with box art and a synopsis, in place of carts.
     #[cfg(feature = "home")]
@@ -175,9 +181,8 @@ impl QuickRow {
             + cfg!(feature = "timer") as usize
             + cfg!(feature = "music") as usize
             + cfg!(feature = "home") as usize
-            + cfg!(feature = "snes") as usize
-            + cfg!(all(feature = "snes", feature = "home")) as usize
-            + cfg!(feature = "snes") as usize] = [
+            + 4 * cfg!(feature = "snes") as usize
+            + cfg!(all(feature = "snes", feature = "home")) as usize] = [
         QuickRow::FastForward,
         QuickRow::FastForwardSound,
         QuickRow::Screen,
@@ -271,6 +276,8 @@ impl QuickRow {
         QuickRow::ScreenGeneral,
         QuickRow::Brightness,
         QuickRow::BlueLight,
+        #[cfg(feature = "snes")]
+        QuickRow::NightLook,
         QuickRow::Saturation,
         QuickRow::Contrast,
         QuickRow::PlayBrightness,
@@ -320,6 +327,8 @@ impl QuickRow {
         QuickRow::BatteryDisplay,
         #[cfg(feature = "snes")]
         QuickRow::BatteryShows,
+        #[cfg(feature = "snes")]
+        QuickRow::Travel,
         QuickRow::System,
         #[cfg(feature = "home")]
         QuickRow::ListView,
@@ -358,9 +367,8 @@ impl QuickRow {
     pub const SYSTEM: [QuickRow;
         7 + cfg!(feature = "timer") as usize
             + cfg!(feature = "music") as usize
-            + cfg!(feature = "snes") as usize
-            + cfg!(all(feature = "snes", feature = "home")) as usize
-            + cfg!(feature = "snes") as usize] = [
+            + 3 * cfg!(feature = "snes") as usize
+            + cfg!(all(feature = "snes", feature = "home")) as usize] = [
         QuickRow::Wifi,
         QuickRow::DateTime,
         QuickRow::Nickname,
@@ -374,6 +382,8 @@ impl QuickRow {
         QuickRow::BatteryDisplay,
         #[cfg(feature = "snes")]
         QuickRow::BatteryShows,
+        #[cfg(feature = "snes")]
+        QuickRow::Travel,
         QuickRow::CheckUpdates,
         QuickRow::About,
         #[cfg(all(feature = "snes", feature = "home"))]
@@ -485,9 +495,11 @@ impl QuickRow {
         QuickRow::ScreenSnes,
     ];
 
-    pub const SCREEN_GENERAL: [QuickRow; 4] = [
+    pub const SCREEN_GENERAL: [QuickRow; 4 + cfg!(feature = "snes") as usize] = [
         QuickRow::Brightness,
         QuickRow::BlueLight,
+        #[cfg(feature = "snes")]
+        QuickRow::NightLook,
         QuickRow::Saturation,
         QuickRow::Contrast,
     ];
@@ -638,9 +650,11 @@ impl QuickRow {
             #[cfg(feature = "music")]
             QuickRow::LevelVolume => &QuickRow::SYSTEM,
             #[cfg(feature = "snes")]
-            QuickRow::BatteryShows => &QuickRow::SYSTEM,
+            QuickRow::BatteryShows | QuickRow::Travel => &QuickRow::SYSTEM,
             #[cfg(all(feature = "snes", feature = "home"))]
             QuickRow::YourPlay => &QuickRow::SYSTEM,
+            #[cfg(feature = "snes")]
+            QuickRow::NightLook => &QuickRow::SCREEN_GENERAL,
             #[cfg(feature = "home")]
             QuickRow::ListView => &QuickRow::GENERAL,
             QuickRow::WifiPower | QuickRow::Networks => &QuickRow::WIFI,
@@ -824,6 +838,10 @@ impl QuickRow {
             QuickRow::BatteryDisplay => "Battery Display",
             #[cfg(feature = "snes")]
             QuickRow::BatteryShows => "Battery shows",
+            #[cfg(feature = "snes")]
+            QuickRow::Travel => "Travel",
+            #[cfg(feature = "snes")]
+            QuickRow::NightLook => "Night look",
             QuickRow::LidOff => "Lid Power Off",
             QuickRow::KidMode => "Kid Mode",
             QuickRow::KidShelf => "Kid Shelf",
@@ -1132,6 +1150,16 @@ pub enum QuickValue {
     Percentage,
     #[cfg(feature = "snes")]
     TimeLeft,
+    #[cfg(feature = "snes")]
+    From19,
+    #[cfg(feature = "snes")]
+    From20,
+    #[cfg(feature = "snes")]
+    From21,
+    #[cfg(feature = "snes")]
+    From22,
+    #[cfg(feature = "snes")]
+    From23,
     #[cfg(feature = "timer")]
     Min60,
     #[cfg(feature = "timer")]
@@ -1140,7 +1168,7 @@ pub enum QuickValue {
 
 impl QuickValue {
     pub const ALL: [QuickValue;
-        57 + 2 * cfg!(feature = "timer") as usize + cfg!(feature = "snes") as usize] = [
+        57 + 2 * cfg!(feature = "timer") as usize + 6 * cfg!(feature = "snes") as usize] = [
         QuickValue::Speed1_5,
         QuickValue::Speed2,
         QuickValue::Speed3,
@@ -1200,11 +1228,42 @@ impl QuickValue {
         QuickValue::Percentage,
         #[cfg(feature = "snes")]
         QuickValue::TimeLeft,
+        #[cfg(feature = "snes")]
+        QuickValue::From19,
+        #[cfg(feature = "snes")]
+        QuickValue::From20,
+        #[cfg(feature = "snes")]
+        QuickValue::From21,
+        #[cfg(feature = "snes")]
+        QuickValue::From22,
+        #[cfg(feature = "snes")]
+        QuickValue::From23,
         #[cfg(feature = "timer")]
         QuickValue::Min60,
         #[cfg(feature = "timer")]
         QuickValue::Min90,
     ];
+
+    /// What the night look may be set to.
+    #[cfg(feature = "snes")]
+    pub const NIGHT: [QuickValue; 6] = [
+        QuickValue::Off,
+        QuickValue::From19,
+        QuickValue::From20,
+        QuickValue::From21,
+        QuickValue::From22,
+        QuickValue::From23,
+    ];
+
+    /// The hour a night-look value begins at.
+    #[cfg(feature = "snes")]
+    pub fn night_hour(self) -> Option<u8> {
+        QuickValue::NIGHT
+            .iter()
+            .position(|v| *v == self)
+            .filter(|i| *i > 0)
+            .map(|i| 18 + i as u8)
+    }
 
     /// What the sleep timer may be set to.
     #[cfg(feature = "timer")]
@@ -1275,6 +1334,16 @@ impl QuickValue {
             QuickValue::Percentage => "Percentage",
             #[cfg(feature = "snes")]
             QuickValue::TimeLeft => "Time left",
+            #[cfg(feature = "snes")]
+            QuickValue::From19 => "From 19:00",
+            #[cfg(feature = "snes")]
+            QuickValue::From20 => "From 20:00",
+            #[cfg(feature = "snes")]
+            QuickValue::From21 => "From 21:00",
+            #[cfg(feature = "snes")]
+            QuickValue::From22 => "From 22:00",
+            #[cfg(feature = "snes")]
+            QuickValue::From23 => "From 23:00",
             QuickValue::Low => "25%",
             QuickValue::Medium => "45%",
             QuickValue::High => "65%",

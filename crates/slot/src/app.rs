@@ -862,6 +862,13 @@ pub struct App {
     /// When the low-battery notice has been up long enough to switch off.
     #[cfg(feature = "snes")]
     low_battery_at: Option<Millis>,
+    /// How far the night look has come in, from 0 (as the owner set it) to 1.
+    #[cfg(feature = "snes")]
+    night_mix: f32,
+    /// The owner changed the filter or brightness by hand tonight, so the night look stands down
+    /// until the next evening.
+    #[cfg(feature = "snes")]
+    night_held: bool,
     #[cfg(feature = "home")]
     home: Option<home_view::HomeView>,
     #[cfg(feature = "home")]
@@ -1483,6 +1490,10 @@ impl App {
             estimator: slot_power::Estimator::new(),
             #[cfg(feature = "snes")]
             low_battery_at: None,
+            #[cfg(feature = "snes")]
+            night_mix: 0.0,
+            #[cfg(feature = "snes")]
+            night_held: false,
             #[cfg(feature = "home")]
             home: None,
             #[cfg(feature = "home")]
@@ -3217,6 +3228,15 @@ impl App {
             }),
             #[cfg(all(feature = "snes", feature = "home"))]
             QuickRow::YourPlay => None,
+            #[cfg(feature = "snes")]
+            QuickRow::NightLook => Some(
+                self.state
+                    .night_from
+                    .and_then(|h| QuickValue::NIGHT.get(usize::from(h) - 18).copied())
+                    .unwrap_or(QuickValue::Off),
+            ),
+            #[cfg(feature = "snes")]
+            QuickRow::Travel => Some(QuickValue::flag(self.state.travel_back.is_some())),
             #[cfg(feature = "snes")]
             QuickRow::BatteryShows => Some(match self.state.battery_shows {
                 slot_store::BatteryShows::Percent => QuickValue::Percentage,
@@ -6525,6 +6545,104 @@ impl App {
         self.begin_power_off();
     }
 
+    /// Whether the night look should be on: Travel holds it on, otherwise it follows the clock
+    /// unless the owner has taken over tonight.
+    #[cfg(feature = "snes")]
+    fn night_wanted(&self) -> bool {
+        self.state.travel_back.is_some() || (self.in_night_hours() && !self.night_held)
+    }
+
+    #[cfg(feature = "snes")]
+    fn in_night_hours(&self) -> bool {
+        self.state
+            .night_from
+            .is_some_and(|h| crate::night::is_night(self.wall_secs(), h))
+    }
+
+    /// Eases the night look in or out. It runs with the frame update, never inside a button press.
+    #[cfg(feature = "snes")]
+    fn tick_night(&mut self, dt: f32) {
+        if !self.in_night_hours() {
+            self.night_held = false;
+        }
+        let want = if self.night_wanted() { 1.0 } else { 0.0 };
+        let step = dt / crate::night::EASE_SECS;
+        self.night_mix = if self.night_mix < want {
+            (self.night_mix + step).min(want)
+        } else {
+            (self.night_mix - step).max(want)
+        };
+    }
+
+    /// The filter and dimming gains to draw with while the night look is in or easing, or none
+    /// when the owner's own settings stand.
+    #[cfg(feature = "snes")]
+    pub fn night_gains(&self) -> Option<([f32; 3], f32)> {
+        (self.night_mix > 0.0).then(|| {
+            (
+                crate::night::blue_gain(self.state.blue_light, self.night_mix),
+                crate::night::dim_gain_at(self.state.dim, self.night_mix),
+            )
+        })
+    }
+
+    /// How far the night look has come in, from 0 to 1.
+    #[cfg(feature = "snes")]
+    pub fn night_mix(&self) -> f32 {
+        self.night_mix
+    }
+
+    /// The owner moved the filter or brightness themselves: their setting wins at once, and
+    /// until the next evening unless Travel is holding the look.
+    #[cfg(feature = "snes")]
+    fn owner_touched_screen(&mut self) {
+        if self.state.travel_back.is_some() || (self.night_mix <= 0.0 && !self.in_night_hours()) {
+            return;
+        }
+        self.night_held = true;
+        self.night_mix = 0.0;
+    }
+
+    /// Switches Travel on or off: Wi-Fi off, brightness capped at the middle step and the night
+    /// filter held; off puts back what was there before.
+    #[cfg(feature = "snes")]
+    pub fn set_travel(&mut self, on: bool) {
+        if on == self.state.travel_back.is_some() {
+            return;
+        }
+        if on {
+            self.state.travel_back = Some(slot_store::TravelBack {
+                wifi_off: self.state.wifi_off,
+                brightness: self.state.brightness,
+            });
+            self.set_wifi_off(true);
+            self.set_brightness_step(self.state.brightness.min(crate::night::TRAVEL_BRIGHTNESS));
+        } else if let Some(back) = self.state.travel_back.take() {
+            self.set_wifi_off(back.wifi_off);
+            self.set_brightness_step(back.brightness);
+        }
+        self.night_held = false;
+        self.persist();
+    }
+
+    #[cfg(feature = "snes")]
+    fn set_brightness_step(&mut self, step: u8) {
+        self.state.brightness = step;
+        if let Some(power) = &mut self.power {
+            power.set_backlight(step + 1);
+        }
+    }
+
+    #[cfg(feature = "snes")]
+    pub fn travel_on(&self) -> bool {
+        self.state.travel_back.is_some()
+    }
+
+    #[cfg(feature = "snes")]
+    pub fn night_from(&self) -> Option<u8> {
+        self.state.night_from
+    }
+
     pub fn poweroff(&mut self) {
         self.settle_saves();
         self.drop_ble();
@@ -7247,7 +7365,7 @@ impl App {
             #[cfg(feature = "music")]
             QuickRow::LevelVolume => {}
             #[cfg(feature = "snes")]
-            QuickRow::BatteryShows => {}
+            QuickRow::BatteryShows | QuickRow::NightLook | QuickRow::Travel => {}
             #[cfg(feature = "home")]
             QuickRow::ListView => {}
         }
@@ -7270,6 +7388,24 @@ impl App {
         }
         if row == QuickRow::WifiPower {
             return self.set_wifi_off(!self.state.wifi_off);
+        }
+        #[cfg(feature = "snes")]
+        if row == QuickRow::NightLook {
+            let n = QuickValue::NIGHT.len();
+            let at = usize::from(self.state.night_from.map_or(0, |h| h - 18));
+            let to = if right {
+                (at + 1) % n
+            } else {
+                (at + n - 1) % n
+            };
+            self.state.night_from = QuickValue::NIGHT[to].night_hour();
+            self.night_held = false;
+            self.persist();
+            return;
+        }
+        #[cfg(feature = "snes")]
+        if row == QuickRow::Travel {
+            return self.set_travel(self.state.travel_back.is_none());
         }
         if row == QuickRow::Blending {
             let to = self
@@ -7527,6 +7663,8 @@ impl App {
             QuickRow::BatteryDisplay => s.battery_display = s.battery_display.step(right),
             #[cfg(feature = "snes")]
             QuickRow::BatteryShows => s.battery_shows = s.battery_shows.step(),
+            #[cfg(feature = "snes")]
+            QuickRow::NightLook | QuickRow::Travel => return,
             QuickRow::WallpaperTint => s.wallpaper_tint = s.wallpaper_tint.step(right),
             QuickRow::ScreenGeneral
             | QuickRow::Brightness
@@ -7792,6 +7930,8 @@ impl App {
         };
         if dim != s.dim {
             self.state.dim = dim;
+            #[cfg(feature = "snes")]
+            self.owner_touched_screen();
             self.persist_soon();
             return;
         }
@@ -7803,6 +7943,13 @@ impl App {
     }
 
     fn set_level(&mut self, kind: HudKind, value: u8) -> bool {
+        #[cfg(feature = "snes")]
+        let value = match kind {
+            HudKind::Brightness if self.state.travel_back.is_some() => {
+                value.min(crate::night::TRAVEL_BRIGHTNESS)
+            }
+            _ => value,
+        };
         let level = match kind {
             HudKind::Brightness => &mut self.state.brightness,
             HudKind::BlueLight => &mut self.state.blue_light,
@@ -7814,6 +7961,10 @@ impl App {
         *level = value;
         if let (HudKind::Brightness, Some(power)) = (kind, &mut self.power) {
             power.set_backlight(value + 1);
+        }
+        #[cfg(feature = "snes")]
+        if moved && matches!(kind, HudKind::Brightness | HudKind::BlueLight) {
+            self.owner_touched_screen();
         }
         if moved {
             self.persist_soon();
@@ -8101,6 +8252,8 @@ impl App {
         self.tick_low_battery();
         #[cfg(all(feature = "snes", feature = "home"))]
         self.tick_sessions(dt);
+        #[cfg(feature = "snes")]
+        self.tick_night(dt);
         #[cfg(feature = "home")]
         self.home_tick(dt);
         #[cfg(feature = "home")]

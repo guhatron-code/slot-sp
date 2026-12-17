@@ -197,6 +197,29 @@ impl BatteryShows {
     }
 }
 
+/// The hours the night look may begin at.
+#[cfg(feature = "snes")]
+pub const NIGHT_HOURS: std::ops::RangeInclusive<u8> = 19..=23;
+
+/// What Travel found when it was switched on, so switching it off can put it back.
+#[cfg(feature = "snes")]
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub struct TravelBack {
+    pub wifi_off: bool,
+    pub brightness: u8,
+}
+
+#[cfg(feature = "snes")]
+impl TravelBack {
+    fn parse(value: &str) -> Option<TravelBack> {
+        let (wifi, brightness) = value.split_once(',')?;
+        Some(TravelBack {
+            wifi_off: flag(wifi)?,
+            brightness: level(brightness, BRIGHTNESS_MAX)?,
+        })
+    }
+}
+
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 pub enum BatteryDisplay {
     #[default]
@@ -506,6 +529,12 @@ pub struct SlotState {
     pub battery_display: BatteryDisplay,
     #[cfg(feature = "snes")]
     pub battery_shows: BatteryShows,
+    /// The hour (19 to 23) the night look begins, or none when it is off.
+    #[cfg(feature = "snes")]
+    pub night_from: Option<u8>,
+    /// While Travel is on, what Wi-Fi and brightness were before it, to put back when it ends.
+    #[cfg(feature = "snes")]
+    pub travel_back: Option<TravelBack>,
     pub wifi_off: bool,
     pub nickname: String,
     pub gb_core: Core,
@@ -699,6 +728,10 @@ impl Default for SlotState {
             battery_display: BatteryDisplay::Both,
             #[cfg(feature = "snes")]
             battery_shows: BatteryShows::Percent,
+            #[cfg(feature = "snes")]
+            night_from: None,
+            #[cfg(feature = "snes")]
+            travel_back: None,
             wifi_off: false,
             nickname: String::new(),
             gb_core: Core::Gambatte,
@@ -832,6 +865,17 @@ pub fn write_slot_state(root: &Path, s: &SlotState) -> std::io::Result<()> {
     text.push_str(&format!("battery_display={}\n", s.battery_display.key()));
     #[cfg(feature = "snes")]
     text.push_str(&format!("battery_shows={}\n", s.battery_shows.key()));
+    #[cfg(feature = "snes")]
+    if let Some(hour) = s.night_from {
+        text.push_str(&format!("night_from={hour}\n"));
+    }
+    #[cfg(feature = "snes")]
+    if let Some(back) = s.travel_back {
+        text.push_str(&format!(
+            "travel={},{}\n",
+            back.wifi_off as u8, back.brightness
+        ));
+    }
     if s.wifi_off {
         text.push_str("wifi_off=1\n");
     }
@@ -948,6 +992,10 @@ fn parse(text: &str) -> Option<SlotState> {
     let mut battery_display = None;
     #[cfg(feature = "snes")]
     let mut battery_shows = None;
+    #[cfg(feature = "snes")]
+    let mut night_from = None;
+    #[cfg(feature = "snes")]
+    let mut travel_back = None;
     let mut wifi_off = None;
     let mut nickname = None;
     let mut gb_core = None;
@@ -1022,6 +1070,10 @@ fn parse(text: &str) -> Option<SlotState> {
             "battery_display" => battery_display = BatteryDisplay::parse(value),
             #[cfg(feature = "snes")]
             "battery_shows" => battery_shows = BatteryShows::parse(value),
+            #[cfg(feature = "snes")]
+            "night_from" => night_from = value.parse().ok().filter(|h| NIGHT_HOURS.contains(h)),
+            #[cfg(feature = "snes")]
+            "travel" => travel_back = TravelBack::parse(value),
             "wifi_off" => wifi_off = flag(value),
             "nickname" => nickname = Some(value.to_string()),
             "gb_core" => gb_core = Core::parse(value).filter(|c| c.runs(Platform::Gb)),
@@ -1109,6 +1161,10 @@ fn parse(text: &str) -> Option<SlotState> {
         battery_display: battery_display.unwrap_or(fallback.battery_display),
         #[cfg(feature = "snes")]
         battery_shows: battery_shows.unwrap_or(fallback.battery_shows),
+        #[cfg(feature = "snes")]
+        night_from,
+        #[cfg(feature = "snes")]
+        travel_back,
         wifi_off: wifi_off.unwrap_or(fallback.wifi_off),
         nickname: nickname.unwrap_or_default(),
         gb_core: gb_core.unwrap_or(Core::Mgba),

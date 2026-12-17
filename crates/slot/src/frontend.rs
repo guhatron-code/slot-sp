@@ -1429,6 +1429,11 @@ impl Frontend {
         self.sync_list_rows(compositor);
         compositor.set_blue_light(self.session.app().blue_light());
         compositor.set_dim(self.session.app().dim());
+        #[cfg(feature = "snes")]
+        if let Some((blue, dim)) = self.session.app().night_gains() {
+            compositor.set_blue_light_gain(blue);
+            compositor.set_dim_gain(dim);
+        }
         compositor.set_saturation(self.session.app().saturation());
         compositor.set_contrast(self.session.app().contrast());
         compositor.set_picture(self.session.app().picture_rect());

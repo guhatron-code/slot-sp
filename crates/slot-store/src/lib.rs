@@ -70,8 +70,6 @@ pub use scan::{
     StoreError,
 };
 pub use shots::{shot_stamp, ShotDir, ShotEntry, SCREENSHOTS_DIR};
-#[cfg(feature = "snes")]
-pub use slot_state::BatteryShows;
 pub use slot_state::{
     bezel_for_scale, bezel_scale, legacy_turbo_off, read_slot_state, write_slot_state, Appearance,
     BatteryDisplay, BezelPick, Blending, KidMode, Recent, Scale, Shader, ShelfMode, SlotState,
@@ -79,6 +77,8 @@ pub use slot_state::{
     FF_SPEEDS, FF_SPEED_DEFAULT, KID_SHELF_ALL, LID_OFF_MIN, RECENTS_MAX, SATURATION_MAX,
     SUNLIGHT_MAX, VOLUME_MAX,
 };
+#[cfg(feature = "snes")]
+pub use slot_state::{BatteryShows, TravelBack, NIGHT_HOURS};
 pub use stamp::{
     civil_from_days, days_from_civil, days_in_month, format_stamp, parse_stamp, stamp_now,
 };

@@ -206,6 +206,16 @@ impl Compositor {
         self.gain = blue_light_gain(step);
     }
 
+    /// Sets the warm filter from a gain worked out by the caller, for a level between two steps.
+    pub fn set_blue_light_gain(&mut self, gain: [f32; 3]) {
+        self.gain = gain;
+    }
+
+    /// Sets the dimming from a gain worked out by the caller, for a level between two steps.
+    pub fn set_dim_gain(&mut self, gain: f32) {
+        self.dim = gain;
+    }
+
     pub fn set_dim(&mut self, step: u8) {
         self.dim = dim_gain(step);
     }
