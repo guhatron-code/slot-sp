@@ -3,11 +3,16 @@ use slot_gfx::{Canvas, Draw, TexId};
 use slot_store::ShotEntry;
 
 use crate::footer::Printed;
+#[cfg(not(feature = "geist"))]
 use crate::hud::PLATE_H;
 use std::path::Path;
 
 use crate::plate::{hint_row, Hint, HINT_H};
-use crate::polaroids::{draw_album_chrome, AlbumChrome, Polaroids};
+#[cfg(feature = "geist")]
+use crate::plate::{TITLE_H, TITLE_W};
+#[cfg(not(feature = "geist"))]
+use crate::polaroids::Polaroids;
+use crate::polaroids::{draw_album_chrome, AlbumChrome};
 
 pub const PAN_KEY: &str = "PAN";
 
@@ -36,19 +41,55 @@ const FULL_LEGEND: [usize; 3] = [3, 1, 2];
 const ZOOM_LEGEND: [usize; 3] = [4, 3, 5];
 const ZOOM_MAX_LEGEND: [usize; 2] = [4, 5];
 
+#[cfg(not(feature = "geist"))]
 pub const GRID_COLS: usize = 3;
+#[cfg(not(feature = "geist"))]
 pub const GRID_GAP: f32 = 16.0;
+#[cfg(feature = "geist")]
+pub const GRID_COLS: usize = 4;
+#[cfg(feature = "geist")]
+pub const GRID_GAP: f32 = 10.0;
+/// The side margin and the top of the grid in the Geist look.
+#[cfg(feature = "geist")]
+const GRID_SIDE: f32 = 20.0;
+#[cfg(feature = "geist")]
+const GRID_TOP: f32 = 56.0;
+#[cfg(feature = "geist")]
+const CELL_SHAPE: f32 = 0.689;
+#[cfg(feature = "geist")]
+const RING: f32 = 2.0;
+#[cfg(feature = "geist")]
+const TICK_INSET_GEIST: f32 = 4.0;
+#[cfg(feature = "geist")]
+const TITLE_TEXT: &str = "Screenshots";
+#[cfg(feature = "geist")]
+const TITLE_PX: f32 = 22.0;
+#[cfg(feature = "geist")]
+const COUNT_PX: f32 = 14.0;
+#[cfg(feature = "geist")]
+const COUNT_ALPHA: f32 = 0.52;
+/// The panel colour behind a thumbnail that has not loaded yet.
+#[cfg(feature = "geist")]
+const BLANK_CELL: [f32; 4] = [29.0 / 255.0, 30.0 / 255.0, 37.0 / 255.0, 1.0];
+#[cfg(feature = "geist")]
+const INK: [f32; 4] = [246.0 / 255.0, 244.0 / 255.0, 239.0 / 255.0, 1.0];
 pub const MAX_ZOOM: u32 = 4;
 pub const PAN_TAP: f32 = 24.0;
 
 const EDGE: f32 = 16.0;
+#[cfg(not(feature = "geist"))]
 const OUTLINE: f32 = 3.0;
+#[cfg(not(feature = "geist"))]
 const OUTLINE_GAP: f32 = 2.0;
+#[cfg(not(feature = "geist"))]
 const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+#[cfg(not(feature = "geist"))]
 const TICK_INSET: f32 = 6.0;
 const SPOT_W: f32 = 48.0;
 const SPOT_H: f32 = 32.0;
+#[cfg(not(feature = "geist"))]
 const SPOT_BACK: [f32; 4] = [1.0, 1.0, 1.0, 0.25];
+#[cfg(not(feature = "geist"))]
 const SPOT_VIEW: [f32; 4] = [1.0, 1.0, 1.0, 0.9];
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -58,11 +99,34 @@ pub enum ShotMode {
     Zoomed,
 }
 
+#[cfg(feature = "geist")]
+pub fn grid_cell(canvas: Canvas) -> (f32, f32) {
+    let w = (canvas.w - 2.0 * GRID_SIDE - GRID_GAP * (GRID_COLS as f32 - 1.0)) / GRID_COLS as f32;
+    (w, (w * CELL_SHAPE).round())
+}
+
+#[cfg(feature = "geist")]
+pub fn grid_rows_shown(canvas: Canvas) -> usize {
+    let (_, h) = grid_cell(canvas);
+    let room = crate::slot_chrome::bar_y(canvas) - GRID_TOP;
+    (((room + GRID_GAP) / (h + GRID_GAP)).floor() as usize).max(1)
+}
+
+/// The part of the screen the shot may use: all of it, or the part above the bar.
+fn area(canvas: Canvas) -> (f32, f32) {
+    match cfg!(feature = "geist") {
+        true => (canvas.w, canvas.h - crate::slot_chrome::BAR_H),
+        false => (canvas.w, canvas.h),
+    }
+}
+
+#[cfg(not(feature = "geist"))]
 pub fn grid_cell(canvas: Canvas) -> (f32, f32) {
     let w = (canvas.w - GRID_GAP * (GRID_COLS as f32 + 1.0)) / GRID_COLS as f32;
     (w, w * 2.0 / 3.0)
 }
 
+#[cfg(not(feature = "geist"))]
 pub fn grid_rows_shown(canvas: Canvas) -> usize {
     let (_, h) = grid_cell(canvas);
     let room = canvas.h - PLATE_H - (PLATE_H + GRID_GAP);
@@ -259,7 +323,8 @@ impl ShotViewer {
 
     fn scale(&self, canvas: Canvas) -> Option<(f32, u32, u32)> {
         let (_, w, h) = self.face?;
-        let fit = (canvas.w / w as f32).min(canvas.h / h as f32);
+        let (aw, ah) = area(canvas);
+        let fit = (aw / w as f32).min(ah / h as f32);
         Some((fit * self.zoom as f32, w, h))
     }
 
@@ -274,9 +339,10 @@ impl ShotViewer {
                 false => c.clamp(half, len - half),
             }
         };
+        let (aw, ah) = area(canvas);
         self.centre = (
-            axis(self.centre.0, w as f32, canvas.w),
-            axis(self.centre.1, h as f32, canvas.h),
+            axis(self.centre.0, w as f32, aw),
+            axis(self.centre.1, h as f32, ah),
         );
     }
 
@@ -329,9 +395,10 @@ impl ShotViewer {
     pub fn shot_rect(&self, canvas: Canvas) -> Option<(f32, f32, f32, f32)> {
         let (s, w, h) = self.scale(canvas)?;
         let (sw, sh) = (w as f32 * s, h as f32 * s);
+        let (aw, ah) = area(canvas);
         Some((
-            canvas.w / 2.0 - self.centre.0 * s,
-            canvas.h / 2.0 - self.centre.1 * s,
+            aw / 2.0 - self.centre.0 * s,
+            ah / 2.0 - self.centre.1 * s,
             sw,
             sh,
         ))
@@ -341,8 +408,9 @@ impl ShotViewer {
         let (x, y, sw, sh) = self.shot_rect(canvas)?;
         let left = (-x).max(0.0) / sw;
         let top = (-y).max(0.0) / sh;
-        let right = ((canvas.w - x) / sw).min(1.0);
-        let bottom = ((canvas.h - y) / sh).min(1.0);
+        let (aw, ah) = area(canvas);
+        let right = ((aw - x) / sw).min(1.0);
+        let bottom = ((ah - y) / sh).min(1.0);
         Some((left, top, right - left, bottom - top))
     }
 
@@ -388,6 +456,12 @@ impl ShotViewer {
         format!("{} of {}", self.index + 1, self.entries.len())
     }
 
+    #[cfg(feature = "geist")]
+    pub fn title(&self, _now: &str, _clock_24h: bool) -> String {
+        TITLE_TEXT.to_string()
+    }
+
+    #[cfg(not(feature = "geist"))]
     pub fn title(&self, now: &str, clock_24h: bool) -> String {
         match self.selected() {
             Some(e) => Polaroids::relative_time(&e.stamp, now, clock_24h),
@@ -483,6 +557,9 @@ impl ShotViewer {
         clock: Printed,
         out: &mut Vec<Draw>,
     ) {
+        #[cfg(feature = "geist")]
+        self.draw_ground(canvas, out);
+        #[cfg(not(feature = "geist"))]
         out.push(Draw::Rect {
             x: 0.0,
             y: 0.0,
@@ -517,6 +594,98 @@ impl ShotViewer {
         self.draw_corner(canvas, out);
     }
 
+    #[cfg(feature = "geist")]
+    fn draw_ground(&self, canvas: Canvas, out: &mut Vec<Draw>) {
+        let [r, g, b] = crate::quick_menu::PLAIN_GROUND.map(|c| f32::from(c) / 255.0);
+        out.push(Draw::Rect {
+            x: 0.0,
+            y: 0.0,
+            w: canvas.w,
+            h: canvas.h,
+            colour: [r, g, b, 1.0],
+        });
+    }
+
+    /// The title at the top left and the count at the top right.
+    #[cfg(feature = "geist")]
+    fn draw_heading(&self, canvas: Canvas, out: &mut Vec<Draw>) {
+        if let (Some(tex), Some(font)) = (self.title, crate::text::label_font()) {
+            // The face centres its text, so shift it to put the text's left edge at the margin.
+            let layout = crate::text::fit(font, TITLE_TEXT, TITLE_W as f32, 1, 20.0, 12.0);
+            let ink = layout
+                .lines
+                .iter()
+                .map(|l| crate::text::line_width(font, l, layout.px, layout.tracking))
+                .fold(0.0, f32::max);
+            let k = TITLE_PX / 20.0;
+            let (w, h) = (TITLE_W as f32 * k, TITLE_H as f32 * k);
+            out.push(Draw::Tex {
+                x: GRID_SIDE - (TITLE_W as f32 - ink) / 2.0 * k,
+                y: 14.0 - (h - TITLE_PX) / 2.0,
+                w,
+                h,
+                tex,
+                alpha: 1.0,
+            });
+        }
+        if let Some((tex, w)) = self.count {
+            let k = COUNT_PX / 16.0;
+            let (w, h) = (w as f32 * k, HINT_H as f32 * k);
+            out.push(Draw::Tex {
+                x: canvas.w - GRID_SIDE - w,
+                y: 14.0 + (TITLE_PX - h) / 2.0,
+                w,
+                h,
+                tex,
+                alpha: COUNT_ALPHA,
+            });
+        }
+    }
+
+    #[cfg(feature = "geist")]
+    fn draw_grid(&self, canvas: Canvas, out: &mut Vec<Draw>) {
+        self.draw_heading(canvas, out);
+        let (cw, ch) = grid_cell(canvas);
+        let floor = crate::slot_chrome::bar_y(canvas);
+        for (i, thumb) in self
+            .thumbs
+            .iter()
+            .enumerate()
+            .skip(self.top_row * GRID_COLS)
+        {
+            let (row, col) = (i / GRID_COLS - self.top_row, i % GRID_COLS);
+            let x = GRID_SIDE + col as f32 * (cw + GRID_GAP);
+            let y = GRID_TOP + row as f32 * (ch + GRID_GAP);
+            if y + ch > floor {
+                break;
+            }
+            match *thumb {
+                Some(face) => fill_into(face, (x, y, cw, ch), out),
+                None => out.push(Draw::Rect {
+                    x,
+                    y,
+                    w: cw,
+                    h: ch,
+                    colour: BLANK_CELL,
+                }),
+            }
+            if let (true, Some((tex, tw, th))) = (self.is_ticked(i), self.tick_face) {
+                out.push(Draw::Tex {
+                    x: x + cw - TICK_INSET_GEIST - tw as f32,
+                    y: y + TICK_INSET_GEIST,
+                    w: tw as f32,
+                    h: th as f32,
+                    tex,
+                    alpha: 1.0,
+                });
+            }
+            if i == self.index {
+                ring(x, y, cw, ch, out);
+            }
+        }
+    }
+
+    #[cfg(not(feature = "geist"))]
     fn draw_grid(&self, canvas: Canvas, out: &mut Vec<Draw>) {
         let (cw, ch) = grid_cell(canvas);
         for (i, thumb) in self
@@ -551,7 +720,11 @@ impl ShotViewer {
     }
 
     fn draw_shot(&self, canvas: Canvas, out: &mut Vec<Draw>) {
+        let (aw, ah) = area(canvas);
         match (self.face, self.shot_rect(canvas)) {
+            #[cfg(feature = "geist")]
+            (Some((tex, ..)), Some(rect)) => clip_into(tex, rect, (aw, ah), out),
+            #[cfg(not(feature = "geist"))]
             (Some((tex, ..)), Some((x, y, w, h))) => out.push(Draw::Tex {
                 x,
                 y,
@@ -562,12 +735,40 @@ impl ShotViewer {
             }),
             _ => {
                 if let Some(face) = self.thumb(self.index) {
-                    fit_into(face, (0.0, 0.0, canvas.w, canvas.h), out);
+                    fit_into(face, (0.0, 0.0, aw, ah), out);
                 }
             }
         }
     }
 
+    #[cfg(feature = "geist")]
+    fn draw_corner(&self, canvas: Canvas, out: &mut Vec<Draw>) {
+        // The bar's right end belongs to the clock, so the position box sits on the picture.
+        if self.mode() != ShotMode::Zoomed {
+            return;
+        }
+        let Some((fx, fy, fw, fh)) = self.view_frac(canvas) else {
+            return;
+        };
+        let (x, y) = (canvas.w - EDGE - SPOT_W, EDGE);
+        let ink = |a: f32| [INK[0], INK[1], INK[2], a];
+        out.push(Draw::Rect {
+            x,
+            y,
+            w: SPOT_W,
+            h: SPOT_H,
+            colour: ink(0.25),
+        });
+        out.push(Draw::Rect {
+            x: x + fx * SPOT_W,
+            y: y + fy * SPOT_H,
+            w: fw * SPOT_W,
+            h: fh * SPOT_H,
+            colour: ink(0.9),
+        });
+    }
+
+    #[cfg(not(feature = "geist"))]
     fn draw_corner(&self, canvas: Canvas, out: &mut Vec<Draw>) {
         let plate = canvas.h - PLATE_H;
         if self.mode() != ShotMode::Zoomed {
@@ -621,6 +822,86 @@ fn fit_into(
     });
 }
 
+/// Cover the cell with the picture, cropping what overflows.
+#[cfg(feature = "geist")]
+fn fill_into(
+    (tex, w, h): (TexId, u32, u32),
+    (x, y, cw, ch): (f32, f32, f32, f32),
+    out: &mut Vec<Draw>,
+) {
+    let (w, h) = (w as f32, h as f32);
+    let s = (cw / w).max(ch / h);
+    let (kx, ky) = (cw / (w * s), ch / (h * s));
+    out.push(Draw::Part {
+        x,
+        y,
+        w: cw,
+        h: ch,
+        tex,
+        alpha: 1.0,
+        uv: [
+            (1.0 - kx) / 2.0,
+            (1.0 - ky) / 2.0,
+            (1.0 + kx) / 2.0,
+            (1.0 + ky) / 2.0,
+        ],
+    });
+}
+
+/// Draw the part of a rectangle that lies inside the area, cropping the picture to match.
+#[cfg(feature = "geist")]
+fn clip_into(
+    tex: TexId,
+    (x, y, w, h): (f32, f32, f32, f32),
+    (aw, ah): (f32, f32),
+    out: &mut Vec<Draw>,
+) {
+    let (x0, y0) = (x.max(0.0), y.max(0.0));
+    let (x1, y1) = ((x + w).min(aw), (y + h).min(ah));
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    if (x0, y0, x1, y1) == (x, y, x + w, y + h) {
+        out.push(Draw::Tex {
+            x,
+            y,
+            w,
+            h,
+            tex,
+            alpha: 1.0,
+        });
+        return;
+    }
+    out.push(Draw::Part {
+        x: x0,
+        y: y0,
+        w: x1 - x0,
+        h: y1 - y0,
+        tex,
+        alpha: 1.0,
+        uv: [(x0 - x) / w, (y0 - y) / h, (x1 - x) / w, (y1 - y) / h],
+    });
+}
+
+/// A 2 px ink ring just outside the cell.
+#[cfg(feature = "geist")]
+fn ring(x: f32, y: f32, w: f32, h: f32, out: &mut Vec<Draw>) {
+    let rect = |x, y, w, h| Draw::Rect {
+        x,
+        y,
+        w,
+        h,
+        colour: INK,
+    };
+    out.extend([
+        rect(x - RING, y - RING, w + 2.0 * RING, RING),
+        rect(x - RING, y + h, w + 2.0 * RING, RING),
+        rect(x - RING, y, RING, h),
+        rect(x + w, y, RING, h),
+    ]);
+}
+
+#[cfg(not(feature = "geist"))]
 fn outline(x: f32, y: f32, w: f32, h: f32, out: &mut Vec<Draw>) {
     let o = OUTLINE + OUTLINE_GAP;
     let rect = |x, y, w, h| Draw::Rect {

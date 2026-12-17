@@ -1,3 +1,4 @@
+#![cfg_attr(feature = "geist", allow(unused_imports, dead_code))]
 use slot_ui::{grid_cell, grid_rows_shown, Canvas, ShotMode, ShotViewer, SHOT_HINTS};
 
 const C720: Canvas = Canvas { w: 720.0, h: 480.0 };
@@ -54,6 +55,8 @@ fn up_on_the_top_row_and_down_on_the_bottom_row_do_nothing() {
     assert_eq!(v.index, 4);
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist lays the grid out in four columns of its own size.
 #[test]
 fn down_onto_a_shorter_last_row_lands_on_its_last_shot() {
     let mut v = viewer(4);
@@ -62,6 +65,8 @@ fn down_onto_a_shorter_last_row_lands_on_its_last_shot() {
     assert_eq!(v.index, 3);
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist lays the grid out in four columns of its own size.
 #[test]
 fn the_grid_scrolls_a_row_at_a_time_to_keep_the_box_shown() {
     let mut v = viewer(12);
@@ -75,6 +80,8 @@ fn the_grid_scrolls_a_row_at_a_time_to_keep_the_box_shown() {
     assert_eq!(v.top_row(), 0);
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist lays the grid out in four columns of its own size.
 #[test]
 fn deleting_at_the_bottom_keeps_the_box_and_scroll_valid() {
     let mut v = viewer(7);
@@ -87,6 +94,8 @@ fn deleting_at_the_bottom_keeps_the_box_and_scroll_valid() {
     assert_eq!(v.top_row(), 0);
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist lays the grid out in four columns of its own size.
 #[test]
 fn a_opens_full_and_back_returns_to_the_same_shot() {
     let mut v = viewer(9);
@@ -130,6 +139,8 @@ fn each_mode_has_its_legend() {
     assert_eq!(labels(&v), ["Zoom", "Back", "Delete"]);
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist lays the grid out in four columns of its own size.
 #[test]
 fn the_grid_cell_matches_the_mockup() {
     let (w, h) = grid_cell(C720);
@@ -169,6 +180,8 @@ fn zoom_steps_one_to_four_and_back() {
     assert_eq!(v.mode(), ShotMode::Full);
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist fits the shot above the status bar, not the whole screen.
 #[test]
 fn zoom_keeps_the_centre() {
     let mut v = full(720, 480);
@@ -185,6 +198,8 @@ fn no_zoom_before_the_shot_has_decoded() {
     assert_eq!(v.mode(), ShotMode::Full);
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist fits the shot above the status bar, not the whole screen.
 #[test]
 fn a_tap_pans_a_short_step_and_stops_at_the_edge() {
     let mut v = full(720, 480);
@@ -197,6 +212,8 @@ fn a_tap_pans_a_short_step_and_stops_at_the_edge() {
     assert_eq!(v.shot_rect(C720).unwrap().0, 0.0);
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist fits the shot above the status bar, not the whole screen.
 #[test]
 fn holding_pans_a_panel_width_a_second() {
     let mut v = full(720, 480);
@@ -212,6 +229,8 @@ fn holding_pans_a_panel_width_a_second() {
     assert_eq!(v.shot_rect(C720).unwrap().0, x);
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist fits the shot above the status bar, not the whole screen.
 #[test]
 fn a_narrower_shot_stays_centred_on_its_bar_axis() {
     let mut v = full(640, 480);
@@ -226,6 +245,8 @@ fn a_narrower_shot_stays_centred_on_its_bar_axis() {
     assert_eq!(v.shot_rect(C720).unwrap().0, 40.0);
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist fits the shot above the status bar, not the whole screen.
 #[test]
 fn the_view_fraction_follows_the_zoom() {
     let mut v = full(720, 480);
@@ -293,6 +314,8 @@ fn white_rects(out: &[Draw]) -> Vec<(f32, f32, f32, f32)> {
         .collect()
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist lays the grid out in four columns of its own size.
 #[test]
 fn grid_cells_sit_where_the_mockup_has_them() {
     let v = thumbed(7);
@@ -312,6 +335,8 @@ fn grid_cells_sit_where_the_mockup_has_them() {
     );
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist draws a 2 px ink ring in place of the white outline.
 #[test]
 fn the_selected_cell_has_a_white_outline() {
     let mut v = thumbed(4);
@@ -331,6 +356,8 @@ fn the_selected_cell_has_a_white_outline() {
     ));
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist lays the grid out in four columns of its own size.
 #[test]
 fn the_scrolled_grid_starts_at_top_row() {
     let mut v = thumbed(12);
@@ -346,6 +373,8 @@ fn the_scrolled_grid_starts_at_top_row() {
     );
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist fits the shot above the status bar, not the whole screen.
 #[test]
 fn a_wider_shot_is_fitted_with_bars() {
     let c640 = Canvas { w: 640.0, h: 480.0 };
@@ -364,6 +393,8 @@ fn a_wider_shot_is_fitted_with_bars() {
     ));
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist fits the shot above the status bar, not the whole screen.
 #[test]
 fn before_the_shot_decodes_full_screen_shows_its_thumb() {
     let mut v = viewer(1);
@@ -376,6 +407,8 @@ fn before_the_shot_decodes_full_screen_shows_its_thumb() {
     ));
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist keeps the count off the bar and puts the position box on the picture.
 #[test]
 fn zoomed_shows_the_position_box_not_the_count() {
     let mut v = full(720, 480);
@@ -422,6 +455,8 @@ fn the_pan_hint_is_drawn_at_its_arrows_width() {
     assert_eq!(w, slot_ui::pad_hint_width("Pan") as f32);
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist fits the shot above the status bar, not the whole screen.
 #[test]
 fn rolling_between_two_held_directions_keeps_panning() {
     let mut v = full(720, 480);
@@ -436,6 +471,8 @@ fn rolling_between_two_held_directions_keeps_panning() {
     assert!(x < -720.0, "the right pan stopped: {x}");
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist fits the shot above the status bar, not the whole screen.
 #[test]
 fn holding_vertically_crosses_the_panel_height_in_a_second() {
     let mut v = full(720, 480);
@@ -539,6 +576,8 @@ fn ticked_cells_wear_the_tick_badge() {
     );
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist lays the grid out in four columns of its own size.
 #[test]
 fn the_thumb_window_is_the_visible_rows_and_one_either_side() {
     let mut v = viewer(30);
@@ -552,6 +591,8 @@ fn the_thumb_window_is_the_visible_rows_and_one_either_side() {
     assert_eq!(v.thumb_window(C720), 0..4);
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist lays the grid out in four columns of its own size.
 #[test]
 fn thumbs_load_on_screen_rows_first() {
     let mut v = viewer(30);
@@ -579,6 +620,8 @@ fn thumbs_follow_their_shots_through_a_mass_delete() {
     assert_eq!(kept, [101, 103, 105].map(|i| Some(TexId::from_raw(i))));
 }
 
+#[cfg(not(feature = "geist"))]
+// Geist lays the grid out in four columns of its own size.
 #[test]
 fn deleting_uses_the_panel_it_is_given_to_scroll() {
     let tall = Canvas { w: 720.0, h: 960.0 };
@@ -586,4 +629,186 @@ fn deleting_uses_the_panel_it_is_given_to_scroll() {
     v.index = 21;
     v.remove_selected(tall);
     assert_eq!(v.top_row(), 7 + 1 - grid_rows_shown(tall));
+}
+
+#[cfg(feature = "geist")]
+mod geist {
+    use super::*;
+    use slot_ui::{footer_y, HINT_GAP};
+
+    const BAR_H: f32 = 32.0;
+
+    const INK: [f32; 4] = [246.0 / 255.0, 244.0 / 255.0, 239.0 / 255.0, 1.0];
+
+    fn thumb_index(t: TexId) -> Option<usize> {
+        (0..100).find(|&i| TexId::from_raw(100 + i) == t)
+    }
+
+    fn is_hint(t: TexId) -> bool {
+        (200..209).any(|i| TexId::from_raw(i) == t)
+    }
+
+    fn thumbs(out: &[Draw]) -> Vec<(usize, f32, f32, f32, f32)> {
+        out.iter()
+            .filter_map(|d| match *d {
+                Draw::Part {
+                    x, y, w, h, tex, ..
+                }
+                | Draw::Tex {
+                    x, y, w, h, tex, ..
+                } => thumb_index(tex).map(|i| (i, x, y, w, h)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn ring(out: &[Draw]) -> Vec<(f32, f32, f32, f32)> {
+        out.iter()
+            .filter_map(|d| match *d {
+                Draw::Rect { x, y, w, h, colour } if colour == INK => Some((x, y, w, h)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_gallery_draws_plain_axis_aligned_pictures_in_the_columns() {
+        let v = thumbed(14);
+        let out = drawn(&v, C720);
+        let (cw, _) = grid_cell(C720);
+        assert!(out.iter().all(|d| !matches!(
+            d,
+            Draw::Quad { .. } | Draw::Turned { .. } | Draw::Paper { .. }
+        )));
+        let pics = thumbs(&out);
+        assert!(!pics.is_empty());
+        for (i, x, _, w, _) in pics {
+            let col = i % 4;
+            let want = 20.0 + col as f32 * (cw + 10.0);
+            assert!(
+                (x - want).abs() < 0.01 && (w - cw).abs() < 0.01,
+                "{i} {x} {w}"
+            );
+            assert!(x >= 20.0 && x + w <= 700.01);
+        }
+    }
+
+    #[test]
+    fn the_gallery_has_four_columns_from_y_56() {
+        let v = thumbed(14);
+        let out = drawn(&v, C720);
+        let row0: Vec<_> = thumbs(&out).into_iter().filter(|t| t.0 < 4).collect();
+        assert_eq!(row0.len(), 4);
+        assert!(row0.iter().all(|t| (t.2 - 56.0).abs() < 0.01));
+        let fifth = thumbs(&out).into_iter().find(|t| t.0 == 4).unwrap();
+        assert!((fifth.1 - 20.0).abs() < 0.01 && fifth.2 > 56.0 + 100.0);
+    }
+
+    #[test]
+    fn the_one_in_hand_has_the_ring_and_right_moves_it_one_cell() {
+        let mut v = thumbed(8);
+        let (cw, ch) = grid_cell(C720);
+        let first = ring(&drawn(&v, C720));
+        assert_eq!(first.len(), 4);
+        let left = |r: &[(f32, f32, f32, f32)]| r.iter().map(|r| r.0).fold(f32::MAX, f32::min);
+        let top = |r: &[(f32, f32, f32, f32)]| r.iter().map(|r| r.1).fold(f32::MAX, f32::min);
+        assert!((left(&first) - 18.0).abs() < 0.01 && (top(&first) - 54.0).abs() < 0.01);
+        v.grid_move(1, 0, C720);
+        let next = ring(&drawn(&v, C720));
+        assert_eq!(next.len(), 4);
+        assert!((left(&next) - left(&first) - (cw + 10.0)).abs() < 0.01);
+        v.grid_move(0, 1, C720);
+        let down = ring(&drawn(&v, C720));
+        assert!((top(&down) - top(&next) - (ch + 10.0)).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_hints_are_centred_in_the_bar() {
+        let mut v = thumbed(4);
+        v.set_hint_faces((0..9).map(|i| TexId::from_raw(200 + i)).collect());
+        for mode in 0..3 {
+            if mode == 1 {
+                v.open();
+                v.set_face(Some((TexId::from_raw(5), 720, 480)));
+            }
+            if mode == 2 {
+                v.zoom_in(C720);
+            }
+            let out = drawn(&v, C720);
+            let mut hints: Vec<_> = out
+                .iter()
+                .filter_map(|d| match *d {
+                    Draw::Tex { x, y, w, tex, .. } if is_hint(tex) => Some((x, y, w)),
+                    _ => None,
+                })
+                .collect();
+            assert!(hints.len() >= 2);
+            hints.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let (first, last) = (hints[0], hints[hints.len() - 1]);
+            let mid = (first.0 + last.0 + last.2) / 2.0;
+            assert!((mid - 360.0).abs() < 2.0, "{mid}");
+            for pair in hints.windows(2) {
+                assert!((pair[1].0 - (pair[0].0 + pair[0].2) - HINT_GAP).abs() < 0.01);
+            }
+            assert!(hints.iter().all(|h| (h.1 - footer_y(C720)).abs() < 0.01));
+        }
+    }
+
+    #[test]
+    fn nothing_but_the_bar_is_drawn_below_it() {
+        let mut v = thumbed(30);
+        v.set_hint_faces((0..9).map(|i| TexId::from_raw(200 + i)).collect());
+        let bar = 480.0 - BAR_H;
+        let below = |out: &[Draw]| {
+            out.iter().skip(1).any(|d| match *d {
+                Draw::Rect { y, h, .. } | Draw::Tex { y, h, .. } | Draw::Part { y, h, .. } => {
+                    y + h > bar + 0.01 && y < bar - 0.01
+                }
+                _ => false,
+            })
+        };
+        for _ in 0..4 {
+            assert!(!below(&drawn(&v, C720)));
+            v.grid_move(0, 1, C720);
+        }
+        v.open();
+        v.set_face(Some((TexId::from_raw(5), 720, 480)));
+        assert!(!below(&drawn(&v, C720)));
+        v.zoom_in(C720);
+        v.zoom_in(C720);
+        v.pan_tap(1, 1, C720);
+        assert!(!below(&drawn(&v, C720)));
+    }
+
+    #[test]
+    fn a_long_gallery_scrolls_to_reach_the_last_picture() {
+        let mut v = thumbed(40);
+        assert!(!thumbs(&drawn(&v, C720)).iter().any(|t| t.0 == 39));
+        for _ in 0..10 {
+            v.grid_move(0, 1, C720);
+        }
+        assert_eq!(v.index, 36);
+        v.grid_move(1, 0, C720);
+        v.grid_move(1, 0, C720);
+        v.grid_move(1, 0, C720);
+        assert_eq!(v.index, 39);
+        let out = drawn(&v, C720);
+        assert!(thumbs(&out).iter().any(|t| t.0 == 39));
+        assert!(!thumbs(&out).iter().any(|t| t.0 == 0));
+        assert_eq!(ring(&out).len(), 4);
+    }
+
+    #[test]
+    fn the_shot_is_fitted_above_the_bar() {
+        let tex = TexId::from_raw(5);
+        let mut v = viewer(1);
+        v.open();
+        v.set_face(Some((tex, 720, 480)));
+        let (x, y, w, h) = tex_at(&drawn(&v, C720), tex).unwrap();
+        assert!(
+            (y - 0.0).abs() < 0.01 && (h - 448.0).abs() < 0.01,
+            "{y} {h}"
+        );
+        assert!((x + w / 2.0 - 360.0).abs() < 0.01);
+    }
 }

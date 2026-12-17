@@ -233,6 +233,11 @@ pub fn draw_album_chrome(
     clock: Printed,
     out: &mut Vec<Draw>,
 ) {
+    // The saved-state album keeps its own chrome; the screenshot viewer has no dots.
+    #[cfg(feature = "geist")]
+    if chrome.dots.is_none() {
+        return draw_bar_chrome(canvas, chrome, gauge, bolt, clock, out);
+    }
     out.push(plate(canvas, 0.0));
     if let Some(tex) = chrome.title {
         out.push(Draw::Tex {
@@ -283,4 +288,38 @@ pub fn draw_album_chrome(
         });
         x += DOT + DOT_GAP;
     }
+}
+
+/// The hint faces in the middle of the status bar, 14 px apart.
+#[cfg(feature = "geist")]
+pub(crate) fn draw_bar_hints(canvas: Canvas, hints: &[Hint], faces: &[TexId], out: &mut Vec<Draw>) {
+    let widths: Vec<f32> = hints
+        .iter()
+        .map(|h| match h.key == crate::shot_viewer::PAN_KEY {
+            true => crate::plate::pad_hint_width(&h.label) as f32,
+            false => hint_width(h.key, &h.label) as f32,
+        })
+        .collect();
+    let span = widths.iter().sum::<f32>() + HINT_GAP * widths.len().saturating_sub(1) as f32;
+    let y = crate::footer::footer_y(canvas);
+    let mut x = canvas.centred(span);
+    for (i, w) in widths.iter().enumerate() {
+        out.push(hint_quad(x, y, *w, faces.get(i).copied()));
+        x += w + HINT_GAP;
+    }
+}
+
+/// The Geist chrome: the bar with the hints in its middle and the battery and clock at its ends.
+#[cfg(feature = "geist")]
+fn draw_bar_chrome(
+    canvas: Canvas,
+    chrome: AlbumChrome,
+    gauge: Gauge,
+    bolt: Option<TexId>,
+    clock: Printed,
+    out: &mut Vec<Draw>,
+) {
+    crate::slot_chrome::draw_bar(canvas, 1.0, out);
+    draw_bar_hints(canvas, chrome.hints, chrome.hint_faces, out);
+    draw_corners(canvas, gauge, bolt, clock, out);
 }
