@@ -65,10 +65,14 @@ impl App {
 
     /// The page's picture and the count that changes whenever it is redrawn, for the frontend to upload.
     pub fn home_page(&self) -> Option<(u64, &[u8], u32, u32)> {
-        self.home
+        let page = self
+            .home
             .as_ref()
             .map(|v| (v.version, v.page.as_slice(), v.size.0, v.size.1))
-            .or_else(|| self.list_picture())
+            .or_else(|| self.list_picture());
+        #[cfg(all(feature = "snes", feature = "home"))]
+        let page = page.or_else(|| self.your_play_picture());
+        page
     }
 
     pub fn set_home_face(&mut self, tex: TexId) {

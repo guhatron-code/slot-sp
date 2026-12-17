@@ -93,6 +93,8 @@ pub mod root;
 pub mod screen;
 pub mod server;
 pub mod session;
+#[cfg(feature = "snes")]
+pub mod sessions;
 pub mod shot_loader;
 pub mod shot_writer;
 pub mod state_writer;
@@ -109,3 +111,5 @@ pub mod update;
 pub mod video_mode;
 pub mod wallpaper;
 pub mod wifi;
+#[cfg(all(feature = "snes", feature = "home"))]
+pub mod your_play;

@@ -741,7 +741,11 @@ fn system_holds_wifi_the_clock_lid_power_off_updates_and_about() {
         at(QuickRow::Nickname),
         at(QuickRow::DateTime).map(|i| i + 1)
     );
-    assert_eq!(QuickRow::SYSTEM.last(), Some(&QuickRow::About));
+    let last = match cfg!(all(feature = "snes", feature = "home")) {
+        true => QuickRow::SYSTEM.len() - 2,
+        false => QuickRow::SYSTEM.len() - 1,
+    };
+    assert_eq!(QuickRow::SYSTEM.get(last), Some(&QuickRow::About));
     assert_eq!(QuickRow::Nickname.parent(), Some(QuickRow::System));
     assert!(!QuickRow::NETWORK.contains(&QuickRow::Nickname));
     assert_eq!(QuickRow::WifiPower.parent(), Some(QuickRow::Wifi));

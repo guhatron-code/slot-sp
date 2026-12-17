@@ -40,7 +40,7 @@ pub struct ListData {
 /// The strip along the bottom the app draws its status bar in.
 pub const FOOT: u32 = 32;
 
-mod ink {
+pub(crate) mod ink {
     pub const GROUND: [u8; 3] = [0x0D, 0x0F, 0x16];
     pub const SIDE: [u8; 3] = [0x14, 0x15, 0x1B];
     pub const PANEL: [u8; 3] = [0x1D, 0x1E, 0x25];
@@ -322,33 +322,33 @@ pub fn window(total: usize, selected: usize, visible: usize) -> (usize, usize) {
 }
 
 #[derive(Copy, Clone)]
-enum Set {
+pub(crate) enum Set {
     Left,
     Centre,
     Right,
 }
 
 /// A box on the page: x, y, width, height.
-type Rect = (u32, u32, u32, u32);
+pub(crate) type Rect = (u32, u32, u32, u32);
 
-struct Page {
-    w: u32,
-    h: u32,
-    rgba: Vec<u8>,
+pub(crate) struct Page {
+    pub w: u32,
+    pub h: u32,
+    pub rgba: Vec<u8>,
 }
 
 impl Page {
     /// A horizontal position or width, scaled from the 720 wide design.
-    fn sx(&self, x: u32) -> u32 {
+    pub(crate) fn sx(&self, x: u32) -> u32 {
         x * self.w / DESIGN_W
     }
 
     /// The first row of the foot strip, which stays bare.
-    fn limit(&self) -> u32 {
+    pub(crate) fn limit(&self) -> u32 {
         self.h.saturating_sub(FOOT)
     }
 
-    fn rect(&mut self, (x, y, w, h): Rect, c: [u8; 3]) {
+    pub(crate) fn rect(&mut self, (x, y, w, h): Rect, c: [u8; 3]) {
         for yy in y..(y + h).min(self.limit()) {
             for xx in x..(x + w).min(self.w) {
                 let i = ((yy * self.w + xx) * 4) as usize;
@@ -412,7 +412,7 @@ impl Page {
     }
 
     /// One line of type in a box, shrunk to fit.
-    fn line(&mut self, text: &str, r: Rect, px: f32, set: Set, c: [u8; 3]) {
+    pub(crate) fn line(&mut self, text: &str, r: Rect, px: f32, set: Set, c: [u8; 3]) {
         let Some(font) = slot_ui::text::label_font() else {
             return;
         };

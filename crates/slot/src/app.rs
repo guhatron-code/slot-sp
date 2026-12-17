@@ -7,6 +7,9 @@ mod list_wiring;
 #[cfg(all(feature = "home", feature = "music"))]
 #[path = "app_music_nav.rs"]
 mod music_menu;
+#[cfg(all(feature = "snes", feature = "home"))]
+#[path = "app_your_play.rs"]
+mod your_play_view;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -476,6 +479,9 @@ pub enum Phase {
     Unwrap {
         stem: String,
     },
+    /// The page of hours and streaks, opened from the System page.
+    #[cfg(all(feature = "snes", feature = "home"))]
+    YourPlay,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -865,6 +871,11 @@ pub struct App {
     pick_length: crate::pick::Length,
     #[cfg(all(feature = "snes", feature = "home"))]
     pick_last: Option<String>,
+    /// The log of play sessions, and the picture of the page that reads it.
+    #[cfg(feature = "snes")]
+    sessions: crate::sessions::SessionLog,
+    #[cfg(all(feature = "snes", feature = "home"))]
+    your_play: Option<your_play_view::YourPlayView>,
     /// Shelves are shown as lists with box art, not as carts.
     #[cfg(feature = "home")]
     list_on: bool,
@@ -1472,6 +1483,10 @@ impl App {
             pick_length: crate::pick::Length::Thirty,
             #[cfg(all(feature = "snes", feature = "home"))]
             pick_last: None,
+            #[cfg(feature = "snes")]
+            sessions: crate::sessions::SessionLog::default(),
+            #[cfg(all(feature = "snes", feature = "home"))]
+            your_play: None,
             #[cfg(feature = "home")]
             list_on: false,
             #[cfg(feature = "home")]
@@ -1597,6 +1612,10 @@ impl App {
             app.start();
         } else {
             app.phase = clock_screen(system_secs(), &app.state, app.has_saved(), false);
+        }
+        #[cfg(feature = "snes")]
+        {
+            app.sessions = crate::sessions::SessionLog::load(root);
         }
         // Home is the first screen, unless the card holds one cart or a game is going straight back in.
         #[cfg(feature = "home")]
@@ -3176,6 +3195,8 @@ impl App {
                 BatteryDisplay::Icon => QuickValue::Icon,
                 BatteryDisplay::Percent => QuickValue::Percentage,
             }),
+            #[cfg(all(feature = "snes", feature = "home"))]
+            QuickRow::YourPlay => None,
             #[cfg(feature = "snes")]
             QuickRow::BatteryShows => Some(match self.state.battery_shows {
                 slot_store::BatteryShows::Percent => QuickValue::Percentage,
@@ -6807,6 +6828,8 @@ impl App {
             Phase::About if action == Action::Restart || action == Action::GbaDown(Btn::X) => {
                 self.begin_restart()
             }
+            #[cfg(all(feature = "snes", feature = "home"))]
+            Phase::YourPlay => self.your_play_input(action),
             Phase::QuickMenu { row } => self.quick_menu_input(row, action),
             Phase::Networks { .. } => self.networks_input(action),
             Phase::NetworkScan { .. } => self.network_scan_input(action),
@@ -7015,6 +7038,8 @@ impl App {
                 self.phase = clock_screen(self.utc_secs(), &self.state, self.has_saved(), true);
             }
             QuickRow::About => self.phase = Phase::About,
+            #[cfg(all(feature = "snes", feature = "home"))]
+            QuickRow::YourPlay => self.open_your_play(),
             QuickRow::FetchArt => self.open_fetch_missing_art(),
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt => self.open_fetch_box_art(),
@@ -7587,6 +7612,8 @@ impl App {
             QuickRow::LevelVolume => return,
             #[cfg(feature = "home")]
             QuickRow::ListView => return,
+            #[cfg(all(feature = "snes", feature = "home"))]
+            QuickRow::YourPlay => return,
         }
         self.persist();
     }
@@ -7927,6 +7954,8 @@ impl App {
         self.tick_sleep_timer();
         #[cfg(feature = "snes")]
         self.tick_low_battery();
+        #[cfg(all(feature = "snes", feature = "home"))]
+        self.tick_sessions(dt);
         #[cfg(feature = "home")]
         self.home_tick(dt);
         #[cfg(feature = "home")]
@@ -9234,6 +9263,8 @@ impl App {
                     slot_ui::draw_plugged_slot(self.canvas(), self.plugged_face, lift, out);
                 }
             }
+            #[cfg(all(feature = "snes", feature = "home"))]
+            Phase::YourPlay => return self.draw_your_play(out),
             Phase::About => {
                 slot_ui::draw_menu_ground(self.canvas(), self.menu_ground(), out);
                 draw_sticker(self.canvas(), self.sticker_face, out);
@@ -16284,6 +16315,8 @@ impl App {
         self.close_game_menu();
         self.save_guide_spot();
         self.remember_shelf();
+        #[cfg(feature = "snes")]
+        self.sessions.end();
         self.powering_off = true;
         self.act_at = self.now() + SHUTDOWN_SHOW_MS;
         self.set_led(LedState::Off);

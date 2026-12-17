@@ -160,6 +160,9 @@ pub enum QuickRow {
     /// Evens out the loudness of one track to the next in the Music player.
     #[cfg(feature = "music")]
     LevelVolume,
+    /// The page of hours and streaks worked out from the log of sessions.
+    #[cfg(all(feature = "snes", feature = "home"))]
+    YourPlay,
 }
 
 impl QuickRow {
@@ -169,7 +172,8 @@ impl QuickRow {
             + cfg!(feature = "timer") as usize
             + cfg!(feature = "music") as usize
             + cfg!(feature = "home") as usize
-            + cfg!(feature = "snes") as usize] = [
+            + cfg!(feature = "snes") as usize
+            + cfg!(all(feature = "snes", feature = "home")) as usize] = [
         QuickRow::FastForward,
         QuickRow::FastForwardSound,
         QuickRow::Screen,
@@ -319,6 +323,8 @@ impl QuickRow {
         QuickRow::SleepTimer,
         #[cfg(feature = "music")]
         QuickRow::LevelVolume,
+        #[cfg(all(feature = "snes", feature = "home"))]
+        QuickRow::YourPlay,
     ];
 
     pub const MAIN: [QuickRow; 6] = [
@@ -346,7 +352,8 @@ impl QuickRow {
     pub const SYSTEM: [QuickRow;
         7 + cfg!(feature = "timer") as usize
             + cfg!(feature = "music") as usize
-            + cfg!(feature = "snes") as usize] = [
+            + cfg!(feature = "snes") as usize
+            + cfg!(all(feature = "snes", feature = "home")) as usize] = [
         QuickRow::Wifi,
         QuickRow::DateTime,
         QuickRow::Nickname,
@@ -360,6 +367,8 @@ impl QuickRow {
         QuickRow::BatteryShows,
         QuickRow::CheckUpdates,
         QuickRow::About,
+        #[cfg(all(feature = "snes", feature = "home"))]
+        QuickRow::YourPlay,
     ];
 
     pub const WIFI: [QuickRow; 2] = [QuickRow::WifiPower, QuickRow::Networks];
@@ -619,6 +628,8 @@ impl QuickRow {
             QuickRow::LevelVolume => &QuickRow::SYSTEM,
             #[cfg(feature = "snes")]
             QuickRow::BatteryShows => &QuickRow::SYSTEM,
+            #[cfg(all(feature = "snes", feature = "home"))]
+            QuickRow::YourPlay => &QuickRow::SYSTEM,
             #[cfg(feature = "home")]
             QuickRow::ListView => &QuickRow::GENERAL,
             QuickRow::WifiPower | QuickRow::Networks => &QuickRow::WIFI,
@@ -816,6 +827,8 @@ impl QuickRow {
             QuickRow::SleepTimer => "Sleep Timer",
             #[cfg(feature = "music")]
             QuickRow::LevelVolume => "Level volume",
+            #[cfg(all(feature = "snes", feature = "home"))]
+            QuickRow::YourPlay => "Your play",
             #[cfg(feature = "home")]
             QuickRow::ListView => "List View",
             QuickRow::Server => "Gamebit",
@@ -909,6 +922,10 @@ impl QuickRow {
         }
         #[cfg(feature = "snes")]
         if self == QuickRow::ScreenSnes {
+            return true;
+        }
+        #[cfg(all(feature = "snes", feature = "home"))]
+        if self == QuickRow::YourPlay {
             return true;
         }
         matches!(
