@@ -741,9 +741,12 @@ mod screen {
 
         fn wait_scene(&mut self) {
             let by = Instant::now() + Duration::from_secs(20);
+            // The page's picture is made on a thread of its own, in its own time. The scene's clock stands
+            // still while it is waited for, so what follows starts from the same moment however fast the
+            // machine is.
             while !self.f.app().server_paper_ready() {
                 assert!(Instant::now() < by, "the scene never started");
-                self.step(16);
+                self.step(0);
                 std::thread::sleep(Duration::from_millis(1));
             }
         }

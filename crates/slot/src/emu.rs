@@ -721,6 +721,8 @@ impl Worker {
         let mut scale = 0.0f64;
         let mut rate = TickRate::new(Instant::now(), 0);
         let mut stalled = false;
+        // When the frame now being waited for was due, while the display is stalled.
+        let mut free_due: Option<Instant> = None;
         let mut turbo_frame = 0u32;
         let mut transport: Option<Box<dyn LinkChannel>> = None;
         let mut cable: Option<Cable> = None;
@@ -1010,8 +1012,15 @@ impl Worker {
             }
             self.frame_done(served);
             if lock {
-                let patience = if stalled { PRESENT } else { STALL };
-                let until = Instant::now() + patience;
+                // With the display stalled the worker keeps its own 60 Hz. Each frame is due one present after
+                // the last was, not one present after this frame's work ended, or the work's own time would
+                // be added to every frame and the game would run slow for as long as the stall lasts.
+                let now = Instant::now();
+                let until = match (stalled, free_due) {
+                    (true, Some(due)) => (due + PRESENT).max(now),
+                    (true, None) => now + PRESENT,
+                    (false, _) => now + STALL,
+                };
                 loop {
                     match self.shared.next_tick(served, until) {
                         Wait::Tick(tick, sent) => {
@@ -1021,6 +1030,7 @@ impl Worker {
                             };
                             served = tick;
                             stalled = false;
+                            free_due = None;
                             let fixed = self.shared.fixed_present.load(Ordering::Relaxed);
                             if fixed {
                                 scale = self.shared.present_ns.load(Ordering::Relaxed) as f64
@@ -1039,6 +1049,7 @@ impl Worker {
                         Wait::Late => {
                             rate.stalled();
                             stalled = true;
+                            free_due = Some(until);
                             due = 1;
                         }
                     }
